@@ -11,12 +11,19 @@ import { PERMISSION_KEYS as P } from '../../constants/permissions';
 import { hasPermission } from '../../utils/permissions';
 import { useSystemModules } from '../../context/SystemModulesContext';
 import { isWorldCupThemeActive } from '../../config/worldCupTheme';
+import { isChristmasThemeActive } from '../../config/christmasTheme';
 import {
     WorldCupAppConfetti,
     WorldCupAppCornerFlags,
     WorldCupHeaderRibbon,
     WorldCupSidebarFestive,
 } from '../Common/WorldCupArgentinaTheme';
+import {
+    ChristmasAppSnow,
+    ChristmasAppCorners,
+    ChristmasHeaderRibbon,
+    ChristmasSidebarFestive,
+} from '../Common/ChristmasTheme';
 
 const iconClass = 'w-5 h-5 flex-shrink-0';
 
@@ -24,7 +31,8 @@ const Layout: React.FC = () => {
     const { user, logout } = useAuth();
     const { isModuleEnabled } = useSystemModules();
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-    const worldCup = isWorldCupThemeActive();
+    const christmas = isChristmasThemeActive();
+    const worldCup = !christmas && isWorldCupThemeActive();
 
     const handleLogout = () => {
         logout();
@@ -180,12 +188,13 @@ const Layout: React.FC = () => {
     return (
         <>
             <FcmTokenHandler />
-        <div className={`flex h-screen overflow-hidden bg-slate-50 font-sans antialiased ${worldCup ? 'wc-layout-festive wc-argentina-root' : ''}`}>
+        <div className={`flex h-screen overflow-hidden bg-slate-50 font-sans antialiased ${christmas ? 'xmas-layout-festive xmas-root' : worldCup ? 'wc-layout-festive wc-argentina-root' : ''}`}>
             <aside className={`fixed inset-y-0 left-0 z-40 w-64 h-full bg-white border-r border-gray-100 text-gray-800 flex flex-col shadow-sm 
                                 transform transition-transform duration-300 ease-in-out 
                                 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} 
                                 md:relative md:translate-x-0`}>
                 <div className="flex-shrink-0 p-4 flex flex-col justify-center items-center border-b border-gray-100 min-h-[5rem] bg-white">
+                    {christmas && <ChristmasSidebarFestive />}
                     {worldCup && <WorldCupSidebarFestive />}
                     <img src="/images/logo-b-sola.png" alt="BACAR Logo" className="h-12 w-auto" />
                 </div>
@@ -209,6 +218,7 @@ const Layout: React.FC = () => {
                         </svg>
                     </button>
 
+                    {christmas && <ChristmasHeaderRibbon userName={user?.username} />}
                     {worldCup && <WorldCupHeaderRibbon userName={user?.username} />}
 
                     <div className="flex items-center gap-3 ml-auto flex-shrink-0">
@@ -221,6 +231,12 @@ const Layout: React.FC = () => {
                 </header>
                 
                 <main className="relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden bg-slate-50 p-4 md:p-6">
+                    {christmas && (
+                        <>
+                            <ChristmasAppSnow />
+                            <ChristmasAppCorners />
+                        </>
+                    )}
                     {worldCup && (
                         <>
                             <WorldCupAppConfetti />

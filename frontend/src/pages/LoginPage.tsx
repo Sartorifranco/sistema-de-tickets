@@ -12,7 +12,15 @@ import {
     getWorldCupSubmitButtonClass,
     getWorldCupRegisterLinkClass,
 } from '../components/Common/WorldCupArgentinaTheme';
+import {
+    ChristmasLoginPanelFestive,
+    ChristmasLoginHero,
+    getChristmasLoginPanelClass,
+    getChristmasSubmitButtonClass,
+    getChristmasRegisterLinkClass,
+} from '../components/Common/ChristmasTheme';
 import { isWorldCupThemeActive } from '../config/worldCupTheme';
+import { isChristmasThemeActive } from '../config/christmasTheme';
 
 /** Video local en `public/assets/video/`. */
 const LOGIN_VIDEO = '/assets/video/login-video.mp4';
@@ -35,7 +43,8 @@ const LoginPage: React.FC = () => {
     const { addNotification } = useNotification();
     const navigate = useNavigate();
     const location = useLocation();
-    const worldCup = isWorldCupThemeActive();
+    const christmas = isChristmasThemeActive();
+    const worldCup = !christmas && isWorldCupThemeActive();
     const requestedPath = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
 
     useEffect(() => {
@@ -66,8 +75,13 @@ const LoginPage: React.FC = () => {
 
     const urbanist = { fontFamily: "'Urbanist', ui-sans-serif, system-ui, sans-serif", fontWeight: 500 as const };
     const inputClass = `${clInput} !font-medium w-full rounded-xl text-slate-900 placeholder:text-slate-400 ${
-        worldCup ? 'wc-input-argentina' : 'border-gray-200'
+        christmas ? 'xmas-input' : worldCup ? 'wc-input-argentina' : 'border-gray-200'
     }`;
+    const loginPanelClass = christmas ? getChristmasLoginPanelClass() : getWorldCupLoginPanelClass();
+    const submitButtonClass = christmas
+        ? getChristmasSubmitButtonClass(loading)
+        : getWorldCupSubmitButtonClass(loading);
+    const registerLinkClass = christmas ? getChristmasRegisterLinkClass() : getWorldCupRegisterLinkClass();
 
     return (
         <div className="flex h-screen min-h-0 w-full flex-col overflow-hidden md:flex-row" style={urbanist}>
@@ -94,14 +108,14 @@ const LoginPage: React.FC = () => {
                 />
             </div>
 
-            {/* 30% — panel festivo Argentina */}
+            {/* 30% — panel de login (festivo según temporada) */}
             <div
-                className={`relative z-10 flex min-h-0 w-full flex-1 flex-col items-center justify-center overflow-y-auto overflow-x-hidden bg-white px-5 py-8 shadow-[-4px_0_4px_0_rgba(255,255,255,1)] sm:px-8 md:h-full md:w-[30%] md:flex-none md:shrink-0 md:px-8 md:py-10 lg:px-10 ${getWorldCupLoginPanelClass()}`}
+                className={`relative z-10 flex min-h-0 w-full flex-1 flex-col items-center justify-center overflow-y-auto overflow-x-hidden bg-white px-5 py-8 shadow-[-4px_0_4px_0_rgba(255,255,255,1)] sm:px-8 md:h-full md:w-[30%] md:flex-none md:shrink-0 md:px-8 md:py-10 lg:px-10 ${loginPanelClass}`}
             >
-                <WorldCupLoginPanelFestive />
+                {christmas ? <ChristmasLoginPanelFestive /> : <WorldCupLoginPanelFestive />}
 
                 <div className="relative z-10 flex w-full max-w-full flex-col font-medium">
-                    <WorldCupLoginHero />
+                    {christmas ? <ChristmasLoginHero /> : <WorldCupLoginHero />}
 
                     <div className="flex w-full flex-col items-center text-center">
                         <img
@@ -111,31 +125,46 @@ const LoginPage: React.FC = () => {
                         />
                         <p
                             className={`mt-2 text-xs font-medium uppercase tracking-[0.2em] ${
-                                worldCup ? 'text-[#2B6CB0] font-bold' : 'text-slate-500'
+                                christmas
+                                    ? 'text-amber-100 font-bold'
+                                    : worldCup
+                                      ? 'text-[#2B6CB0] font-bold'
+                                      : 'text-slate-500'
                             }`}
                         >
                             Bacar OS
                         </p>
                         <h1
                             className={`mt-6 leading-tight sm:text-3xl ${
-                                worldCup
-                                    ? 'text-2xl font-black text-[#1A4F8A] tracking-tight'
-                                    : 'text-2xl font-medium text-slate-900'
+                                christmas
+                                    ? 'text-2xl font-black text-white tracking-tight'
+                                    : worldCup
+                                      ? 'text-2xl font-black text-[#1A4F8A] tracking-tight'
+                                      : 'text-2xl font-medium text-slate-900'
                             }`}
                         >
-                            {worldCup ? '¡Entrá con garra!' : 'Bienvenido'}
+                            {christmas ? 'Bienvenido' : worldCup ? '¡Entrá con garra!' : 'Bienvenido'}
                         </h1>
-                        <p className="mt-2 max-w-full text-sm font-medium leading-snug text-slate-600">
-                            {worldCup
-                                ? 'La Scaloneta te espera — ingresá con tu cuenta corporativa'
-                                : 'Ingresá con tu cuenta corporativa'}
+                        <p
+                            className={`mt-2 max-w-full text-sm font-medium leading-snug ${
+                                christmas ? 'text-slate-300' : 'text-slate-600'
+                            }`}
+                        >
+                            {christmas
+                                ? 'Ingresá con tu cuenta corporativa'
+                                : worldCup
+                                  ? 'La Scaloneta te espera — ingresá con tu cuenta corporativa'
+                                  : 'Ingresá con tu cuenta corporativa'}
                         </p>
                     </div>
 
                     <form className="mt-8 w-full space-y-6" onSubmit={handleSubmit} noValidate style={{ fontWeight: 500 }}>
                         <div className="space-y-5">
                             <div>
-                                <label htmlFor="email-address" className="mb-1.5 block text-sm font-medium text-slate-900">
+                                <label
+                                    htmlFor="email-address"
+                                    className={`mb-1.5 block text-sm font-medium ${christmas ? 'text-slate-100' : 'text-slate-900'}`}
+                                >
                                     Correo electrónico
                                 </label>
                                 <input
@@ -152,7 +181,10 @@ const LoginPage: React.FC = () => {
                                 />
                             </div>
                             <div>
-                                <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-slate-900">
+                                <label
+                                    htmlFor="password"
+                                    className={`mb-1.5 block text-sm font-medium ${christmas ? 'text-slate-100' : 'text-slate-900'}`}
+                                >
                                     Contraseña
                                 </label>
                                 <input
@@ -172,17 +204,23 @@ const LoginPage: React.FC = () => {
 
                         <button
                             type="submit"
-                            className={getWorldCupSubmitButtonClass(loading)}
+                            className={submitButtonClass}
                             disabled={loading}
                             style={{ fontWeight: 700 }}
                         >
-                            {loading ? 'Iniciando sesión...' : worldCup ? '⚽ ¡Vamos, ingresar!' : 'Ingresar'}
+                            {loading
+                                ? 'Iniciando sesión...'
+                                : christmas
+                                  ? 'Ingresar'
+                                  : worldCup
+                                    ? '⚽ ¡Vamos, ingresar!'
+                                    : 'Ingresar'}
                         </button>
                     </form>
 
-                    <p className="mt-8 text-center text-sm font-medium text-slate-600">
+                    <p className={`mt-8 text-center text-sm font-medium ${christmas ? 'text-slate-300' : 'text-slate-600'}`}>
                         ¿No tenés cuenta?{' '}
-                        <Link to="/register" className={getWorldCupRegisterLinkClass()}>
+                        <Link to="/register" className={registerLinkClass}>
                             Registrate aquí
                         </Link>
                     </p>
