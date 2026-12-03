@@ -7,13 +7,14 @@ function envOverride(): boolean | null {
     return null;
 }
 
-/** 1 dic – 6 ene (inclusive), año a año. */
+/**
+ * 1 dic 00:00 → 26 dic 00:00 (hora local del navegador).
+ * El 26 a las 00:00 ya está desactivado.
+ */
 function isInChristmasSeason(now: Date): boolean {
-    const month = now.getMonth();
+    const month = now.getMonth(); // 11 = diciembre
     const day = now.getDate();
-    if (month === 11 && day >= 1) return true;
-    if (month === 0 && day <= 6) return true;
-    return false;
+    return month === 11 && day >= 1 && day <= 25;
 }
 
 export function isChristmasThemeActive(): boolean {
