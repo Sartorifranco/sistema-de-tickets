@@ -34,6 +34,7 @@ import { toast } from 'react-toastify';
 import { useDepositariosMetrics, DepositariosCriticalListModal } from '../components/Dashboard/DepositariosWidget';
 import { clCard, clModalPanel } from '../utils/cleanLightUi';
 import { WorldCupDashboardBanner } from '../components/Common/WorldCupArgentinaTheme';
+import { ChristmasDashboardBanner } from '../components/Common/ChristmasTheme';
 import StatusBadge from '../components/Tickets/StatusBadge';
 
 const activityTypeTranslations: { [key: string]: string } = {
@@ -461,6 +462,7 @@ const AdminDashboard: React.FC = () => {
     return (
         <>
             <div className="container mx-auto p-4 sm:p-6 lg:p-8 space-y-8 min-w-0">
+                <ChristmasDashboardBanner pageTitle="Dashboard de Administrador" userName={user?.username} />
                 <WorldCupDashboardBanner pageTitle="Dashboard de Administrador" userName={user?.username} />
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">Dashboard de Administrador</h1>
