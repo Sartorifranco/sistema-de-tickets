@@ -1,5 +1,7 @@
+const fs = require('fs');
 const asyncHandler = require('express-async-handler');
 const pool = require('../config/db');
+const { isOwnerOnlyRole } = require('../middleware/ticketAccessMiddleware');
 const { sendPushToUsers } = require('../services/pushNotificationService');
 const { sendWebPushToUsers } = require('../services/webPushService');
 const {
@@ -604,7 +606,7 @@ const updateTicketStatus = asyncHandler(async (req, res) => {
     }
 
     const [tickets] = await pool.execute(
-        `SELECT t.user_id, t.assigned_to_user_id, t.title, t.status, t.horas_reales, t.es_tarea_interna,
+        `SELECT t.id, t.user_id, t.assigned_to_user_id, t.title, t.status, t.horas_reales, t.es_tarea_interna,
                 d.name AS department_name,
                 u.email AS requester_email
          FROM tickets t
@@ -618,6 +620,12 @@ const updateTicketStatus = asyncHandler(async (req, res) => {
         throw new Error('Ticket no encontrado');
     }
     const ticket = tickets[0];
+    const ownerOnly = isOwnerOnlyRole(userRole);
+
+    if (ownerOnly && ticket.user_id !== currentUserId) {
+        res.status(403);
+        throw new Error('No tienes permiso para modificar este ticket.');
+    }
 
     if (newStatus === 'resolved' || newStatus === 'closed') {
         const hoursBlock = realHoursBlockReason(ticket);
@@ -627,7 +635,7 @@ const updateTicketStatus = asyncHandler(async (req, res) => {
         }
     }
 
-    if (['client', 'boss', 'purchasing'].includes(userRole)) {
+    if (ownerOnly) {
         const canReopen = ticket.status === 'resolved' && newStatus === 'open';
         const canClose = ticket.status === 'resolved' && newStatus === 'closed';
         if (!canReopen && !canClose) {
@@ -636,11 +644,21 @@ const updateTicketStatus = asyncHandler(async (req, res) => {
         }
     }
 
-    let updateQuery = 'UPDATE tickets SET status = ? WHERE id = ?';
-    if (newStatus === 'resolved' || newStatus === 'closed') {
-        updateQuery = 'UPDATE tickets SET status = ?, closed_at = NOW() WHERE id = ?';
+    const setClause = newStatus === 'resolved' || newStatus === 'closed'
+        ? 'status = ?, closed_at = NOW()'
+        : 'status = ?';
+    // Se actualiza solo el ticket autorizado, con el mismo dueño (y, para clientes, el mismo estado) que se verificó.
+    let updateQuery = `UPDATE tickets SET ${setClause} WHERE id = ? AND user_id <=> ?`;
+    const updateParams = [newStatus, ticket.id, ticket.user_id];
+    if (ownerOnly) {
+        updateQuery += ' AND status = ?';
+        updateParams.push(ticket.status);
     }
-    await pool.execute(updateQuery, [newStatus, ticketId]);
+    const [updateResult] = await pool.execute(updateQuery, updateParams);
+    if (updateResult.affectedRows !== 1) {
+        res.status(409);
+        throw new Error('El ticket cambió mientras se actualizaba su estado. Volvé a intentarlo.');
+    }
 
     const pushUserIds = [];
     if (ticket.user_id && currentUserId !== ticket.user_id) {
@@ -760,13 +778,25 @@ const reassignTicket = asyncHandler(async (req, res) => {
 
 const { sanitizeCommentHtml } = require('../utils/sanitizeCommentHtml');
 
+const removeUploadedFiles = (files) => {
+    for (const file of files) {
+        if (file && file.path) fs.unlink(file.path, () => {});
+    }
+};
+
 const addCommentToTicket = asyncHandler(async (req, res) => {
-    const { id: ticketId } = req.params;
+    const ticket = req.ticket;
+    const uploadedImages = Array.isArray(req.files) ? req.files : [];
+    if (!ticket) {
+        removeUploadedFiles(uploadedImages);
+        res.status(500);
+        throw new Error('Ticket no autorizado para comentar.');
+    }
+    const ticketId = ticket.id;
     const { comment_text, is_internal } = req.body;
     const { id: commenterId, role: commenterRole } = req.user;
 
     let safeHtml = sanitizeCommentHtml(comment_text || '');
-    const uploadedImages = Array.isArray(req.files) ? req.files : [];
     for (const file of uploadedImages) {
         const url = `/uploads/${file.filename}`;
         const alt = (file.originalname || 'Imagen').replace(/"/g, '');
@@ -781,11 +811,19 @@ const addCommentToTicket = asyncHandler(async (req, res) => {
 
     const finalIsInternal = !['client', 'boss', 'purchasing'].includes(commenterRole) && (is_internal === true || is_internal === 'true' || is_internal === 1);
 
-    await pool.execute('INSERT INTO comments (ticket_id, user_id, comment_text, is_internal) VALUES (?, ?, ?, ?)', [ticketId, commenterId, safeHtml, finalIsInternal]);
+    // Solo se inserta si el ticket sigue existiendo con el mismo dueño que se autorizó.
+    const [insertResult] = await pool.execute(
+        `INSERT INTO comments (ticket_id, user_id, comment_text, is_internal)
+         SELECT t.id, ?, ?, ? FROM tickets t WHERE t.id = ? AND t.user_id <=> ?`,
+        [commenterId, safeHtml, finalIsInternal ? 1 : 0, ticketId, ticket.user_id]
+    );
+    if (insertResult.affectedRows !== 1) {
+        removeUploadedFiles(uploadedImages);
+        res.status(409);
+        throw new Error('El ticket cambió mientras se enviaba el comentario. Volvé a intentarlo.');
+    }
 
     if (!finalIsInternal) {
-        const [ticketRows] = await pool.execute('SELECT user_id, assigned_to_user_id, title FROM tickets WHERE id = ?', [ticketId]);
-        const ticket = ticketRows[0];
         let targetUserId, message;
         const pushUserIds = [];
 

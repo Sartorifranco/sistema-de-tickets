@@ -22,6 +22,7 @@ const {
 } = require('../controllers/ticketAuthorizationController');
 
 const { authenticateToken, authorize, authorizeAccess } = require('../middleware/authMiddleware');
+const { loadWritableTicket } = require('../middleware/ticketAccessMiddleware');
 const { PERMISSION_KEYS: P } = require('../constants/permissions');
 const upload = require('../middleware/uploadMiddleware');
 const { withUploadErrors } = require('../middleware/uploadMiddleware');
@@ -85,8 +86,9 @@ router
         getTicketComments
     )
     .post(
-        withUploadErrors(upload.array('images', MAX_COMMENT_IMAGES), MAX_COMMENT_IMAGES),
         authorize(['admin', 'agent', 'client', 'boss', 'purchasing']),
+        loadWritableTicket,
+        withUploadErrors(upload.array('images', MAX_COMMENT_IMAGES), MAX_COMMENT_IMAGES),
         addCommentToTicket
     );
 
