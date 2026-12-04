@@ -1,0 +1,13 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // HWAgente escribe y el backend lee con Firebase Admin (cuenta de servicio),
+    // que no pasa por estas reglas. Ningún cliente web accede directo.
+    match /computadoras/{document} {
+      allow read, write: if false;
+    }
+    match /tareas/{document} {
+      allow read, write: if false;
+    }
+  }
+}
