@@ -4,9 +4,33 @@ const pool = require('../config/db');
 const bcrypt = require('bcryptjs');
 const { sendWelcomeEmail } = require('../services/emailService');
 
+const VALID_USER_ROLES = ['admin', 'agent', 'client', 'boss', 'purchasing', 'supplier'];
+
+/** Roles que cada rol de staff puede asignar al crear usuarios. Un agente solo da de alta clientes. */
+const ASSIGNABLE_ROLES_BY_ACTOR = {
+    admin: VALID_USER_ROLES,
+    agent: ['client'],
+};
+
+function assignableRolesFor(actor) {
+    return (actor && ASSIGNABLE_ROLES_BY_ACTOR[actor.role]) || [];
+}
+
 // @desc    Crear nuevo usuario (por Admin)
 const createUser = asyncHandler(async (req, res) => {
     const { firstName, lastName, email, password, company_id, department_id, role, isInternal } = req.body;
+
+    const userRole = role === undefined || role === null || role === '' ? 'client' : String(role);
+    if (!VALID_USER_ROLES.includes(userRole)) {
+        return res.status(400).json({ success: false, message: 'Rol inválido.' });
+    }
+    if (!assignableRolesFor(req.user).includes(userRole)) {
+        return res.status(403).json({
+            success: false,
+            message: 'No tenés permiso para crear usuarios con ese rol.',
+            code: 'FORBIDDEN',
+        });
+    }
 
     if (!firstName || !lastName || !company_id) {
         return res.status(400).json({ success: false, message: 'Nombre, Apellido y Empresa son obligatorios.' });
@@ -34,21 +58,27 @@ const createUser = asyncHandler(async (req, res) => {
     const finalPasswordRaw = isInternal ? Math.random().toString(36).slice(-10) : password;
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(finalPasswordRaw, salt);
-    const userRole = role || 'client';
 
     if (!isInternal) {
         const [existingEmailRows] = await pool.execute(
-            'SELECT id, username, is_active FROM users WHERE email = ?',
+            'SELECT id, username, role, is_active FROM users WHERE email = ?',
             [finalEmail]
         );
         if (existingEmailRows.length > 0) {
             const existing = existingEmailRows[0];
             if (!existing.is_active) {
-                await pool.execute(
+                if (!assignableRolesFor(req.user).includes(existing.role)) {
+                    return res.status(403).json({
+                        success: false,
+                        message: 'No tenés permiso para reactivar ese usuario.',
+                        code: 'FORBIDDEN',
+                    });
+                }
+                const [reactivated] = await pool.execute(
                     `UPDATE users SET password = ?, role = ?, department_id = ?, company_id = ?,
                      first_name = ?, last_name = ?, is_active = 1,
                      activation_token = NULL, activation_token_expires = NULL
-                     WHERE id = ?`,
+                     WHERE id = ? AND is_active = 0 AND role = ?`,
                     [
                         hashedPassword,
                         userRole,
@@ -57,8 +87,15 @@ const createUser = asyncHandler(async (req, res) => {
                         firstName,
                         lastName,
                         existing.id,
+                        existing.role,
                     ]
                 );
+                if (reactivated.affectedRows !== 1) {
+                    return res.status(409).json({
+                        success: false,
+                        message: 'El usuario cambió mientras se procesaba la solicitud. Intentá de nuevo.',
+                    });
+                }
                 await sendWelcomeEmail(finalEmail, existing.username);
                 return res.status(200).json({
                     success: true,
@@ -136,8 +173,6 @@ const resendUserActivation = asyncHandler(async (req, res) => {
         message: `Cuenta activada para ${email}. Ya puede iniciar sesión.`,
     });
 });
-
-const VALID_USER_ROLES = ['admin', 'agent', 'client', 'boss', 'purchasing', 'supplier'];
 
 // @desc    Obtener todos los usuarios
 // @query   search, role, companyId, departmentId, status (active|inactive)
@@ -239,6 +274,11 @@ const updateUser = asyncHandler(async (req, res) => {
     if (user.length === 0) {
         res.status(404);
         throw new Error('Usuario no encontrado.');
+    }
+
+    if (role && !VALID_USER_ROLES.includes(String(role))) {
+        res.status(400);
+        throw new Error('Rol inválido.');
     }
 
     if (is_active !== undefined && Number(id) === Number(req.user.id) && !is_active) {
