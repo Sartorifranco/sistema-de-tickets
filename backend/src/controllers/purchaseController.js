@@ -1619,8 +1619,9 @@ const setItemWinners = asyncHandler(async (req, res) => {
 
 // ==================== APROBACIÓN MÁGICA (1-CLIC SIN LOGIN) ====================
 
-const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3020';
-const API_URL = process.env.API_URL || `http://localhost:${process.env.PORT || 5040}`;
+const publicUrls = require('../config/publicUrls');
+const FRONTEND_URL = publicUrls.frontendUrl('http://localhost:3020');
+const API_URL = publicUrls.apiUrl();
 
 // @desc    [E2E] Obtener URL de aprobación mágica para mock-email (solo cuando E2E_ENABLED=true)
 // @route   GET /api/purchases/:purchaseId/e2e-get-approve-url
