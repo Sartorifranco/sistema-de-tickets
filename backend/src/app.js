@@ -7,7 +7,6 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const { Server } = require('socket.io');
-const jwt = require('jsonwebtoken');
 
 // 1. Cargar variables de entorno
 dotenv.config();
@@ -60,10 +59,13 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
 // --- 3. CONFIGURACIÓN SOCKET.IO ---
+const { LiveAccessAdapter, authenticateLiveSocket, joinLiveRooms } = require('./services/liveSocketAccess');
 const io = new Server(server, {
   cors: corsOptions,
-  transports: ['websocket', 'polling']
+  transports: ['websocket', 'polling'],
+  adapter: LiveAccessAdapter
 });
+io.use(authenticateLiveSocket);
 
 app.set('io', io);
 app.use((req, res, next) => {
@@ -122,17 +124,8 @@ app.use('/api', require('./routes/dataRoutes'));
 
 // --- 7. SOCKET.IO EVENTOS ---
 io.on('connection', (socket) => {
-  const token = socket.handshake.auth.token;
-  if (token) {
-      try {
-          const decoded = jwt.verify(token, process.env.JWT_SECRET);
-          socket.join(`user-${decoded.id}`);
-          if (decoded.role) socket.join(decoded.role);
-          if (decoded.department_id) socket.join(`department-${decoded.department_id}`);
-          console.log(`✅ Socket conectado: user-${decoded.id} (${socket.id})`);
-      } catch (error) {
-          // Token inválido o expirado
-      }
+  if (joinLiveRooms(socket)) {
+      console.log(`✅ Socket conectado: user-${socket.data.liveUserId} (${socket.id})`);
   }
   
   socket.on('disconnect', () => {

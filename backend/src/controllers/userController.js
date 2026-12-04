@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const pool = require('../config/db');
 const bcrypt = require('bcryptjs');
 const { sendWelcomeEmail } = require('../services/emailService');
+const { refreshLiveUser } = require('../services/liveSocketAccess');
 
 // @desc    Crear nuevo usuario (por Admin)
 const createUser = asyncHandler(async (req, res) => {
@@ -300,6 +301,7 @@ const updateUser = asyncHandler(async (req, res) => {
     updateValues.push(id);
 
     await pool.execute(query, updateValues);
+    await refreshLiveUser(req.io, id);
 
     res.status(200).json({ success: true, message: 'Usuario actualizado exitosamente.' });
 });
@@ -315,6 +317,7 @@ const deleteUser = asyncHandler(async (req, res) => {
     
     try {
         await pool.execute('DELETE FROM users WHERE id = ?', [id]);
+        await refreshLiveUser(req.io, id);
         res.status(200).json({ success: true, message: 'Usuario eliminado exitosamente.' });
     } catch (error) {
         if (error.code === 'ER_ROW_IS_REFERENCED_2') {
