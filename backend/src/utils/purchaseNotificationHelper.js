@@ -3,19 +3,11 @@
  * Fire-and-forget: no bloquea la respuesta de la API
  */
 require('dotenv').config();
-const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 const { notifyUserWithPrefs } = require('../services/notificationService');
+const { isMagicLinkConfigured, signPurchaseMagicToken } = require('./purchaseMagicLink');
 
 const API_URL = process.env.API_URL || `http://localhost:${process.env.PORT || 5042}`;
-
-const generateMagicToken = (purchaseId, bossId, action) => {
-    return jwt.sign(
-        { purchaseId, bossId, action },
-        process.env.JWT_SECRET || 'secret',
-        { expiresIn: '7d' }
-    );
-};
 
 const fireAndForget = (fn) => {
     setImmediate(() => {
@@ -45,11 +37,19 @@ const notifyBossNewRequest = (io, purchaseData) => {
             "SELECT id FROM users WHERE role = 'boss' AND department_id = ?",
             [purchaseData.departmentId || 0]
         );
+        const withMagicLinks = isMagicLinkConfigured();
+        if (!withMagicLinks) {
+            console.warn('[PurchaseNotifications] Sin secreto para Magic Links: se notifica al jefe sin links de aprobación.');
+        }
         for (const b of bosses) {
-            const approveToken = generateMagicToken(purchaseData.purchaseId, b.id, 'approve');
-            const rejectToken = generateMagicToken(purchaseData.purchaseId, b.id, 'reject');
-            const magicApproveUrl = `${API_URL}/api/purchases/magic-approve/${approveToken}`;
-            const magicRejectUrl = `${API_URL}/api/purchases/magic-reject/${rejectToken}`;
+            let magicApproveUrl;
+            let magicRejectUrl;
+            if (withMagicLinks) {
+                const approveToken = signPurchaseMagicToken(purchaseData.purchaseId, b.id, 'approve');
+                const rejectToken = signPurchaseMagicToken(purchaseData.purchaseId, b.id, 'reject');
+                magicApproveUrl = `${API_URL}/api/purchases/magic-approve/${approveToken}`;
+                magicRejectUrl = `${API_URL}/api/purchases/magic-reject/${rejectToken}`;
+            }
 
             await createAndEmitNotification(
                 b.id,
