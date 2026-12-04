@@ -71,6 +71,8 @@ app.use((req, res, next) => {
   next();
 });
 
+const pool = require('./config/db');
+
 // --- 4. IMPORTACIÓN DE CONFIGURACIÓN FIREBASE (Módulo Compras) ---
 require('./config/firebase');
 
@@ -121,18 +123,42 @@ app.use('/api/admin', require('./routes/problemAdminRoutes'));
 app.use('/api', require('./routes/dataRoutes'));
 
 // --- 7. SOCKET.IO EVENTOS ---
-io.on('connection', (socket) => {
+io.use(async (socket, next) => {
   const token = socket.handshake.auth.token;
-  if (token) {
-      try {
-          const decoded = jwt.verify(token, process.env.JWT_SECRET);
-          socket.join(`user-${decoded.id}`);
-          if (decoded.role) socket.join(decoded.role);
-          if (decoded.department_id) socket.join(`department-${decoded.department_id}`);
-          console.log(`✅ Socket conectado: user-${decoded.id} (${socket.id})`);
-      } catch (error) {
-          // Token inválido o expirado
+  if (!token) return next();
+
+  let decoded;
+  try {
+      decoded = jwt.verify(token, process.env.JWT_SECRET);
+  } catch (error) {
+      // Token inválido o expirado: conexión sin salas de usuario
+      return next();
+  }
+
+  try {
+      const [rows] = await pool.execute(
+          'SELECT id, role, department_id, is_active FROM users WHERE id = ?',
+          [decoded.id]
+      );
+      const user = rows[0];
+      if (!user || !Number(user.is_active)) {
+          return next(new Error('ACCOUNT_DISABLED'));
       }
+      socket.data.user = { id: user.id, role: user.role, department_id: user.department_id };
+      return next();
+  } catch (error) {
+      console.error('[Socket] Error de base de datos:', error.message);
+      return next(new Error('AUTH_UNAVAILABLE'));
+  }
+});
+
+io.on('connection', (socket) => {
+  const user = socket.data.user;
+  if (user) {
+      socket.join(`user-${user.id}`);
+      if (user.role) socket.join(user.role);
+      if (user.department_id) socket.join(`department-${user.department_id}`);
+      console.log(`✅ Socket conectado: user-${user.id} (${socket.id})`);
   }
   
   socket.on('disconnect', () => {
@@ -210,7 +236,6 @@ process.on('uncaughtException', (err) => {
 const PORT = process.env.PORT || 5040;
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 Servidor corriendo en puerto ${PORT}`);
-  const pool = require('./config/db');
   const { ensureSharedTechnicianRoutes } = require('./services/technicianRouteSchema');
   ensureSharedTechnicianRoutes(pool)
     .then(() => console.log('[Rutas] Hojas compartidas: una sola por fecha.'))
