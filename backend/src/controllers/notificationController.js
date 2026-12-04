@@ -86,16 +86,25 @@ const testPush = asyncHandler(async (req, res) => {
     }
 });
 
-// @desc    Enviar mensaje de prueba por WhatsApp al número del usuario
-// @route   POST /api/notifications/test-whatsapp
-// @access  Private (cualquier usuario con preferencias de notificación)
-const testWhatsApp = asyncHandler(async (req, res) => {
+// El destinatario sale siempre de lo guardado para el propio usuario; nunca del body.
+const assertAdminTestSender = (req, res) => {
     if (!req.user) {
         res.status(401);
         throw new Error('No autorizado');
     }
+    if (req.user.role !== 'admin') {
+        res.status(403);
+        throw new Error('Solo un administrador puede enviar mensajes de prueba.');
+    }
+};
+
+// @desc    Enviar mensaje de prueba por WhatsApp al número guardado del usuario
+// @route   POST /api/notifications/test-whatsapp
+// @access  Private (admin)
+const testWhatsApp = asyncHandler(async (req, res) => {
+    assertAdminTestSender(req, res);
     const prefs = await getUserNotificationPrefs(req.user.id);
-    const numero = prefs?.whatsapp_number || req.body?.phoneNumber;
+    const numero = prefs?.whatsapp_number;
     if (!numero) {
         res.status(400).json({
             success: false,
@@ -117,20 +126,17 @@ const testWhatsApp = asyncHandler(async (req, res) => {
     }
 });
 
-// @desc    Enviar email de prueba
+// @desc    Enviar email de prueba al email guardado del usuario (alertas o cuenta)
 // @route   POST /api/notifications/test-email
-// @access  Private (usuarios con preferencias de notificación)
+// @access  Private (admin)
 const testEmail = asyncHandler(async (req, res) => {
-    if (!req.user) {
-        res.status(401);
-        throw new Error('No autorizado');
-    }
+    assertAdminTestSender(req, res);
     const prefs = await getUserNotificationPrefs(req.user.id);
-    const email = prefs?.email || req.body?.email || req.user.email;
+    const email = prefs?.email;
     if (!email) {
         res.status(400).json({
             success: false,
-            message: 'Configure un email en preferencias de notificación o use el de su cuenta.',
+            message: 'Configure un email en preferencias de notificación y guarde primero.',
         });
         return;
     }

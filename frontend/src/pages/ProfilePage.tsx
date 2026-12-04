@@ -37,6 +37,7 @@ const ProfilePage: React.FC = () => {
     const canEditNotificationPrefs = ['admin', 'agent', 'client', 'purchasing', 'supplier', 'boss'].includes(user?.role || '');
     const showStaffNotificationTools = ['admin', 'purchasing', 'supplier', 'boss'].includes(user?.role || '');
     const canViewConfigStatus = user?.role === 'admin' || user?.role === 'purchasing';
+    const canSendTestMessages = user?.role === 'admin';
     const isClient = user?.role === 'client';
     const [configStatus, setConfigStatus] = useState<Record<string, { configured?: boolean; message?: string; [k: string]: unknown }> | null>(null);
     const [whatsappHelp, setWhatsappHelp] = useState<{ sandboxNumber?: string; sandboxJoinCode?: string | null } | null>(null);
@@ -99,7 +100,7 @@ const ProfilePage: React.FC = () => {
         }
         setTestingWhatsApp(true);
         try {
-            const res = await api.post('/api/notifications/test-whatsapp', { phoneNumber: num });
+            const res = await api.post('/api/notifications/test-whatsapp');
             if (res.data.success) {
                 toast.success('Mensaje de prueba enviado. Revíselo en su WhatsApp.');
             } else {
@@ -141,7 +142,7 @@ const ProfilePage: React.FC = () => {
         }
         setTestingEmail(true);
         try {
-            const res = await api.post('/api/notifications/test-email', { email });
+            const res = await api.post('/api/notifications/test-email');
             if (res.data.success) {
                 toast.success('Email de prueba enviado. Revise su bandeja (incluya spam).');
             } else {
@@ -357,7 +358,7 @@ const ProfilePage: React.FC = () => {
                                     placeholder={user.email}
                                     className={`flex-1 ${clInput}`}
                                 />
-                                {showStaffNotificationTools && (
+                                {canSendTestMessages && (
                                     <button
                                         type="button"
                                         onClick={handleTestEmail}
@@ -389,14 +390,16 @@ const ProfilePage: React.FC = () => {
                                             <li>En WhatsApp, agregue <strong>{whatsappHelp.sandboxNumber || '+1 415 523 8886'}</strong></li>
                                             <li>Envíe: <strong>join {whatsappHelp.sandboxJoinCode || '???'}</strong></li>
                                         </ol>
-                                        <button
-                                            type="button"
-                                            onClick={handleTestWhatsApp}
-                                            disabled={testingWhatsApp || !whatsappNumber.trim()}
-                                            className="mt-2 px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold rounded-xl shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                                        >
-                                            {testingWhatsApp ? 'Enviando...' : 'Probar WhatsApp'}
-                                        </button>
+                                        {canSendTestMessages && (
+                                            <button
+                                                type="button"
+                                                onClick={handleTestWhatsApp}
+                                                disabled={testingWhatsApp || !whatsappNumber.trim()}
+                                                className="mt-2 px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold rounded-xl shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                                            >
+                                                {testingWhatsApp ? 'Enviando...' : 'Probar WhatsApp'}
+                                            </button>
+                                        )}
                                     </div>
                                 )}
                             </div>

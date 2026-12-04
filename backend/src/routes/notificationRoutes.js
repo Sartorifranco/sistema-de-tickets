@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { authenticateToken } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/authMiddleware');
+const { createNotificationTestRateLimit } = require('../middleware/notificationTestRateLimitMiddleware');
 const {
     getNotifications,
     getUnreadNotificationCount,
@@ -26,8 +27,8 @@ router.post('/register-token', registerToken);
 router.post('/test', testPush);
 router.get('/config-status', authorize(['admin', 'purchasing']), getConfigStatus);
 router.get('/whatsapp-help', authorize(['admin', 'purchasing', 'supplier', 'boss']), getWhatsAppHelp);
-router.post('/test-whatsapp', testWhatsApp);
-router.post('/test-email', testEmail);
+router.post('/test-whatsapp', authorize(['admin']), createNotificationTestRateLimit('WhatsApp'), testWhatsApp);
+router.post('/test-email', authorize(['admin']), createNotificationTestRateLimit('email'), testEmail);
 
 // GET /api/notifications -> Obtiene todas las notificaciones
 // PUT /api/notifications -> Marca todas como leídas
