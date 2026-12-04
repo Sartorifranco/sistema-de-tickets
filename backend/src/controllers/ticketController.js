@@ -618,6 +618,12 @@ const updateTicketStatus = asyncHandler(async (req, res) => {
         throw new Error('Ticket no encontrado');
     }
     const ticket = tickets[0];
+    const isCustomerRole = ['client', 'boss', 'purchasing'].includes(userRole);
+
+    if (isCustomerRole && Number(ticket.user_id) !== Number(currentUserId)) {
+        res.status(403);
+        throw new Error('No tienes permiso para modificar este ticket.');
+    }
 
     if (newStatus === 'resolved' || newStatus === 'closed') {
         const hoursBlock = realHoursBlockReason(ticket);
@@ -627,7 +633,7 @@ const updateTicketStatus = asyncHandler(async (req, res) => {
         }
     }
 
-    if (['client', 'boss', 'purchasing'].includes(userRole)) {
+    if (isCustomerRole) {
         const canReopen = ticket.status === 'resolved' && newStatus === 'open';
         const canClose = ticket.status === 'resolved' && newStatus === 'closed';
         if (!canReopen && !canClose) {
@@ -636,11 +642,22 @@ const updateTicketStatus = asyncHandler(async (req, res) => {
         }
     }
 
-    let updateQuery = 'UPDATE tickets SET status = ? WHERE id = ?';
-    if (newStatus === 'resolved' || newStatus === 'closed') {
-        updateQuery = 'UPDATE tickets SET status = ?, closed_at = NOW() WHERE id = ?';
+    const setClause = newStatus === 'resolved' || newStatus === 'closed'
+        ? 'status = ?, closed_at = NOW()'
+        : 'status = ?';
+    // Para clientes, el UPDATE queda atado al dueño y al estado ya autorizados:
+    // si el ticket cambió de dueño o de estado tras la lectura, no se escribe nada.
+    let updateQuery = `UPDATE tickets SET ${setClause} WHERE id = ?`;
+    const updateParams = [newStatus, ticketId];
+    if (isCustomerRole) {
+        updateQuery += ' AND user_id = ? AND status = ?';
+        updateParams.push(currentUserId, ticket.status);
     }
-    await pool.execute(updateQuery, [newStatus, ticketId]);
+    const [updateResult] = await pool.execute(updateQuery, updateParams);
+    if (updateResult.affectedRows === 0) {
+        res.status(409);
+        throw new Error('El ticket cambió mientras se procesaba la solicitud. Volvé a intentarlo.');
+    }
 
     const pushUserIds = [];
     if (ticket.user_id && currentUserId !== ticket.user_id) {

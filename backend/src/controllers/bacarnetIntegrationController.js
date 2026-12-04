@@ -430,7 +430,7 @@ const updateBacarnetTicketEstado = asyncHandler(async (req, res) => {
         throw new Error("accion debe ser 'reabrir', 'cerrar' o 'resolver'.");
     }
 
-    const { ticket, email } = await ownedTicket(res, req.params.id, (req.body || {}).requesterEmail);
+    const { ticket, user, email } = await ownedTicket(res, req.params.id, (req.body || {}).requesterEmail);
     const current = ticket.status;
 
     if (accion === 'resolver') {
@@ -473,10 +473,15 @@ const updateBacarnetTicketEstado = asyncHandler(async (req, res) => {
     }
 
     const newStatus = accion === 'reabrir' ? 'open' : 'closed';
-    if (newStatus === 'closed') {
-        await pool.execute('UPDATE tickets SET status = ?, closed_at = NOW() WHERE id = ?', [newStatus, ticket.id]);
-    } else {
-        await pool.execute('UPDATE tickets SET status = ? WHERE id = ?', [newStatus, ticket.id]);
+    const setClause = newStatus === 'closed' ? 'status = ?, closed_at = NOW()' : 'status = ?';
+    // Atado al solicitante y al estado validados: si cambiaron tras la lectura, no se escribe.
+    const [updateResult] = await pool.execute(
+        `UPDATE tickets SET ${setClause} WHERE id = ? AND user_id = ? AND status = ?`,
+        [newStatus, ticket.id, user.id, current]
+    );
+    if (updateResult.affectedRows === 0) {
+        res.status(409);
+        throw new Error('El ticket cambió mientras se procesaba la solicitud. Volvé a intentarlo.');
     }
 
     if (req.io && typeof req.io.to === 'function') {
