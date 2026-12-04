@@ -268,8 +268,10 @@ const updateUser = asyncHandler(async (req, res) => {
     if (company_id) { updateFields.push('company_id = ?'); updateValues.push(company_id); }
     if (first_name) { updateFields.push('first_name = ?'); updateValues.push(first_name); }
     if (last_name) { updateFields.push('last_name = ?'); updateValues.push(last_name); }
+    let deactivating = false;
     if (is_active !== undefined) {
         const active = is_active === true || is_active === 1 || is_active === '1' || is_active === 'true';
+        deactivating = !active;
         updateFields.push('is_active = ?');
         updateValues.push(active ? 1 : 0);
         if (active) {
@@ -301,6 +303,10 @@ const updateUser = asyncHandler(async (req, res) => {
 
     await pool.execute(query, updateValues);
 
+    if (deactivating && req.io) {
+        req.io.in(`user-${user[0].id}`).disconnectSockets(true);
+    }
+
     res.status(200).json({ success: true, message: 'Usuario actualizado exitosamente.' });
 });
 
@@ -315,6 +321,9 @@ const deleteUser = asyncHandler(async (req, res) => {
     
     try {
         await pool.execute('DELETE FROM users WHERE id = ?', [id]);
+        if (req.io) {
+            req.io.in(`user-${user[0].id}`).disconnectSockets(true);
+        }
         res.status(200).json({ success: true, message: 'Usuario eliminado exitosamente.' });
     } catch (error) {
         if (error.code === 'ER_ROW_IS_REFERENCED_2') {

@@ -1640,7 +1640,7 @@ const e2eGetApproveUrl = asyncHandler(async (req, res) => {
     const data = doc.data();
     const departmentId = data.departmentId || 0;
     const [[bossRow]] = await pool.execute(
-        "SELECT id FROM users WHERE role = 'boss' AND department_id = ? LIMIT 1",
+        "SELECT id FROM users WHERE role = 'boss' AND department_id = ? AND is_active = 1 LIMIT 1",
         [departmentId]
     );
     if (!bossRow) {
@@ -1682,10 +1682,10 @@ const magicApprove = asyncHandler(async (req, res) => {
             return res.redirect(redirect('error=unavailable'));
         }
         const [[bossRow]] = await pool.execute(
-            'SELECT department_id FROM users WHERE id = ? AND role = ?',
+            'SELECT username, department_id, is_active FROM users WHERE id = ? AND role = ?',
             [bossId, 'boss']
         );
-        if (!bossRow || !bossRow.department_id) {
+        if (!bossRow || !bossRow.department_id || !Number(bossRow.is_active)) {
             return res.redirect(redirect('error=invalid'));
         }
         const docRef = db.collection('purchase_requests').doc(purchaseId);
@@ -1700,8 +1700,7 @@ const magicApprove = asyncHandler(async (req, res) => {
         if (Number(data.departmentId) !== Number(bossRow.department_id)) {
             return res.redirect(redirect('error=invalid'));
         }
-        const [userRows] = await pool.execute('SELECT username FROM users WHERE id = ?', [bossId]);
-        const bossUsername = userRows[0]?.username || bossId;
+        const bossUsername = bossRow.username || bossId;
         await docRef.update({
             status: 'Aprobado',
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -1743,10 +1742,10 @@ const magicReject = asyncHandler(async (req, res) => {
         }
 
         const [[bossRow]] = await pool.execute(
-            'SELECT department_id FROM users WHERE id = ? AND role = ?',
+            'SELECT username, department_id, is_active FROM users WHERE id = ? AND role = ?',
             [bossId, 'boss']
         );
-        if (!bossRow || !bossRow.department_id) {
+        if (!bossRow || !bossRow.department_id || !Number(bossRow.is_active)) {
             return res.redirect(`${FRONTEND_URL}/success-approval?error=invalid`);
         }
 
@@ -1764,8 +1763,7 @@ const magicReject = asyncHandler(async (req, res) => {
             return res.redirect(`${FRONTEND_URL}/success-approval?error=invalid`);
         }
 
-        const [userRows] = await pool.execute('SELECT username FROM users WHERE id = ?', [bossId]);
-        const bossUsername = userRows[0]?.username || bossId;
+        const bossUsername = bossRow.username || bossId;
 
         await docRef.update({
             status: 'Rechazado',

@@ -256,7 +256,7 @@ const refreshTokenHandler = asyncHandler(async (req, res) => {
 
     const [rows] = await pool.execute(
         `SELECT u.id, u.username, u.email, u.role, u.department_id, u.company_id,
-                u.is_super_admin,
+                u.is_super_admin, u.is_active,
                 c.name AS company_name
          FROM users u LEFT JOIN companies c ON u.company_id = c.id WHERE u.id = ?`,
         [decoded.id]
@@ -272,6 +272,15 @@ const refreshTokenHandler = asyncHandler(async (req, res) => {
     }
 
     const user = rows[0];
+    if (!Number(user.is_active)) {
+        res.status(401).json({
+            success: false,
+            message: 'Tu cuenta está desactivada. Contactá al administrador.',
+            code: 'ACCOUNT_DISABLED',
+        });
+        return;
+    }
+
     const newAccessToken = jwt.sign(
         { id: user.id, role: user.role, company_id: user.company_id, department_id: user.department_id },
         process.env.JWT_SECRET,

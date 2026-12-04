@@ -42,7 +42,7 @@ const createAndEmitNotification = async (userId, message, type, relatedId, relat
 const notifyBossNewRequest = (io, purchaseData) => {
     fireAndForget(async () => {
         const [bosses] = await pool.execute(
-            "SELECT id FROM users WHERE role = 'boss' AND department_id = ?",
+            "SELECT id FROM users WHERE role = 'boss' AND department_id = ? AND is_active = 1",
             [purchaseData.departmentId || 0]
         );
         for (const b of bosses) {

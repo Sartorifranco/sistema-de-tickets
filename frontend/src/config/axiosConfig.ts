@@ -144,6 +144,7 @@ api.interceptors.response.use(
                 code === 'TOKEN_EXPIRED' ||
                 code === 'TOKEN_INVALID' ||
                 code === 'USER_NOT_FOUND' ||
+                code === 'ACCOUNT_DISABLED' ||
                 code === '';
 
             if (isSessionInvalid && error.config) {
