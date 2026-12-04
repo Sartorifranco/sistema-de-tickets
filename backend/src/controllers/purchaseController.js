@@ -26,6 +26,37 @@ const isBacarEmployee = (user) => {
     return false;
 };
 
+const PAYMENT_RECEIPT_LINK_TTL_MS = 15 * 60 * 1000;
+
+const paymentReceiptPathFor = (purchaseId, reqData) => {
+    const objectPath = reqData && reqData.payment_receipt_path;
+    if (typeof objectPath !== 'string') return null;
+    return objectPath.startsWith(`payment-receipts/${purchaseId}/`) ? objectPath : null;
+};
+
+const signPaymentReceiptLink = async (objectPath) => {
+    if (!bucket || !objectPath) return null;
+    try {
+        const [url] = await bucket.file(objectPath).getSignedUrl({
+            action: 'read',
+            expires: Date.now() + PAYMENT_RECEIPT_LINK_TTL_MS
+        });
+        return url;
+    } catch (err) {
+        console.error('[PurchaseController] No se pudo firmar el comprobante de pago:', err.message);
+        return null;
+    }
+};
+
+// El comprobante sólo se entrega a la cotización ganadora a la que se asoció al subirlo.
+const paymentReceiptLinkForSupplierQuote = async (quoteId, quoteData, supplierId, reqData) => {
+    if (!reqData || quoteData.status !== 'winner') return null;
+    if (Number(quoteData.supplierId) !== supplierId) return null;
+    if (reqData.winningQuoteId !== quoteId || reqData.payment_receipt_quote_id !== quoteId) return null;
+    if (Number(reqData.winningSupplierId) !== supplierId) return null;
+    return signPaymentReceiptLink(paymentReceiptPathFor(quoteData.purchaseRequestId, reqData));
+};
+
 // @desc    Crear solicitud de compra
 // @route   POST /api/purchases
 // @access  Private (todos los usuarios autenticados)
@@ -929,6 +960,9 @@ const getMyQuotes = asyncHandler(async (req, res) => {
         const d = doc.data();
         const reqSnap = await db.collection('purchase_requests').doc(d.purchaseRequestId).get();
         const reqData = reqSnap.exists ? reqSnap.data() : {};
+        const paymentReceiptUrl = reqSnap.exists
+            ? await paymentReceiptLinkForSupplierQuote(doc.id, d, supplierId, reqData)
+            : null;
         items.push({
             quoteId: doc.id,
             purchaseRequestId: d.purchaseRequestId,
@@ -943,7 +977,7 @@ const getMyQuotes = asyncHandler(async (req, res) => {
                 description: reqData.description,
                 quantity: reqData.quantity,
                 items: reqData.items || [],
-                payment_receipt_url: reqData.payment_receipt_url || null
+                payment_receipt_url: paymentReceiptUrl
             },
             createdAt: d.createdAt?.toDate?.()?.toISOString?.(),
             submittedAt: d.submittedAt?.toDate?.()?.toISOString?.()
@@ -985,8 +1019,7 @@ const getMyPendingQuotes = asyncHandler(async (req, res) => {
                 items: reqData.items || [],
                 referenceLink: reqData.referenceLink,
                 deliveryDeadline: reqData.deliveryDeadline,
-                paymentPreferences: reqData.paymentPreferences || null,
-                payment_receipt_url: reqData.payment_receipt_url || null
+                paymentPreferences: reqData.paymentPreferences || null
             },
             createdAt: d.createdAt?.toDate?.()?.toISOString?.()
         });
@@ -1324,15 +1357,21 @@ const uploadPaymentReceipt = asyncHandler(async (req, res) => {
         return;
     }
 
+    const receiptQuoteId = data.winningQuoteId;
     const filename = `payment-receipts/${purchaseId}/${Date.now()}-${req.file.originalname || 'receipt'}`;
     const file = bucket.file(filename);
     await file.save(req.file.buffer, {
         metadata: { contentType: req.file.mimetype || 'application/octet-stream' }
     });
-    const [urlResult] = await file.getSignedUrl({ action: 'read', expires: '03-01-2500' });
+    const [urlResult] = await file.getSignedUrl({
+        action: 'read',
+        expires: Date.now() + PAYMENT_RECEIPT_LINK_TTL_MS
+    });
 
     await reqRef.update({
         payment_receipt_url: urlResult,
+        payment_receipt_path: filename,
+        payment_receipt_quote_id: receiptQuoteId,
         payment_receipt_uploaded_at: admin.firestore.FieldValue.serverTimestamp(),
         updatedAt: admin.firestore.FieldValue.serverTimestamp()
     });
@@ -1467,11 +1506,16 @@ const getPurchaseById = asyncHandler(async (req, res) => {
         return;
     }
     const d = doc.data();
+    const receiptPath = paymentReceiptPathFor(doc.id, d);
+    const paymentReceiptUrl = receiptPath
+        ? await signPaymentReceiptLink(receiptPath)
+        : (d.payment_receipt_url || null);
     res.status(200).json({
         success: true,
         data: {
             id: doc.id,
             ...d,
+            payment_receipt_url: paymentReceiptUrl,
             createdAt: d.createdAt?.toDate?.()?.toISOString?.(),
             approvedAt: d.approvedAt?.toDate?.()?.toISOString?.(),
             estimatedDeliveryDate: d.estimatedDeliveryDate || null
