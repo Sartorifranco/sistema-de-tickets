@@ -2,6 +2,9 @@ const asyncHandler = require('express-async-handler');
 const {
     getRealtimeMonitoringData,
     getWebhookUrls,
+    getWebhookToken,
+    webhookLabel,
+    requestWebhook,
     parsePingTargets,
 } = require('../services/monitoringService');
 
@@ -15,7 +18,6 @@ const getRealtimeMonitoring = asyncHandler(async (req, res) => {
     res.status(200).json({
         success: true,
         source: result.source,
-        webhookUrl: result.webhookUrl || null,
         fallbackFrom: result.fallbackFrom || null,
         data: result.data,
     });
@@ -27,41 +29,42 @@ const getRealtimeMonitoring = asyncHandler(async (req, res) => {
  */
 const getMonitoringDiagnostics = asyncHandler(async (req, res) => {
     const urls = getWebhookUrls();
+    const token = getWebhookToken();
     const pingTargets = parsePingTargets();
     const timeoutMs = Number(process.env.N8N_MONITORING_TIMEOUT_MS) || 12_000;
     const attempts = [];
 
-    for (const url of urls) {
-        const started = Date.now();
-        try {
+    if (token) {
+        for (const [index, url] of urls.entries()) {
+            const started = Date.now();
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, 8000));
-            const response = await fetch(url, {
-                method: 'GET',
-                headers: { Accept: 'application/json' },
-                signal: controller.signal,
-            });
-            clearTimeout(timer);
-            attempts.push({
-                url,
-                ok: response.ok,
-                status: response.status,
-                ms: Date.now() - started,
-            });
-        } catch (err) {
-            attempts.push({
-                url,
-                ok: false,
-                error: err.cause?.code || err.code || err.message,
-                ms: Date.now() - started,
-            });
+            try {
+                const response = await requestWebhook(url, token, controller.signal);
+                attempts.push({
+                    webhook: webhookLabel(index),
+                    ok: response.ok,
+                    status: response.status,
+                    ms: Date.now() - started,
+                });
+            } catch (err) {
+                attempts.push({
+                    webhook: webhookLabel(index),
+                    ok: false,
+                    error: err.cause?.code || err.code || err.name || 'error',
+                    ms: Date.now() - started,
+                });
+            } finally {
+                clearTimeout(timer);
+            }
         }
     }
 
     res.json({
         success: true,
         mode: process.env.MONITORING_MODE || 'auto',
-        webhookUrls: urls,
+        webhooksConfigured: urls.length,
+        credentialConfigured: Boolean(token),
         pingTargetsCount: pingTargets.length,
         attempts,
     });

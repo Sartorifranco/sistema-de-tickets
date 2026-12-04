@@ -3,23 +3,46 @@ const { promisify } = require('util');
 
 const execFileAsync = promisify(execFile);
 
-const WEBHOOK_PATH = '/webhook/b176be3d-9eec-4c45-a89f-94460dee1461';
-const DEFAULT_WEBHOOK_URL = `https://autbacar.dnsalias.com${WEBHOOK_PATH}`;
-
+// Las direcciones del webhook y su credencial solo viven en el entorno del servidor:
+// nunca se devuelven al cliente ni se incluyen en mensajes de error.
 function getWebhookUrls() {
-    const primary = (process.env.N8N_MONITORING_WEBHOOK_URL || DEFAULT_WEBHOOK_URL).trim();
+    const primary = (process.env.N8N_MONITORING_WEBHOOK_URL || '').trim();
     const extra = (process.env.N8N_MONITORING_WEBHOOK_FALLBACKS || '')
         .split(',')
         .map((u) => u.trim())
         .filter(Boolean);
 
-    const localDefaults = [
-        `http://127.0.0.1:5678${WEBHOOK_PATH}`,
-        `http://localhost:5678${WEBHOOK_PATH}`,
-        `http://192.168.0.9:5678${WEBHOOK_PATH}`,
-    ];
+    return [...new Set([primary, ...extra].filter(Boolean))];
+}
 
-    return [...new Set([primary, ...extra, ...localDefaults].filter(Boolean))];
+function getWebhookToken() {
+    return (process.env.N8N_MONITORING_WEBHOOK_TOKEN || '').trim();
+}
+
+function webhookLabel(index) {
+    return index === 0 ? 'webhook principal' : `webhook alternativo ${index}`;
+}
+
+/**
+ * Devuelve las URLs a consultar o lanza si falta la URL o la credencial,
+ * antes de emitir cualquier request.
+ */
+function getConfiguredWebhooks() {
+    const urls = getWebhookUrls();
+    if (urls.length === 0) {
+        const err = new Error('Monitoreo n8n no configurado: falta N8N_MONITORING_WEBHOOK_URL en el .env del backend.');
+        err.code = 'N8N_NOT_CONFIGURED';
+        throw err;
+    }
+    const token = getWebhookToken();
+    if (!token) {
+        const err = new Error(
+            'Monitoreo n8n sin credencial: falta N8N_MONITORING_WEBHOOK_TOKEN en el .env del backend.'
+        );
+        err.code = 'N8N_MISSING_CREDENTIAL';
+        throw err;
+    }
+    return { urls, token };
 }
 
 function parsePingTargets() {
@@ -60,16 +83,28 @@ function normalizeEquipmentPayload(raw) {
     return [];
 }
 
-async function fetchWebhookJson(webhookUrl, timeoutMs) {
+async function requestWebhook(webhookUrl, token, signal) {
+    if (!token) {
+        const err = new Error('Falta la credencial del webhook de monitoreo');
+        err.code = 'N8N_MISSING_CREDENTIAL';
+        throw err;
+    }
+    return fetch(webhookUrl, {
+        method: 'GET',
+        headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+        },
+        signal,
+    });
+}
+
+async function fetchWebhookJson(webhookUrl, token, timeoutMs) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-        const response = await fetch(webhookUrl, {
-            method: 'GET',
-            headers: { Accept: 'application/json' },
-            signal: controller.signal,
-        });
+        const response = await requestWebhook(webhookUrl, token, controller.signal);
 
         if (!response.ok) {
             const err = new Error(`HTTP ${response.status}`);
@@ -124,26 +159,27 @@ async function pingHost(host, timeoutMs = 2000) {
 
 async function fetchFromN8n() {
     const timeoutMs = Number(process.env.N8N_MONITORING_TIMEOUT_MS) || 12_000;
-    const urls = getWebhookUrls();
+    const { urls, token } = getConfiguredWebhooks();
     const errors = [];
 
-    for (const url of urls) {
+    for (const [index, url] of urls.entries()) {
+        const label = webhookLabel(index);
         try {
-            const data = await fetchWebhookJson(url, timeoutMs);
+            const data = await fetchWebhookJson(url, token, timeoutMs);
             const equipos = normalizeEquipmentPayload(data);
             if (equipos.length === 0 && data && typeof data === 'object' && !Array.isArray(data)) {
-                errors.push(`${url}: JSON vacío o sin equipos`);
+                errors.push(`${label}: JSON vacío o sin equipos`);
                 continue;
             }
-            return { source: 'n8n', webhookUrl: url, data: equipos.length ? equipos : data };
+            return { source: 'n8n', data: equipos.length ? equipos : data };
         } catch (err) {
             const code = err.cause?.code || err.code || err.name;
-            errors.push(`${url}: ${code || err.message}`);
+            errors.push(`${label}: ${code || 'error'}`);
         }
     }
 
     const err = new Error(
-        `No se pudo conectar con n8n. URLs probadas: ${urls.join(', ')}. Detalle: ${errors.join(' | ')}`
+        `No se pudo conectar con n8n (${urls.length} webhook(s) probados). Detalle: ${errors.join(' | ')}`
     );
     err.code = 'N8N_UNREACHABLE';
     err.attempts = errors;
@@ -205,6 +241,9 @@ async function getRealtimeMonitoringData() {
 
 module.exports = {
     getWebhookUrls,
+    getWebhookToken,
+    webhookLabel,
+    requestWebhook,
     parsePingTargets,
     getRealtimeMonitoringData,
 };
