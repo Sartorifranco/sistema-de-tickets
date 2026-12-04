@@ -131,10 +131,11 @@ const MonitoringPage: React.FC = () => {
                 <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-800">
                     <p className="font-semibold">⚠️ {error}</p>
                     <p className="text-sm mt-2 text-red-700">
-                        n8n en <strong>autbacar.dnsalias.com</strong> no responde desde el servidor. Opciones:
+                        n8n no responde desde el servidor. Opciones:
                     </p>
                     <ul className="text-sm mt-2 text-red-700 list-disc list-inside space-y-1">
                         <li>Levantar n8n y verificar el webhook en n8n.</li>
+                        <li>Verificar en <code className="text-xs bg-red-100 px-1 rounded">backend/.env</code> que estén <code className="text-xs bg-red-100 px-1 rounded">N8N_MONITORING_WEBHOOK_URL</code> y <code className="text-xs bg-red-100 px-1 rounded">N8N_MONITORING_WEBHOOK_TOKEN</code>.</li>
                         <li>Si n8n está en la red local, agregar en <code className="text-xs bg-red-100 px-1 rounded">backend/.env</code>: <code className="text-xs bg-red-100 px-1 rounded">N8N_MONITORING_WEBHOOK_FALLBACKS=http://IP:5678/webhook/...</code></li>
                         <li>Respaldo por ping: <code className="text-xs bg-red-100 px-1 rounded">MONITORING_PING_TARGETS=Servidor|192.168.0.9,Router|192.168.0.1</code></li>
                     </ul>
