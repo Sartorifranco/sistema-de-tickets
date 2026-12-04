@@ -1,0 +1,13 @@
+{
+  "name": "equipment-monitoring-access-tests",
+  "private": true,
+  "type": "module",
+  "description": "Fails while unauthenticated clients can read the equipment inventory. Passes once that read is denied.",
+  "scripts": {
+    "test": "node --test equipment-monitoring-access.test.mjs"
+  },
+  "dependencies": {
+    "firebase": "12.8.0",
+    "firebase-tools": "15.38.1"
+  }
+}
