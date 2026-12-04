@@ -3,7 +3,6 @@
  * Firestore: purchase_requests, purchase_quotes
  */
 require('dotenv').config();
-const jwt = require('jsonwebtoken');
 const asyncHandler = require('express-async-handler');
 const { db, bucket } = require('../config/firebase');
 const admin = require('firebase-admin');
@@ -16,6 +15,11 @@ const {
     notifyPurchasingOrderShipped,
     notifySupplierWinner,
 } = require('../utils/purchaseNotificationHelper');
+const {
+    isMagicLinkConfigured,
+    signPurchaseMagicToken,
+    verifyPurchaseMagicToken,
+} = require('../utils/purchaseMagicLink');
 const { getHistoricalPricesForItems } = require('../utils/historicalPriceHelper');
 
 // Solo empleados Bacar pueden crear/listar solicitudes de compra (clientes de otras empresas solo tickets)
@@ -1629,6 +1633,9 @@ const e2eGetApproveUrl = asyncHandler(async (req, res) => {
     if (process.env.E2E_ENABLED !== 'true') {
         return res.status(403).json({ success: false, message: 'Solo disponible en modo E2E.' });
     }
+    if (!isMagicLinkConfigured()) {
+        return res.status(503).json({ success: false, message: 'Magic Links no configurados en el servidor.' });
+    }
     const { purchaseId } = req.params;
     if (!purchaseId || !db) {
         return res.status(400).json({ success: false, message: 'Parámetros inválidos.' });
@@ -1646,11 +1653,7 @@ const e2eGetApproveUrl = asyncHandler(async (req, res) => {
     if (!bossRow) {
         return res.status(404).json({ success: false, message: 'No hay jefe para este departamento.' });
     }
-    const token = jwt.sign(
-        { purchaseId, bossId: bossRow.id, action: 'approve' },
-        process.env.JWT_SECRET || 'secret',
-        { expiresIn: '7d' }
-    );
+    const token = signPurchaseMagicToken(purchaseId, bossRow.id, 'approve');
     const origin = req.get('Origin') || (() => { try { const r = req.get('Referer'); return r ? new URL(r).origin : ''; } catch { return ''; } })();
     const nextUrl = (origin && (origin.includes('localhost') || origin.includes('127.0.0.1')))
         ? `${origin}/success-approval`
@@ -1672,8 +1675,11 @@ const magicApprove = asyncHandler(async (req, res) => {
     if (!token) {
         return res.redirect(redirect('error=invalid'));
     }
+    if (!isMagicLinkConfigured()) {
+        return res.redirect(redirect('error=unavailable'));
+    }
     try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret');
+        const decoded = verifyPurchaseMagicToken(token);
         const { purchaseId, bossId, action } = decoded;
         if (action !== 'approve' || !purchaseId || !bossId) {
             return res.redirect(redirect('error=invalid'));
@@ -1731,8 +1737,11 @@ const magicReject = asyncHandler(async (req, res) => {
     if (!token) {
         return res.redirect(`${FRONTEND_URL}/success-approval?error=invalid`);
     }
+    if (!isMagicLinkConfigured()) {
+        return res.redirect(`${FRONTEND_URL}/success-approval?error=unavailable`);
+    }
     try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret');
+        const decoded = verifyPurchaseMagicToken(token);
         const { purchaseId, bossId, action } = decoded;
         if (action !== 'reject' || !purchaseId || !bossId) {
             return res.redirect(`${FRONTEND_URL}/success-approval?error=invalid`);
