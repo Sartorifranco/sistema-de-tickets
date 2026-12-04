@@ -46,7 +46,11 @@ router
     )
     .post(authorizeAccess(['admin', 'agent'], depManage), createDepositario);
 
-router.get('/metrics', getDepositarioMetrics);
+router.get(
+    '/metrics',
+    authorizeAccess(['admin', 'agent', 'client', 'boss', 'purchasing'], depView),
+    getDepositarioMetrics
+);
 router.get('/map-data', authorizeAccess(['admin', 'agent'], monEquipos), getMapData);
 router.get('/reports', authorizeAccess(['admin', 'agent'], depView), getDepositaryReports);
 

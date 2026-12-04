@@ -1,6 +1,7 @@
 const asyncHandler = require('express-async-handler');
 const pool = require('../config/db');
 const { getSchemaFeatures } = require('./problemAdminController');
+const { STAFF_ROLES_WITH_PERMISSIONS } = require('../constants/permissions');
 
 // @desc    Obtener categorías disponibles para una empresa (o Globales)
 // @route   GET /api/problems/categories/:id (El ID es el companyId)
@@ -55,6 +56,12 @@ const getLocationsForCompany = asyncHandler(async (req, res) => {
         if (!id || id === 'undefined' || id === 'null' || id === '0') {
              // Si no hay empresa definida, devolvemos array vacío para no romper el front
              return res.json({ success: true, data: [] });
+        }
+        if (
+            !STAFF_ROLES_WITH_PERMISSIONS.includes(req.user?.role) &&
+            String(id) !== String(req.user?.company_id)
+        ) {
+            return res.json({ success: true, data: [] });
         }
 
         const query = `
