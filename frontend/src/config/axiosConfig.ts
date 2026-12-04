@@ -2,14 +2,20 @@ import axios, { InternalAxiosRequestConfig, AxiosError } from 'axios';
 
 const PRODUCTION_HOST = 'bacarsa.dyndns.org';
 
+/** Mismo origen que la página, pero nunca en claro: el login y los tokens viajan solo por HTTPS. */
+function productionSameOrigin(): string {
+    if (window.location.protocol === 'https:') return '';
+    return window.location.origin.replace(/^http:/i, 'https:');
+}
+
 function getApiBaseUrl(): string {
     if (typeof window === 'undefined') return '';
 
     const currentHost = window.location.hostname;
     const explicitUrl = process.env.REACT_APP_BACKEND_URL?.trim();
 
-    // Producción: ruta relativa (mismo origen) - Caddy/proxy maneja /api. Evita Mixed Content.
-    if (currentHost === PRODUCTION_HOST) return '';
+    // Producción: mismo origen (Caddy/proxy maneja /api) y siempre HTTPS. Evita Mixed Content.
+    if (currentHost === PRODUCTION_HOST) return productionSameOrigin();
     if (explicitUrl && (explicitUrl.includes(PRODUCTION_HOST) || explicitUrl.includes('bacarsa'))) {
         return '';
     }
