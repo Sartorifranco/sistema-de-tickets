@@ -6,10 +6,20 @@ const {
     resolveAssignableUserIds,
     syncTicketAssignees,
 } = require('../utils/ticketAssignees');
+const { STAFF_ROLES_WITH_PERMISSIONS } = require('../constants/permissions');
 
 const MAINTENANCE_TICKET_CATEGORY = 'Problemas de depositarios (General)';
 
 const COMMERCIAL_ACTIONS = new Set(['COMPRADO', 'ALQUILADO', 'VENDIDO']);
+
+/**
+ * Empresa a la que se limita la consulta: `null` para staff (admin/agente, sin límite);
+ * para el resto, la empresa del usuario autenticado (o `undefined` si no tiene).
+ */
+function depositaryCompanyScope(user) {
+    if (STAFF_ROLES_WITH_PERMISSIONS.includes(user?.role)) return null;
+    return user?.company_id || undefined;
+}
 
 function cleanOptionalText(value, maxLength) {
     if (value === undefined || value === null) return null;
@@ -98,8 +108,13 @@ function buildMaintenanceTicketDescription({
 
 // @desc    Obtener lista de depositarios
 const getDepositarios = asyncHandler(async (req, res) => {
-    const { companyId, search } = req.query;
-    
+    const { search } = req.query;
+    const scope = depositaryCompanyScope(req.user);
+    if (scope === undefined) {
+        return res.status(200).json({ success: true, data: [] });
+    }
+    const companyId = scope ?? req.query.companyId;
+
     let query = `
         SELECT 
             d.*,
@@ -931,9 +946,21 @@ const getMaintenanceHistory = asyncHandler(async (req, res) => {
 });
 
 const getDepositarioMetrics = asyncHandler(async (req, res) => {
-    const [t] = await pool.execute('SELECT COUNT(*) as c FROM depositarios WHERE is_active = 1');
-    const [m] = await pool.execute(`SELECT COUNT(*) as c FROM mantenimientos WHERE MONTH(maintenance_date) = MONTH(NOW()) AND YEAR(maintenance_date) = YEAR(NOW())`);
-    const [crit] = await pool.execute(`SELECT d.id, d.alias, c.name as company_name, MAX(m.maintenance_date) as last_maint FROM depositarios d LEFT JOIN companies c ON d.company_id = c.id LEFT JOIN mantenimientos m ON d.id = m.depositario_id WHERE d.is_active = 1 GROUP BY d.id HAVING last_maint IS NULL OR last_maint < DATE_SUB(NOW(), INTERVAL 30 DAY)`);
+    const scope = depositaryCompanyScope(req.user);
+    if (scope === undefined) {
+        return res.status(200).json({
+            success: true,
+            data: { totalDepositarios: 0, maintainedThisMonth: 0, criticalCount: 0, criticalList: [] },
+        });
+    }
+    const companyFilter = scope === null ? '' : ' AND d.company_id = ?';
+    const params = scope === null ? [] : [scope];
+
+    const [t] = await pool.execute(`SELECT COUNT(*) as c FROM depositarios d WHERE d.is_active = 1${companyFilter}`, params);
+    const [m] = scope === null
+        ? await pool.execute(`SELECT COUNT(*) as c FROM mantenimientos WHERE MONTH(maintenance_date) = MONTH(NOW()) AND YEAR(maintenance_date) = YEAR(NOW())`)
+        : await pool.execute(`SELECT COUNT(*) as c FROM mantenimientos m JOIN depositarios d ON d.id = m.depositario_id WHERE MONTH(m.maintenance_date) = MONTH(NOW()) AND YEAR(m.maintenance_date) = YEAR(NOW())${companyFilter}`, params);
+    const [crit] = await pool.execute(`SELECT d.id, d.alias, c.name as company_name, MAX(m.maintenance_date) as last_maint FROM depositarios d LEFT JOIN companies c ON d.company_id = c.id LEFT JOIN mantenimientos m ON d.id = m.depositario_id WHERE d.is_active = 1${companyFilter} GROUP BY d.id HAVING last_maint IS NULL OR last_maint < DATE_SUB(NOW(), INTERVAL 30 DAY)`, params);
     res.status(200).json({ success: true, data: { totalDepositarios: t[0].c, maintainedThisMonth: m[0].c, criticalCount: crit.length, criticalList: crit } });
 });
 
