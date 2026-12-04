@@ -5,39 +5,39 @@ Esta sección integra el sistema de tickets con el agente [HWAgente](https://git
 ## Arquitectura
 
 ```
-[PC Windows] → HWAgente (servicio) → Firebase Firestore ← Sistema de Tickets (frontend)
+[PC Windows] → HWAgente (servicio) → Firebase Firestore ← Backend (Firebase Admin) ← Sistema de Tickets (frontend)
 ```
 
 - **HWAgente**: Ejecutable que corre como servicio en cada PC. Recolecta CPU, RAM, discos, errores del sistema, aplicaciones activas, AnyDesk ID, etc.
 - **Firebase Firestore**: Almacena los datos en la colección `computadoras`. Cada documento es un equipo (document ID = UUID del equipo).
-- **Sistema de Tickets**: Lee Firestore desde el frontend y muestra el estado de todos los equipos.
+- **Backend**: Lee `computadoras` con Firebase Admin y lo expone en `GET /api/monitoring/equipos`, solo para admin/agente con el permiso `monitoring.equipos`.
+- **Sistema de Tickets (frontend)**: Consume ese endpoint con la sesión del sistema de tickets. No lee Firestore directamente.
 
 ## Configuración
 
-### 1. Firebase (ya configurado)
+### 1. Firebase Admin en el backend
 
-Las credenciales están en `frontend/src/config/firebaseConfig.ts`. Proyecto: `devbac-42d14`.
+`FIREBASE_CREDENTIALS` (en `backend/.env`) debe apuntar a una cuenta de servicio del mismo proyecto donde escribe HWAgente (`devbac-42d14`). Ver `backend/src/config/firebase.js`.
 
 ### 2. Reglas de Firestore
 
-En [Firebase Console](https://console.firebase.google.com) → Firestore → Reglas, asegurate que permita lectura:
+Las reglas están en `firestore.rules`. Publicalas en [Firebase Console](https://console.firebase.google.com) → Firestore → Reglas (o con `firebase deploy --only firestore:rules`):
 
 ```
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /computadoras/{document} {
-      allow read: if true;
-      allow write: if false;
+      allow read, write: if false;
     }
     match /tareas/{document} {
-      allow read, write: if false;  // Solo el agente (con service account)
+      allow read, write: if false;
     }
   }
 }
 ```
 
-**Nota**: El HWAgente usa `serviceAccountKey.json` (Firebase Admin) para escribir. El sistema de tickets usa la config web para leer. La regla `allow read: if true` permite que el frontend lea sin autenticación Firebase (el sistema de tickets tiene su propia auth).
+**Nota**: El HWAgente usa `serviceAccountKey.json` (Firebase Admin) para escribir y el backend usa Firebase Admin para leer; Admin no pasa por estas reglas. Ningún cliente web debe poder leer `computadoras`: contiene hostnames, IP pública, AnyDesk ID y usuarios de cada PC.
 
 ### 3. HWAgente en cada PC
 

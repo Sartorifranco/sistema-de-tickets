@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { collection, getDocs, Timestamp } from 'firebase/firestore';
-import { db, EQUIPMENT_COLLECTION } from '../config/firebaseConfig';
+import api from '../config/axiosConfig';
 import { toast } from 'react-toastify';
+
+type SyncTimestamp = { seconds?: number; _seconds?: number };
 
 // Tipos según estructura de HWAgente (scanner.py + firebase_client.py)
 interface Disco {
@@ -35,14 +36,14 @@ interface EquipoMonitor {
   anydesk_id?: string;
   usuarios?: { usuario_actual?: string; usuarios_activos?: string[] };
   errores_recientes?: Array<{ fecha?: string; mensaje?: string; fuente?: string }>;
-  ultima_sincronizacion?: Timestamp | { _seconds?: number };
+  ultima_sincronizacion?: SyncTimestamp;
   aplicaciones_activas?: Array<{ nombre?: string; ram_mb?: number; cpu_porcentaje?: number }>;
 }
 
-const formatLastSync = (ts: Timestamp | { _seconds?: number } | undefined): string => {
+const formatLastSync = (ts: SyncTimestamp | undefined): string => {
   if (!ts) return 'Sin datos';
   try {
-    const sec = ts instanceof Timestamp ? ts.seconds : (ts as any)?._seconds;
+    const sec = ts.seconds ?? ts._seconds;
     if (!sec) return 'Sin datos';
     const date = new Date(sec * 1000);
     const now = new Date();
@@ -58,10 +59,10 @@ const formatLastSync = (ts: Timestamp | { _seconds?: number } | undefined): stri
   }
 };
 
-const getStatusColor = (ts: Timestamp | { _seconds?: number } | undefined): string => {
+const getStatusColor = (ts: SyncTimestamp | undefined): string => {
   if (!ts) return 'bg-gray-400';
   try {
-    const sec = ts instanceof Timestamp ? ts.seconds : (ts as any)?._seconds;
+    const sec = ts.seconds ?? ts._seconds;
     if (!sec) return 'bg-gray-400';
     const diffMin = (Date.now() / 1000 - sec) / 60;
     if (diffMin <= 10) return 'bg-green-500';
@@ -82,11 +83,8 @@ const EquipmentMonitoringPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const snapshot = await getDocs(collection(db, EQUIPMENT_COLLECTION));
-      const datos: EquipoMonitor[] = snapshot.docs.map(doc => ({
-        uuid: doc.id,
-        ...doc.data()
-      } as EquipoMonitor));
+      const response = await api.get('/api/monitoring/equipos');
+      const datos: EquipoMonitor[] = Array.isArray(response.data?.data) ? response.data.data : [];
       // Ordenar por última sincronización (más reciente primero)
       datos.sort((a, b) => {
         const tsa = (a.ultima_sincronizacion as any)?.seconds ?? (a.ultima_sincronizacion as any)?._seconds ?? 0;
@@ -95,8 +93,8 @@ const EquipmentMonitoringPage: React.FC = () => {
       });
       setEquipos(datos);
     } catch (err: any) {
-      console.error('Error leyendo Firestore:', err);
-      setError(err?.message || 'No se pudo conectar a Firebase. Verifica las reglas de Firestore.');
+      console.error('Error cargando equipos monitoreados:', err);
+      setError(err?.response?.data?.message || err?.message || 'No se pudieron cargar los equipos monitoreados.');
       toast.error('Error al cargar equipos monitoreados');
     } finally {
       setLoading(false);
@@ -124,10 +122,8 @@ const EquipmentMonitoringPage: React.FC = () => {
         <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-800">
           <p className="font-semibold">⚠️ {error}</p>
           <p className="text-sm mt-2">
-            En Firebase Console → Firestore → Reglas, agrega (o usa temporalmente para lectura):
-            <code className="block mt-2 p-2 bg-gray-100 rounded text-xs overflow-x-auto">
-              allow read: if true;
-            </code>
+            Los datos se leen desde el backend con Firebase Admin. Verificá que <code className="px-1 bg-gray-100 rounded text-xs">FIREBASE_CREDENTIALS</code> apunte
+            a una cuenta de servicio del proyecto donde escribe HWAgente.
           </p>
         </div>
       )}
