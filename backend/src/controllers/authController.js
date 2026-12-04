@@ -34,34 +34,23 @@ const registerUser = asyncHandler(async (req, res) => {
     // ------------------------------------
 
     const emailNorm = String(email).trim().toLowerCase();
+    const emailInUse = () => res.status(409).json({
+        success: false,
+        message: 'El email ya está en uso. Iniciá sesión o contactá al administrador.',
+        code: 'EMAIL_IN_USE',
+    });
+
+    // El registro público solo crea cuentas nuevas y nunca modifica una existente.
+    // Una cuenta inactiva (desactivada por un admin o proveedor con invitación pendiente)
+    // se recupera con su token de invitación/activación o por un administrador.
     const [existingEmailRows] = await pool.execute(
-        'SELECT id, is_active FROM users WHERE email = ?',
-        [emailNorm]
+        'SELECT id FROM users WHERE email = ? OR LOWER(TRIM(email)) = ? LIMIT 1',
+        [emailNorm, emailNorm]
     );
+    if (existingEmailRows.length > 0) return emailInUse();
 
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
-
-    if (existingEmailRows.length > 0) {
-        const existing = existingEmailRows[0];
-        if (existing.is_active) {
-            return res.status(409).json({
-                success: false,
-                message: 'El email ya está en uso. Iniciá sesión o contactá al administrador.',
-                code: 'EMAIL_IN_USE',
-            });
-        }
-        await pool.execute(
-            `UPDATE users SET password = ?, company_id = ?, department_id = ?, first_name = ?, last_name = ?,
-             activation_token = NULL, activation_token_expires = NULL, is_active = 1
-             WHERE id = ?`,
-            [hashedPassword, company_id, department_id, firstName, lastName, existing.id]
-        );
-        return res.status(200).json({
-            success: true,
-            message: 'Registro completado. Ya podés iniciar sesión con tu email y contraseña.',
-        });
-    }
 
     const sql = `
         INSERT INTO users 
@@ -80,7 +69,12 @@ const registerUser = asyncHandler(async (req, res) => {
         true,
     ];
 
-    await pool.execute(sql, params);
+    try {
+        await pool.execute(sql, params);
+    } catch (err) {
+        if (err.code === 'ER_DUP_ENTRY') return emailInUse();
+        throw err;
+    }
 
     return res.status(201).json({
         success: true,
