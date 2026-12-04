@@ -1651,11 +1651,7 @@ const e2eGetApproveUrl = asyncHandler(async (req, res) => {
         process.env.JWT_SECRET || 'secret',
         { expiresIn: '7d' }
     );
-    const origin = req.get('Origin') || (() => { try { const r = req.get('Referer'); return r ? new URL(r).origin : ''; } catch { return ''; } })();
-    const nextUrl = (origin && (origin.includes('localhost') || origin.includes('127.0.0.1')))
-        ? `${origin}/success-approval`
-        : `${FRONTEND_URL}/success-approval`;
-    const approveUrl = `${API_URL}/api/purchases/magic-approve/${token}?next=${encodeURIComponent(nextUrl)}`;
+    const approveUrl = `${API_URL}/api/purchases/magic-approve/${token}`;
     res.status(200).json({ success: true, data: { approveUrl, productOrService: data.productOrService, description: data.description } });
 });
 
@@ -1664,11 +1660,8 @@ const e2eGetApproveUrl = asyncHandler(async (req, res) => {
 // @access  Public
 const magicApprove = asyncHandler(async (req, res) => {
     const { token } = req.params;
-    const nextParam = req.query.next;
-    const isLocalNext = nextParam && (String(nextParam).includes('localhost') || String(nextParam).includes('127.0.0.1'));
-    const base = isLocalNext ? nextParam.replace(/\?.*$/, '') : FRONTEND_URL;
-    const successBase = base.includes('/success-approval') ? base : base + '/success-approval';
-    const redirect = (q) => `${successBase}?${q}`;
+    // El destino es siempre FRONTEND_URL: un parámetro de la URL pública no puede elegir a dónde se redirige.
+    const redirect = (q) => `${FRONTEND_URL}/success-approval?${q}`;
     if (!token) {
         return res.redirect(redirect('error=invalid'));
     }
