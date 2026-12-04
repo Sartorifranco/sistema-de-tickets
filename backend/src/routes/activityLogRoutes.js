@@ -8,6 +8,6 @@ router.use(authenticateToken);
 
 // La ruta GET ahora apunta a la única función del controlador.
 router.route('/')
-    .get(authorize(['admin', 'agent', 'client']), getActivityLogs);
+    .get(authorize(['admin', 'agent']), getActivityLogs);
 
 module.exports = router;

@@ -1,7 +1,14 @@
 const asyncHandler = require('express-async-handler');
 const pool = require('../config/db');
 
+const STAFF_ROLES = ['admin', 'agent'];
+
 const getActivityLogs = asyncHandler(async (req, res) => {
+    if (!req.user || !STAFF_ROLES.includes(req.user.role)) {
+        res.status(403);
+        throw new Error('Acceso denegado: el registro de actividad es solo para el personal.');
+    }
+
     let query = `
         SELECT log.*, u.username as username 
         FROM activity_logs log
