@@ -30,9 +30,19 @@ NODE_ENV=production
 
 ```env
 PORT=5040
-FRONTEND_URL=http://bacarsa.dyndns.org:8001
-# Opcional: si los Magic Links de aprobación fallan, defina la URL pública del backend
-# API_URL=http://bacarsa.dyndns.org:5040
+FRONTEND_URL=https://bacarsa.dyndns.org:8001
+# Opcional: URL pública para los Magic Links de aprobación. Por defecto usa FRONTEND_URL
+# (el proxy HTTPS ya enruta /api al backend).
+# API_URL=https://bacarsa.dyndns.org:8001
+```
+
+Con `NODE_ENV=production` el backend **solo atiende HTTPS**: acepta conexiones que llegan por
+el proxy TLS (Caddy/Nginx en la misma máquina, con `X-Forwarded-Proto: https`) y rechaza el
+resto (login, tokens, Socket.IO) con 403; las páginas pedidas por `http://` se redirigen a
+`https://`. Si el proxy corre en otra máquina, agregar su IP:
+
+```env
+# TRUSTED_PROXY_IPS=192.168.0.10
 ```
 
 ### 1.4 Correo / SMTP (obligatorio para notificaciones)
@@ -90,8 +100,10 @@ Ubicación: `frontend/.env`.
 ### 2.1 URL del backend (obligatorio)
 
 ```env
-REACT_APP_BACKEND_URL=http://bacarsa.dyndns.org:5040
+REACT_APP_BACKEND_URL=https://bacarsa.dyndns.org:8001
 ```
+
+En `bacarsa.dyndns.org` el frontend siempre llama a la API y a Socket.IO por `https://` en el mismo origen.
 
 Para desarrollo local: `REACT_APP_BACKEND_URL=http://localhost:5040`
 
