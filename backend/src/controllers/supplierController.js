@@ -7,6 +7,7 @@ const pool = require('../config/db');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { sendSupplierInvitationEmail } = require('../services/emailService');
+const publicUrls = require('../config/publicUrls');
 
 // @desc    Crear proveedor y enviar invitación
 // @route   POST /api/suppliers
@@ -74,7 +75,7 @@ const createSupplier = asyncHandler(async (req, res) => {
     const [rows] = await pool.execute('SELECT id, username, email FROM users WHERE email = ?', [email]);
     const supplier = rows[0];
 
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3020';
+    const frontendUrl = publicUrls.frontendUrl('http://localhost:3020');
     const invitationUrl = `${frontendUrl}/set-password/${invitationToken}`;
 
     try {
@@ -146,7 +147,7 @@ const regenerateInvitationLink = asyncHandler(async (req, res) => {
         [invitationToken, invitationExpires, id]
     );
 
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3020';
+    const frontendUrl = publicUrls.frontendUrl('http://localhost:3020');
     const invitationUrl = `${frontendUrl}/set-password/${invitationToken}`;
 
     try {

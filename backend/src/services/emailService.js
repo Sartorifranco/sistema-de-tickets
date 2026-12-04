@@ -1,4 +1,5 @@
 const { isEmailConfigured, sendMailWithRetry } = require('../config/mailTransport');
+const { frontendUrl: publicFrontendUrl } = require('../config/publicUrls');
 
 const sendActivationEmail = async (to, token) => {
     if (!isEmailConfigured()) {
@@ -6,7 +7,7 @@ const sendActivationEmail = async (to, token) => {
         return { ok: false, error: 'Servidor de correo no configurado.' };
     }
 
-    const frontendUrl = process.env.FRONTEND_URL || 'http://bacarsa.dyndns.org:8001';
+    const frontendUrl = publicFrontendUrl();
     const activationUrl = `${frontendUrl}/activate-account?token=${token}`;
 
     const mailOptions = {
@@ -42,7 +43,7 @@ const sendWelcomeEmail = async (to, username) => {
         return { ok: false, error: 'Servidor de correo no configurado.' };
     }
 
-    const loginUrl = `${process.env.FRONTEND_URL || 'http://bacarsa.dyndns.org:8001'}/login`;
+    const loginUrl = `${publicFrontendUrl()}/login`;
 
     const mailOptions = {
         from: `"Sistema de Tickets de Grupo Bacar" <${process.env.EMAIL_USER}>`,

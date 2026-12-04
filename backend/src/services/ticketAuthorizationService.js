@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const pool = require('../config/db');
 const { isEmailConfigured, sendMailWithRetry } = require('../config/mailTransport');
+const publicUrls = require('../config/publicUrls');
 
 const AUTHORIZERS_KEY = 'equipment_authorizers';
 const DEPARTMENT_AUTHORIZERS_KEY = 'equipment_authorizers_by_department';
@@ -46,7 +47,7 @@ function hashToken(token) {
 }
 
 function frontendUrl() {
-    return String(process.env.FRONTEND_URL || 'http://bacarsa.dyndns.org:8001').replace(/\/+$/, '');
+    return publicUrls.frontendUrl();
 }
 
 function escapeHtml(value) {

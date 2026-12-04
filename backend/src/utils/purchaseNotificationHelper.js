@@ -7,7 +7,7 @@ const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 const { notifyUserWithPrefs } = require('../services/notificationService');
 
-const API_URL = process.env.API_URL || `http://localhost:${process.env.PORT || 5042}`;
+const API_URL = require('../config/publicUrls').apiUrl();
 
 const generateMagicToken = (purchaseId, bossId, action) => {
     return jwt.sign(

@@ -33,7 +33,7 @@ const normalizeWhatsAppNumber = (num) => {
     return `whatsapp:+${cleaned}`;
 };
 
-const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3020';
+const FRONTEND_URL = require('../config/publicUrls').frontendUrl('http://localhost:3020');
 
 // --- PLANTILLAS EMAIL ---
 const templates = {

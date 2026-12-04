@@ -12,25 +12,35 @@ const jwt = require('jsonwebtoken');
 // 1. Cargar variables de entorno
 dotenv.config();
 
+const {
+  isHttpsRequired,
+  createHttpsOnlyMiddleware,
+  createEngineHttpsOnlyMiddleware,
+} = require('./middleware/httpsOnlyMiddleware');
+const publicUrls = require('./config/publicUrls');
+
 const app = express();
 const server = http.createServer(app);
 
+// --- 1b. SOLO HTTPS EN PRODUCCIÓN (antes de cualquier ruta: login, tokens, archivos) ---
+app.use(createHttpsOnlyMiddleware());
+
 // --- 2. CONFIGURACIÓN ROBUSTA DE CORS ---
 const allowedOrigins = [
-  process.env.FRONTEND_URL,          // Del .env
-  'http://bacarsa.dyndns.org:8001',  // Producción externa Frontend
+  process.env.FRONTEND_URL ? publicUrls.frontendUrl() : null, // Del .env
+  publicUrls.PUBLIC_FRONTEND_URL,    // Producción externa Frontend (HTTPS)
+  'https://bacarsa.dyndns.org',
   'http://192.168.0.9:8001',         // Producción interna Frontend
   'http://localhost:3020',           // Desarrollo local React
   'http://localhost:8001',           
   'http://192.168.0.9:5040',         
   'http://localhost:5040',           // Acceso local al backend
-  'http://bacarsa.dyndns.org:5040'   // Acceso externo directo al backend
-];
+].filter(Boolean);
 
 const corsOptions = {
   origin: function (origin, callback) {
     if (!origin) return callback(null, true);
-    if (allowedOrigins.indexOf(origin) !== -1 || origin.includes('bacarsa.dyndns.org')) {
+    if (allowedOrigins.indexOf(origin) !== -1 || publicUrls.isPublicHttpsOrigin(origin)) {
       callback(null, true);
     } else {
       console.log(`[CORS] Bloqueado: ${origin}`);
@@ -60,10 +70,12 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
 // --- 3. CONFIGURACIÓN SOCKET.IO ---
+// CORS se registra a mano para que el control de HTTPS corra antes que cualquier otro middleware.
 const io = new Server(server, {
-  cors: corsOptions,
   transports: ['websocket', 'polling']
 });
+io.engine.use(createEngineHttpsOnlyMiddleware());
+io.engine.use(cors(corsOptions));
 
 app.set('io', io);
 app.use((req, res, next) => {
@@ -210,6 +222,9 @@ process.on('uncaughtException', (err) => {
 const PORT = process.env.PORT || 5040;
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 Servidor corriendo en puerto ${PORT}`);
+  console.log(isHttpsRequired()
+    ? '[HTTPS] Requerido: solo se atienden conexiones TLS o de un proxy de confianza con X-Forwarded-Proto: https.'
+    : '[HTTPS] No requerido (NODE_ENV distinto de production o REQUIRE_HTTPS=false).');
   const pool = require('./config/db');
   const { ensureSharedTechnicianRoutes } = require('./services/technicianRouteSchema');
   ensureSharedTechnicianRoutes(pool)

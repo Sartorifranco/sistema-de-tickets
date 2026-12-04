@@ -46,8 +46,14 @@ JWT_REFRESH_SECRET=otro_secreto_para_refresh
 JWT_EXPIRES_IN=1h
 JWT_REFRESH_EXPIRES_IN=7d
 
-# URL del frontend (para CORS)
+# URL del frontend (para CORS y enlaces en correos). Siempre https://
 FRONTEND_URL=https://bacarsa.dyndns.org
+
+# Producción: el backend solo atiende HTTPS (TLS en el proxy + X-Forwarded-Proto: https).
+# Las requests en claro se rechazan (403) o se redirigen a https://.
+NODE_ENV=production
+# Si el proxy no corre en la misma máquina, listar su IP:
+# TRUSTED_PROXY_IPS=192.168.0.10
 
 # Firebase (opcional - Push, Compras)
 FIREBASE_CREDENTIALS=./firebase-service-account.json
@@ -162,23 +168,45 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
     }
 
     location /uploads/ {
         proxy_pass http://127.0.0.1:5040;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
+
+# HTTP solo redirige a HTTPS (nunca sirve el login en claro)
+server {
+    listen 80;
+    server_name bacarsa.dyndns.org;
+    return 301 https://$host$request_uri;
+}
 ```
+
+El backend en producción exige `X-Forwarded-Proto: https` en todo lo que llega por el proxy
+(API, Socket.IO y `/uploads`); sin ese encabezado responde 403.
 
 ### Caddy (servidor actual, puerto 8001)
 
 El frontend usa el **mismo origen** para la API y para Socket.IO, así que el proxy tiene que
 pasar `/api/*`, `/socket.io/*` y `/uploads/*` al backend. Si falta `/socket.io/*`, las
 notificaciones en tiempo real no llegan (en la consola del navegador aparece
-`WebSocket connection to ws://.../socket.io failed`).
+`WebSocket connection to wss://.../socket.io failed`).
+
+El sitio tiene que ser **HTTPS**: el login manda la contraseña y la respuesta trae los tokens
+de sesión, así que en HTTP cualquiera en el camino los puede leer. El backend en producción
+rechaza lo que Caddy le pase como `http` (Caddy informa el esquema real en `X-Forwarded-Proto`).
+Entrar siempre por `https://bacarsa.dyndns.org:8001`, también desde la red interna.
 
 ```caddyfile
-:8001 {
+bacarsa.dyndns.org:8001 {
+    # Certificado del dominio (p. ej. Let's Encrypt). Si Caddy puede validar el dominio por
+    # los puertos 80/443, alcanza con `tls correo@dominio` y Caddy lo renueva solo.
+    tls "C:/ST - Bacar/certs/fullchain.pem" "C:/ST - Bacar/certs/privkey.pem"
+
     root * "C:/ST - Bacar/frontend/build"
     encode gzip
 
