@@ -245,7 +245,10 @@ async function main() {
         assert(createdNew.status === 'open', 'status inicial debe ser open');
         createdTicketIds.push(createdNew.stTicketId);
 
-        const detailNew = await fetch(`${base}/api/integrations/bacarnet/tickets/${createdNew.stTicketId}`, { headers });
+        const detailNew = await fetch(
+            `${base}/api/integrations/bacarnet/tickets/${createdNew.stTicketId}?requesterEmail=${encodeURIComponent(TEST_EMAIL)}`,
+            { headers }
+        );
         const ticket1 = (await readJsonOrThrow(detailNew, 'detalle ticket 1')).data;
         createdUserId = ticket1.user_id;
         createdUserIds.push(createdUserId);
@@ -267,7 +270,10 @@ async function main() {
         assert(createExisting.status === 201, `crear ticket existente: status ${createExisting.status}`);
         createdTicketIds.push(createdExisting.stTicketId);
 
-        const detailExisting = await fetch(`${base}/api/integrations/bacarnet/tickets/${createdExisting.stTicketId}`, { headers });
+        const detailExisting = await fetch(
+            `${base}/api/integrations/bacarnet/tickets/${createdExisting.stTicketId}?requesterEmail=${encodeURIComponent(TEST_EMAIL)}`,
+            { headers }
+        );
         const ticket2 = (await readJsonOrThrow(detailExisting, 'detalle ticket 2')).data;
         assert(ticket2.user_id === createdUserId, 'el segundo ticket debe reutilizar el mismo user_id');
 
@@ -310,7 +316,10 @@ async function main() {
         });
         const otherTicket = await readJsonOrThrow(otherCreate, 'crear ticket ajeno');
         createdTicketIds.push(otherTicket.stTicketId);
-        const otherDetail = await fetch(`${base}/api/integrations/bacarnet/tickets/${otherTicket.stTicketId}`, { headers });
+        const otherDetail = await fetch(
+            `${base}/api/integrations/bacarnet/tickets/${otherTicket.stTicketId}?requesterEmail=${encodeURIComponent(OTHER_EMAIL)}`,
+            { headers }
+        );
         const otherData = (await readJsonOrThrow(otherDetail, 'detalle ticket ajeno')).data;
         createdUserIds.push(otherData.user_id);
 
