@@ -1,19 +1,4 @@
-const nodemailer = require('nodemailer');
-
-// Configuración del servidor SMTP
-// Se ajusta automáticamente a las variables de tu .env
-const transporter = nodemailer.createTransport({
-    host: process.env.EMAIL_HOST,
-    port: parseInt(process.env.EMAIL_PORT),
-    secure: false, // false para puerto 587 (STARTTLS)
-    auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS
-    },
-    tls: {
-        rejectUnauthorized: false
-    }
-});
+const { getTransporter } = require('./mailTransport');
 
 const sendRouteReportEmail = async (routeData, technicianName) => {
     // 1. Generamos las filas de la tabla HTML
@@ -95,7 +80,7 @@ const sendRouteReportEmail = async (routeData, technicianName) => {
 
     // 3. Envío del correo
     try {
-        await transporter.sendMail({
+        await getTransporter().sendMail({
             // NOMBRE DEL REMITENTE ACTUALIZADO:
             from: `"Sistema de tickets Grupo Bacar" <${process.env.EMAIL_USER}>`, 
             to: "admin@bacarsa.com.ar, sistemas.ti@bacarsa.com.ar",
