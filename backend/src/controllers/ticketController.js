@@ -22,6 +22,18 @@ const {
     isDesarrolloDepartmentName,
     realHoursBlockReason,
 } = require('../utils/ticketClosureRules');
+const { userHasAllPermissions } = require('../services/userPermissionsService');
+const { PERMISSION_KEYS } = require('../constants/permissions');
+
+/** Asignados, tarea interna y horas: solo admin o agente con tickets.assign + tickets.edit */
+function canSetStaffTicketFields(user) {
+    if (!user) return false;
+    if (user.role === 'admin') return true;
+    return (
+        user.role === 'agent' &&
+        userHasAllPermissions(user, [PERMISSION_KEYS.TICKETS_ASSIGN, PERMISSION_KEYS.TICKETS_EDIT])
+    );
+}
 
 function parseOptionalDecimal(value) {
     if (value === undefined || value === null || value === '') return null;
@@ -139,17 +151,24 @@ const createTicket = asyncHandler(async (req, res) => {
     const finalDepositarioId = depositario_id ? parseInt(depositario_id) : null;
     const finalLocationId = location_id ? parseInt(location_id) : null;
     const finalSubcategoria = subcategoria != null && String(subcategoria).trim() !== '' ? String(subcategoria).trim() : null;
-    const finalEsTareaInterna = parseCreateBool(es_tarea_interna, false) ? 1 : 0;
-    const finalHorasEstimadas = parseOptionalDecimal(horas_estimadas);
-    const finalHorasReales = parseOptionalDecimal(horas_reales);
     const finalTelefonoContacto = parseOptionalPhone(telefono_contacto);
     const finalGithubRepo = parseOptionalGithubRepo(github_repo);
 
-    let assigneeIds = parseAssigneeIdList(assignedToIdsBody);
-    if (assigneeIds.length === 0 && assignedToBody !== undefined && assignedToBody !== null && assignedToBody !== '') {
-        assigneeIds = parseAssigneeIdList([assignedToBody]);
+    const staffFieldsAllowed = canSetStaffTicketFields(loggedInUser);
+    let finalEsTareaInterna = 0;
+    let finalHorasEstimadas = null;
+    let finalHorasReales = null;
+    let assigneeIds = [];
+    if (staffFieldsAllowed) {
+        finalEsTareaInterna = parseCreateBool(es_tarea_interna, false) ? 1 : 0;
+        finalHorasEstimadas = parseOptionalDecimal(horas_estimadas);
+        finalHorasReales = parseOptionalDecimal(horas_reales);
+        assigneeIds = parseAssigneeIdList(assignedToIdsBody);
+        if (assigneeIds.length === 0 && assignedToBody !== undefined && assignedToBody !== null && assignedToBody !== '') {
+            assigneeIds = parseAssigneeIdList([assignedToBody]);
+        }
+        assigneeIds = await resolveAssignableUserIds(assigneeIds, ASSIGNABLE_ROLES);
     }
-    assigneeIds = await resolveAssignableUserIds(assigneeIds, ASSIGNABLE_ROLES);
     const finalAssignedTo = assigneeIds.length > 0 ? assigneeIds[0] : null;
 
     const initialStatus = finalAssignedTo ? 'in-progress' : 'open';
@@ -509,6 +528,7 @@ const updateTicket = asyncHandler(async (req, res) => {
         assigned_to_user_id,
         assigned_to_user_ids,
     } = req.body;
+    const staffFieldsAllowed = canSetStaffTicketFields(req.user);
     const fieldsToUpdate = [];
     const params = [];
     if (title) { fieldsToUpdate.push('title = ?'); params.push(title); }
@@ -519,15 +539,15 @@ const updateTicket = asyncHandler(async (req, res) => {
         fieldsToUpdate.push('subcategoria = ?');
         params.push(subcategoria != null && String(subcategoria).trim() !== '' ? String(subcategoria).trim() : null);
     }
-    if (es_tarea_interna !== undefined) {
+    if (staffFieldsAllowed && es_tarea_interna !== undefined) {
         fieldsToUpdate.push('es_tarea_interna = ?');
         params.push(parseCreateBool(es_tarea_interna, false) ? 1 : 0);
     }
-    if (horas_estimadas !== undefined) {
+    if (staffFieldsAllowed && horas_estimadas !== undefined) {
         fieldsToUpdate.push('horas_estimadas = ?');
         params.push(parseOptionalDecimal(horas_estimadas));
     }
-    if (horas_reales !== undefined) {
+    if (staffFieldsAllowed && horas_reales !== undefined) {
         fieldsToUpdate.push('horas_reales = ?');
         params.push(parseOptionalDecimal(horas_reales));
     }
@@ -541,11 +561,11 @@ const updateTicket = asyncHandler(async (req, res) => {
     }
 
     let syncedAssignees = null;
-    if (assigned_to_user_ids !== undefined) {
+    if (staffFieldsAllowed && assigned_to_user_ids !== undefined) {
         let ids = parseAssigneeIdList(assigned_to_user_ids);
         ids = await resolveAssignableUserIds(ids, ASSIGNABLE_ROLES);
         syncedAssignees = await syncTicketAssignees(ticketId, ids);
-    } else if (assigned_to_user_id !== undefined) {
+    } else if (staffFieldsAllowed && assigned_to_user_id !== undefined) {
         const raw = assigned_to_user_id;
         if (raw === null || raw === '') {
             syncedAssignees = await syncTicketAssignees(ticketId, []);
