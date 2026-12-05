@@ -14,6 +14,8 @@ function createMailTransporter() {
         host: process.env.EMAIL_HOST,
         port: getEmailPort(),
         secure: String(process.env.EMAIL_PORT) === '465',
+        // Sin STARTTLS verificado no se envían credenciales ni contenido.
+        requireTLS: true,
         auth: {
             user: process.env.EMAIL_USER,
             pass: process.env.EMAIL_PASS,
