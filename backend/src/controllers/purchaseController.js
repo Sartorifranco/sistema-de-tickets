@@ -17,6 +17,18 @@ const {
     notifySupplierWinner,
 } = require('../utils/purchaseNotificationHelper');
 const { getHistoricalPricesForItems } = require('../utils/historicalPriceHelper');
+const {
+    inspectDocument,
+    storeDocument,
+    readUrlFor,
+    documentFieldsUpdate,
+} = require('../utils/storedDocumentHelper');
+
+const INVOICE_DOCUMENT_KINDS = ['pdf', 'png', 'jpeg', 'gif', 'webp'];
+
+const refreshReceiptUrls = (purchases) => Promise.all(purchases.map(async (p) => {
+    if (p.payment_receipt_url) p.payment_receipt_url = await readUrlFor(bucket, p, 'paymentReceipt');
+}));
 
 // Solo empleados Bacar pueden crear/listar solicitudes de compra (clientes de otras empresas solo tickets)
 const isBacarEmployee = (user) => {
@@ -189,6 +201,7 @@ const getMyPurchases = asyncHandler(async (req, res) => {
                 const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
                 return dateB - dateA;
             });
+        await refreshReceiptUrls(purchases);
 
         res.status(200).json({
             success: true,
@@ -244,6 +257,7 @@ const getPendingApprovals = asyncHandler(async (req, res) => {
                 const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
                 return dateB - dateA;
             });
+        await refreshReceiptUrls(requests);
 
         res.status(200).json({
             success: true,
@@ -388,6 +402,7 @@ const getPurchasesDashboard = asyncHandler(async (req, res) => {
                 departmentId: data.departmentId || null
             };
         });
+        await refreshReceiptUrls(purchases);
 
         const deptIds = [...new Set(purchases.map(p => p.departmentId).filter(Boolean))];
         let deptMap = {};
@@ -674,6 +689,7 @@ const getAllPurchases = asyncHandler(async (req, res) => {
                 const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
                 return dateB - dateA;
             });
+        await refreshReceiptUrls(purchases);
 
         res.status(200).json({
             success: true,
@@ -934,7 +950,7 @@ const getMyQuotes = asyncHandler(async (req, res) => {
             purchaseRequestId: d.purchaseRequestId,
             status: d.status,
             price: d.price,
-            invoiceFileUrl: d.invoiceFileUrl || null,
+            invoiceFileUrl: await readUrlFor(bucket, d, 'invoice'),
             invoiceUploadedAt: d.invoiceUploadedAt?.toDate?.()?.toISOString?.() || null,
             shippedAt: d.shippedAt?.toDate?.()?.toISOString?.() || null,
             purchaseRequest: {
@@ -943,7 +959,7 @@ const getMyQuotes = asyncHandler(async (req, res) => {
                 description: reqData.description,
                 quantity: reqData.quantity,
                 items: reqData.items || [],
-                payment_receipt_url: reqData.payment_receipt_url || null
+                payment_receipt_url: await readUrlFor(bucket, reqData, 'paymentReceipt')
             },
             createdAt: d.createdAt?.toDate?.()?.toISOString?.(),
             submittedAt: d.submittedAt?.toDate?.()?.toISOString?.()
@@ -986,7 +1002,7 @@ const getMyPendingQuotes = asyncHandler(async (req, res) => {
                 referenceLink: reqData.referenceLink,
                 deliveryDeadline: reqData.deliveryDeadline,
                 paymentPreferences: reqData.paymentPreferences || null,
-                payment_receipt_url: reqData.payment_receipt_url || null
+                payment_receipt_url: await readUrlFor(bucket, reqData, 'paymentReceipt')
             },
             createdAt: d.createdAt?.toDate?.()?.toISOString?.()
         });
@@ -1016,7 +1032,7 @@ const submitQuote = asyncHandler(async (req, res) => {
         return;
     }
     const { quoteId } = req.params;
-    let { paymentMethods, deliveryTerm, paymentTerm, receiptType, price, budgetPdfUrl, itemPrices, paymentDetails } = req.body;
+    let { paymentMethods, deliveryTerm, paymentTerm, receiptType, price, itemPrices, paymentDetails } = req.body;
     const supplierId = Number(req.user.id);
 
     if (!deliveryTerm || !paymentTerm || !receiptType) {
@@ -1076,7 +1092,6 @@ const submitQuote = asyncHandler(async (req, res) => {
         paymentTerm: String(paymentTerm),
         receiptType: String(receiptType),
         price: priceNum,
-        budgetPdfUrl: budgetPdfUrl || q.budgetPdfUrl || null,
         submittedAt: admin.firestore.FieldValue.serverTimestamp(),
         updatedAt: admin.firestore.FieldValue.serverTimestamp()
     };
@@ -1167,7 +1182,7 @@ const getQuotesByPurchaseId = asyncHandler(async (req, res) => {
         historicalPrices = await getHistoricalPricesForItems(db, items);
     }
 
-    const quotes = quotesSnap.docs.map(doc => {
+    const quotes = await Promise.all(quotesSnap.docs.map(async doc => {
         const d = doc.data();
         const sid = Number(d.supplierId);
         return {
@@ -1176,16 +1191,21 @@ const getQuotesByPurchaseId = asyncHandler(async (req, res) => {
             supplierRating: supplierRatings[sid] ?? null,
             createdAt: d.createdAt?.toDate?.()?.toISOString?.(),
             submittedAt: d.submittedAt?.toDate?.()?.toISOString?.(),
-            invoiceFileUrl: d.invoiceFileUrl || null,
+            budgetPdfUrl: await readUrlFor(bucket, d, 'budget'),
+            invoiceFileUrl: await readUrlFor(bucket, d, 'invoice'),
             invoiceUploadedAt: d.invoiceUploadedAt?.toDate?.()?.toISOString?.() || null,
             shippedAt: d.shippedAt?.toDate?.()?.toISOString?.() || null
         };
-    });
+    }));
 
     res.status(200).json({
         success: true,
         data: {
-            purchaseRequest: { id: purchaseId, ...reqData },
+            purchaseRequest: {
+                id: purchaseId,
+                ...reqData,
+                payment_receipt_url: await readUrlFor(bucket, reqData, 'paymentReceipt')
+            },
             quotes,
             historicalPrices
         }
@@ -1280,20 +1300,20 @@ const uploadQuoteBudget = asyncHandler(async (req, res) => {
         res.status(403).json({ success: false, message: 'Solo puede subir presupuesto en cotizaciones pendientes.' });
         return;
     }
-    const filename = `budgets/${quoteId}/${Date.now()}-${req.file.originalname || 'budget.pdf'}`;
-    const file = bucket.file(filename);
-    await file.save(req.file.buffer, {
-        metadata: { contentType: req.file.mimetype || 'application/pdf' }
-    });
-    const [urlResult] = await file.getSignedUrl({ action: 'read', expires: '03-01-2500' });
+    const doc = inspectDocument(req.file, ['pdf'], 'presupuesto');
+    if (!doc) {
+        res.status(400).json({ success: false, message: 'El archivo no es un PDF válido.' });
+        return;
+    }
+    const stored = await storeDocument(bucket, `budgets/${quoteId}/${Date.now()}-${doc.fileName}`, req.file.buffer, doc);
     await quoteRef.update({
-        budgetPdfUrl: urlResult,
+        ...documentFieldsUpdate('budget', stored),
         updatedAt: admin.firestore.FieldValue.serverTimestamp()
     });
     res.status(200).json({
         success: true,
         message: 'Presupuesto subido.',
-        data: { budgetPdfUrl: urlResult }
+        data: { budgetPdfUrl: stored.url }
     });
 });
 
@@ -1324,15 +1344,15 @@ const uploadPaymentReceipt = asyncHandler(async (req, res) => {
         return;
     }
 
-    const filename = `payment-receipts/${purchaseId}/${Date.now()}-${req.file.originalname || 'receipt'}`;
-    const file = bucket.file(filename);
-    await file.save(req.file.buffer, {
-        metadata: { contentType: req.file.mimetype || 'application/octet-stream' }
-    });
-    const [urlResult] = await file.getSignedUrl({ action: 'read', expires: '03-01-2500' });
+    const doc = inspectDocument(req.file, INVOICE_DOCUMENT_KINDS, 'comprobante');
+    if (!doc) {
+        res.status(400).json({ success: false, message: 'El archivo no es un PDF o imagen (JPG, PNG, GIF, WEBP) válido.' });
+        return;
+    }
+    const stored = await storeDocument(bucket, `payment-receipts/${purchaseId}/${Date.now()}-${doc.fileName}`, req.file.buffer, doc);
 
     await reqRef.update({
-        payment_receipt_url: urlResult,
+        ...documentFieldsUpdate('paymentReceipt', stored),
         payment_receipt_uploaded_at: admin.firestore.FieldValue.serverTimestamp(),
         updatedAt: admin.firestore.FieldValue.serverTimestamp()
     });
@@ -1340,7 +1360,7 @@ const uploadPaymentReceipt = asyncHandler(async (req, res) => {
     res.status(200).json({
         success: true,
         message: 'Comprobante de pago subido correctamente.',
-        data: { payment_receipt_url: urlResult }
+        data: { payment_receipt_url: stored.url }
     });
 });
 
@@ -1372,16 +1392,16 @@ const uploadQuoteInvoice = asyncHandler(async (req, res) => {
         return;
     }
 
-    const filename = `invoices/${quoteId}/${Date.now()}-${req.file.originalname || 'invoice'}`;
-    const file = bucket.file(filename);
-    await file.save(req.file.buffer, {
-        metadata: { contentType: req.file.mimetype || 'application/octet-stream' }
-    });
-    const [urlResult] = await file.getSignedUrl({ action: 'read', expires: '03-01-2500' });
-    const downloadUrl = urlResult;
+    const doc = inspectDocument(req.file, INVOICE_DOCUMENT_KINDS, 'factura');
+    if (!doc) {
+        res.status(400).json({ success: false, message: 'El archivo no es un PDF o imagen (JPG, PNG, GIF, WEBP) válido.' });
+        return;
+    }
+    const stored = await storeDocument(bucket, `invoices/${quoteId}/${Date.now()}-${doc.fileName}`, req.file.buffer, doc);
+    const downloadUrl = stored.url;
 
     await quoteRef.update({
-        invoiceFileUrl: downloadUrl,
+        ...documentFieldsUpdate('invoice', stored),
         invoiceUploadedAt: admin.firestore.FieldValue.serverTimestamp(),
         updatedAt: admin.firestore.FieldValue.serverTimestamp()
     });
@@ -1474,7 +1494,8 @@ const getPurchaseById = asyncHandler(async (req, res) => {
             ...d,
             createdAt: d.createdAt?.toDate?.()?.toISOString?.(),
             approvedAt: d.approvedAt?.toDate?.()?.toISOString?.(),
-            estimatedDeliveryDate: d.estimatedDeliveryDate || null
+            estimatedDeliveryDate: d.estimatedDeliveryDate || null,
+            payment_receipt_url: await readUrlFor(bucket, d, 'paymentReceipt')
         }
     });
 });
@@ -1519,7 +1540,7 @@ const getInvoices = asyncHandler(async (req, res) => {
             supplierName: d.supplierName || d.supplierEmail || 'Proveedor',
             supplierEmail: d.supplierEmail,
             price,
-            invoiceFileUrl: d.invoiceFileUrl,
+            invoiceFileUrl: await readUrlFor(bucket, d, 'invoice'),
             invoiceUploadedAt: d.invoiceUploadedAt?.toDate?.()?.toISOString?.() || null,
             createdAt: d.createdAt?.toDate?.()?.toISOString?.() || null,
         });
