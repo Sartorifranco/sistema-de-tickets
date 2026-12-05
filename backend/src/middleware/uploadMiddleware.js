@@ -21,13 +21,26 @@ const storage = multer.diskStorage({
     }
 });
 
+// ✅ MODIFICACIÓN: Límite aumentado a 50MB para soportar videos.
+// Ajusta este valor si necesitas más (ej. 100MB = 1024 * 1024 * 100).
+const MAX_FILE_SIZE = 1024 * 1024 * 50;
+// Tope de archivos por request para todo lo que se guarda en disco, aunque la ruta no pase maxCount.
+const MAX_FILES_PER_REQUEST = 5;
+// Margen para los campos de texto y los separadores del multipart.
+const MAX_MULTIPART_OVERHEAD = 1024 * 1024 * 10;
+const MAX_UPLOAD_REQUEST_BYTES = MAX_FILE_SIZE * MAX_FILES_PER_REQUEST + MAX_MULTIPART_OVERHEAD;
+
+const positiveNumberFromEnv = (name, fallback) => {
+    const value = Number(process.env[name]);
+    return Number.isFinite(value) && value > 0 ? value : fallback;
+};
+
 // Configuración de Multer.
 const upload = multer({
     storage: storage,
     limits: {
-        // ✅ MODIFICACIÓN: Límite aumentado a 50MB para soportar videos.
-        // Ajusta este valor si necesitas más (ej. 100MB = 1024 * 1024 * 100).
-        fileSize: 1024 * 1024 * 50 // Límite de 50 MB por archivo
+        fileSize: MAX_FILE_SIZE,
+        files: MAX_FILES_PER_REQUEST,
     },
     fileFilter: (req, file, cb) => {
         // ✅ MODIFICACIÓN: Lógica de filtro mejorada y se añaden tipos de video.
@@ -101,18 +114,107 @@ const describeUploadError = (err, maxFiles) => {
     return err.message || 'No se pudo procesar el adjunto.';
 };
 
+const uploadedFilesOf = (req) => {
+    if (Array.isArray(req.files)) return req.files;
+    if (req.files && typeof req.files === 'object') return Object.values(req.files).flat();
+    return req.file ? [req.file] : [];
+};
+
+/**
+ * Borra del disco los adjuntos de un request que terminó en 4xx: los controladores
+ * validan antes de registrar los adjuntos, así que esos archivos no quedan referenciados.
+ */
+const removeFilesOnClientError = (req, res) => {
+    res.once('finish', () => {
+        if (res.statusCode < 400 || res.statusCode >= 500) return;
+        for (const file of uploadedFilesOf(req)) {
+            if (!file || !file.path) continue;
+            fs.unlink(file.path, (err) => {
+                if (err && err.code !== 'ENOENT') {
+                    console.error(`[Upload] No se pudo borrar ${file.path}:`, err.message);
+                }
+            });
+        }
+    });
+};
+
 /**
  * Envuelve un middleware de multer para responder 400 con el motivo real
  * en lugar de un 500 sin información.
  */
-const withUploadErrors = (middleware, maxFiles) => (req, res, next) => {
+const withUploadErrors = (middleware, maxFiles = MAX_FILES_PER_REQUEST) => (req, res, next) => {
     middleware(req, res, (err) => {
-        if (!err) return next();
+        if (!err) {
+            removeFilesOnClientError(req, res);
+            return next();
+        }
         console.error(`[Upload] ${req.method} ${req.originalUrl} rechazado:`, err.message);
         res.status(400);
         next(new Error(describeUploadError(err, maxFiles)));
     });
 };
+
+/**
+ * Cupo de bytes subidos por usuario en una ventana de tiempo. Va antes de multer:
+ * cobra el Content-Length declarado (o el máximo por request si no viene) y
+ * rechaza sin leer el cuerpo cuando no alcanza. Si el request termina en 4xx
+ * se devuelve lo cobrado, porque esos archivos se borran.
+ */
+const createUploadQuota = (options = {}) => {
+    const maxBytes = options.maxBytes
+        || positiveNumberFromEnv('UPLOAD_USER_QUOTA_MB', 500) * 1024 * 1024;
+    const windowMs = options.windowMs
+        || positiveNumberFromEnv('UPLOAD_USER_QUOTA_WINDOW_MINUTES', 60) * 60 * 1000;
+    const maxRequestBytes = options.maxRequestBytes || MAX_UPLOAD_REQUEST_BYTES;
+    const buckets = new Map();
+
+    return function uploadQuota(req, res, next) {
+        const declared = Number(req.headers['content-length']);
+        const cost = Number.isFinite(declared) && declared >= 0 ? declared : maxRequestBytes;
+
+        if (cost > maxRequestBytes) {
+            res.status(413);
+            return next(new Error(
+                `Se pueden adjuntar hasta ${MAX_FILES_PER_REQUEST} archivos de hasta 50 MB cada uno por vez.`
+            ));
+        }
+
+        const now = Date.now();
+        const key = req.user && req.user.id != null
+            ? `user:${req.user.id}`
+            : `ip:${req.ip || (req.socket && req.socket.remoteAddress) || 'unknown'}`;
+        let bucket = buckets.get(key);
+        if (!bucket || now - bucket.start >= windowMs) {
+            bucket = { start: now, bytes: 0 };
+            buckets.set(key, bucket);
+        }
+
+        if (buckets.size > 5000) {
+            for (const [k, value] of buckets) {
+                if (now - value.start >= windowMs) buckets.delete(k);
+            }
+        }
+
+        if (bucket.bytes + cost > maxBytes) {
+            const retryAfterSec = Math.max(1, Math.ceil((bucket.start + windowMs - now) / 1000));
+            res.set('Retry-After', String(retryAfterSec));
+            res.status(429);
+            return next(new Error(
+                'Alcanzaste el límite de archivos subidos por ahora. Probá de nuevo más tarde.'
+            ));
+        }
+
+        bucket.bytes += cost;
+        res.once('finish', () => {
+            if (res.statusCode >= 400 && res.statusCode < 500) {
+                bucket.bytes = Math.max(0, bucket.bytes - cost);
+            }
+        });
+        return next();
+    };
+};
+
+const uploadQuota = createUploadQuota();
 
 // Multer en memoria para Firebase Storage (facturas de proveedores)
 const memoryStorage = multer.memoryStorage();
@@ -141,3 +243,6 @@ module.exports = upload;
 module.exports.uploadToMemory = uploadToMemory;
 module.exports.uploadBudgetPdf = uploadBudgetPdf;
 module.exports.withUploadErrors = withUploadErrors;
+module.exports.createUploadQuota = createUploadQuota;
+module.exports.uploadQuota = uploadQuota;
+module.exports.MAX_FILES_PER_REQUEST = MAX_FILES_PER_REQUEST;

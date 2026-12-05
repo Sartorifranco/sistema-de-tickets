@@ -24,9 +24,10 @@ const {
 const { authenticateToken, authorize, authorizeAccess } = require('../middleware/authMiddleware');
 const { PERMISSION_KEYS: P } = require('../constants/permissions');
 const upload = require('../middleware/uploadMiddleware');
-const { withUploadErrors } = require('../middleware/uploadMiddleware');
+const { withUploadErrors, uploadQuota, MAX_FILES_PER_REQUEST } = require('../middleware/uploadMiddleware');
 
-const MAX_COMMENT_IMAGES = 5;
+const MAX_TICKET_ATTACHMENTS = MAX_FILES_PER_REQUEST;
+const MAX_COMMENT_IMAGES = MAX_FILES_PER_REQUEST;
 
 router.use(authenticateToken);
 
@@ -37,8 +38,9 @@ router
     .route('/')
     .get(authorizeAccess(['admin', 'agent', 'client', 'boss', 'purchasing'], { adminPermissions: [P.TICKETS_VIEW] }), getTickets)
     .post(
-        withUploadErrors(upload.array('attachments')),
         authorize(['client', 'admin', 'agent', 'boss', 'purchasing']),
+        uploadQuota,
+        withUploadErrors(upload.array('attachments', MAX_TICKET_ATTACHMENTS), MAX_TICKET_ATTACHMENTS),
         createTicket
     );
 
@@ -85,8 +87,9 @@ router
         getTicketComments
     )
     .post(
-        withUploadErrors(upload.array('images', MAX_COMMENT_IMAGES), MAX_COMMENT_IMAGES),
         authorize(['admin', 'agent', 'client', 'boss', 'purchasing']),
+        uploadQuota,
+        withUploadErrors(upload.array('images', MAX_COMMENT_IMAGES), MAX_COMMENT_IMAGES),
         addCommentToTicket
     );
 

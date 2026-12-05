@@ -2,7 +2,7 @@ const express = require('express');
 const { requireBacarnetApiKey } = require('../middleware/bacarnetApiKeyMiddleware');
 const { bacarnetRateLimit } = require('../middleware/bacarnetRateLimitMiddleware');
 const upload = require('../middleware/uploadMiddleware');
-const { withUploadErrors } = require('../middleware/uploadMiddleware');
+const { withUploadErrors, MAX_FILES_PER_REQUEST } = require('../middleware/uploadMiddleware');
 const {
     getCatalogo,
     createBacarnetTicket,
@@ -21,11 +21,16 @@ const router = express.Router();
 router.use(bacarnetRateLimit);
 router.use(requireBacarnetApiKey);
 
+const uploadAttachments = withUploadErrors(
+    upload.array('attachments', MAX_FILES_PER_REQUEST),
+    MAX_FILES_PER_REQUEST
+);
+
 router.get('/catalogo', getCatalogo);
-router.post('/tickets', withUploadErrors(upload.array('attachments')), createBacarnetTicket);
+router.post('/tickets', uploadAttachments, createBacarnetTicket);
 router.get('/tickets/:id/comentarios', getBacarnetComments);
 router.post('/tickets/:id/comentarios', addBacarnetComment);
-router.post('/tickets/:id/adjuntos', withUploadErrors(upload.array('attachments')), addBacarnetAttachments);
+router.post('/tickets/:id/adjuntos', uploadAttachments, addBacarnetAttachments);
 router.put('/tickets/:id/asignar', assignBacarnetTicket);
 router.post('/tickets/:id/horas', addBacarnetTicketHours);
 router.put('/tickets/:id/cerrar-completo', closeBacarnetTicketFully);
