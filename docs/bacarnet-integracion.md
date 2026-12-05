@@ -10,7 +10,7 @@ Tope: **300 solicitudes por minuto por IP**. Si se supera, la respuesta es `429`
 { "success": false, "message": "Demasiadas solicitudes a la integración. Probá de nuevo en un minuto." }
 ```
 
-Los endpoints que ya estaban en producción no cambian de contrato: `GET /catalogo`, `POST /tickets`, `GET /tickets/:id`, comentarios, adjuntos, y `PUT /tickets/:id/estado` con `cerrar` o `reabrir`.
+Los endpoints que ya estaban en producción no cambian de contrato: `GET /catalogo`, `POST /tickets`, comentarios, adjuntos, y `PUT /tickets/:id/estado` con `cerrar` o `reabrir`. `GET /tickets/:id` ahora exige `requesterEmail` (ver abajo).
 
 Antes del deploy hay que correr la migración (no pisa tickets existentes):
 
@@ -20,7 +20,16 @@ node scripts/run-bacarnet-integration-source-migration.js
 
 Agrega `tickets.integration_source` (nullable). Los tickets nuevos de esta API quedan con `bacarnet`. Los anteriores, con título `Bacarnet - ...` y departamento de Bacar, siguen siendo operables sin reescribirlos.
 
-La clave solo puede **modificar** tickets creados por la integración. Un ticket del sistema que no cumple eso responde `403`.
+La clave solo puede **ver o modificar** tickets creados por la integración. Un ticket del sistema que no cumple eso responde `403`. Las rutas con `requesterEmail` (detalle, comentarios, adjuntos y estado) además exigen que ese email sea el del solicitante del ticket (`400` si falta o no es un email, `403` si no coincide). El aviso saliente de cambio de estado (`BACARNET_WEBHOOK_URL`) tampoco sale para tickets del sistema.
+
+## GET /tickets/:id
+
+```bash
+curl "$BASE/api/integrations/bacarnet/tickets/123?requesterEmail=solicitante%40example.com" \
+  -H "X-Api-Key: $API_KEY"
+```
+
+`requesterEmail` va en la query, igual que en `GET /tickets/:id/comentarios`. Si falta o no corresponde al solicitante, la respuesta no incluye datos del ticket.
 
 El historial queda en un comentario interno del ticket y en `activity_logs`. El texto empieza con `Integración bacarnet` y el autor es el agente indicado. Esos comentarios no salen en `GET /comentarios` (ahí solo van los públicos).
 
