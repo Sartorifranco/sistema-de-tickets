@@ -10,26 +10,28 @@ if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir);
 }
 
+const uniqueFilename = (originalname) => {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+    return uniqueSuffix + path.extname(originalname);
+};
+
 // Configuración de almacenamiento de Multer (sin cambios).
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
         cb(null, uploadDir);
     },
     filename: (req, file, cb) => {
-        const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-        cb(null, uniqueSuffix + path.extname(file.originalname));
+        cb(null, uniqueFilename(file.originalname));
     }
 });
 
-// Configuración de Multer.
-const upload = multer({
-    storage: storage,
-    limits: {
-        // ✅ MODIFICACIÓN: Límite aumentado a 50MB para soportar videos.
-        // Ajusta este valor si necesitas más (ej. 100MB = 1024 * 1024 * 100).
-        fileSize: 1024 * 1024 * 50 // Límite de 50 MB por archivo
-    },
-    fileFilter: (req, file, cb) => {
+const attachmentLimits = {
+    // ✅ MODIFICACIÓN: Límite aumentado a 50MB para soportar videos.
+    // Ajusta este valor si necesitas más (ej. 100MB = 1024 * 1024 * 100).
+    fileSize: 1024 * 1024 * 50 // Límite de 50 MB por archivo
+};
+
+const attachmentFileFilter = (req, file, cb) => {
         // ✅ MODIFICACIÓN: Lógica de filtro mejorada y se añaden tipos de video.
 
         // 1. Definir extensiones permitidas (incluyendo el punto)
@@ -76,8 +78,45 @@ const upload = multer({
         
         // Archivo rechazado
         cb(new Error(`El archivo "${file.originalname}" no tiene un formato soportado (${file.mimetype || 'desconocido'}).`));
-    }
+};
+
+// Configuración de Multer.
+const upload = multer({
+    storage: storage,
+    limits: attachmentLimits,
+    fileFilter: attachmentFileFilter
 });
+
+/**
+ * Mismos límites y formatos que `upload`, pero sin tocar el disco: para rutas
+ * que tienen que autorizar con campos del mismo formulario antes de guardar.
+ * Después de autorizar, cada archivo se guarda con persistMemoryUpload.
+ */
+const uploadAttachmentsToMemory = multer({
+    storage: multer.memoryStorage(),
+    limits: attachmentLimits,
+    fileFilter: attachmentFileFilter
+});
+
+/**
+ * Escribe en uploads/ un archivo recibido por uploadAttachmentsToMemory y
+ * devuelve los mismos campos que dejaría diskStorage (path, filename, destination).
+ */
+const persistMemoryUpload = async (file) => {
+    const filename = uniqueFilename(file.originalname);
+    const filePath = path.join(uploadDir, filename);
+    await fs.promises.writeFile(filePath, file.buffer, { flag: 'wx' });
+    return {
+        fieldname: file.fieldname,
+        originalname: file.originalname,
+        encoding: file.encoding,
+        mimetype: file.mimetype,
+        size: file.size,
+        destination: uploadDir,
+        filename,
+        path: filePath,
+    };
+};
 
 /**
  * Traduce los errores de multer a un mensaje entendible para el usuario.
@@ -141,3 +180,5 @@ module.exports = upload;
 module.exports.uploadToMemory = uploadToMemory;
 module.exports.uploadBudgetPdf = uploadBudgetPdf;
 module.exports.withUploadErrors = withUploadErrors;
+module.exports.uploadAttachmentsToMemory = uploadAttachmentsToMemory;
+module.exports.persistMemoryUpload = persistMemoryUpload;

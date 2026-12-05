@@ -23,7 +23,9 @@ function requireRequesterEmail(value) {
 }
 
 /**
- * El ticket pertenece al solicitante si tickets.user_id === users.id del email.
+ * El ticket pertenece al solicitante si tickets.user_id === users.id del email,
+ * y además tiene que haberlo creado la integración (isBacarnetOriginTicket).
+ * Si algo de eso falla, el error no lleva datos del ticket.
  */
 async function getOwnedBacarnetTicket(ticketIdRaw, requesterEmailRaw) {
     const ticketId = parseInt(ticketIdRaw, 10);
@@ -56,6 +58,11 @@ async function getOwnedBacarnetTicket(ticketIdRaw, requesterEmailRaw) {
     const user = await findUserByEmail(email);
     if (!user || Number(ticket.user_id) !== Number(user.id)) {
         const err = new Error('El ticket no pertenece a ese solicitante.');
+        err.statusCode = 403;
+        throw err;
+    }
+    if (!isBacarnetOriginTicket(ticket)) {
+        const err = new Error('La integración solo puede operar tickets creados por Bacarnet.');
         err.statusCode = 403;
         throw err;
     }

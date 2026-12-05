@@ -1,5 +1,7 @@
+const fs = require('fs');
 const asyncHandler = require('express-async-handler');
 const pool = require('../config/db');
+const { persistMemoryUpload } = require('../middleware/uploadMiddleware');
 const {
     BACAR_COMPANY_ID,
     BACAR_TICKET_DEPARTMENT_ID_LIST,
@@ -233,11 +235,7 @@ const createBacarnetTicket = asyncHandler(async (req, res) => {
 });
 
 const getBacarnetTicketById = asyncHandler(async (req, res) => {
-    const ticketId = parseInt(req.params.id, 10);
-    if (Number.isNaN(ticketId)) {
-        res.status(400);
-        throw new Error('id de ticket inválido.');
-    }
+    const { ticket: owned, user } = await ownedTicket(res, req.params.id, req.query.requesterEmail);
 
     const [rows] = await pool.execute(
         `SELECT t.id, t.title, t.description, t.status, t.priority,
@@ -251,8 +249,8 @@ const getBacarnetTicketById = asyncHandler(async (req, res) => {
          LEFT JOIN users u ON t.user_id = u.id
          LEFT JOIN departments d ON t.department_id = d.id
          LEFT JOIN ticket_categories c ON t.category_id = c.id
-         WHERE t.id = ?`,
-        [ticketId]
+         WHERE t.id = ? AND t.user_id = ?`,
+        [owned.id, user.id]
     );
 
     if (rows.length === 0) {
@@ -345,6 +343,10 @@ const getBacarnetComments = asyncHandler(async (req, res) => {
     });
 });
 
+/**
+ * La ruta recibe los archivos en memoria (uploadAttachmentsToMemory): recién
+ * se escriben en disco cuando el ticket ya quedó autorizado.
+ */
 const addBacarnetAttachments = asyncHandler(async (req, res) => {
     const { ticket } = await ownedTicket(res, req.params.id, (req.body || {}).requesterEmail);
 
@@ -353,7 +355,17 @@ const addBacarnetAttachments = asyncHandler(async (req, res) => {
         throw new Error('Debés adjuntar al menos un archivo en el campo attachments.');
     }
 
-    const attachments = await saveTicketAttachments(ticket.id, req.files);
+    const stored = [];
+    try {
+        for (const file of req.files) {
+            stored.push(await persistMemoryUpload(file));
+        }
+    } catch (err) {
+        await Promise.all(stored.map((file) => fs.promises.unlink(file.path).catch(() => {})));
+        throw err;
+    }
+
+    const attachments = await saveTicketAttachments(ticket.id, stored);
     return res.status(201).json({ success: true, data: attachments });
 });
 
@@ -473,10 +485,14 @@ const updateBacarnetTicketEstado = asyncHandler(async (req, res) => {
     }
 
     const newStatus = accion === 'reabrir' ? 'open' : 'closed';
-    if (newStatus === 'closed') {
-        await pool.execute('UPDATE tickets SET status = ?, closed_at = NOW() WHERE id = ?', [newStatus, ticket.id]);
-    } else {
-        await pool.execute('UPDATE tickets SET status = ? WHERE id = ?', [newStatus, ticket.id]);
+    const setClause = newStatus === 'closed' ? 'status = ?, closed_at = NOW()' : 'status = ?';
+    const [updated] = await pool.execute(
+        `UPDATE tickets SET ${setClause} WHERE id = ? AND user_id = ? AND status = ?`,
+        [newStatus, ticket.id, ticket.user_id, current]
+    );
+    if (updated.affectedRows === 0) {
+        res.status(409);
+        throw new Error('El ticket cambió mientras se procesaba el pedido. Consultalo de nuevo antes de reintentar.');
     }
 
     if (req.io && typeof req.io.to === 'function') {
