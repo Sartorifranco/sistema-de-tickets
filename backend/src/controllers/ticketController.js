@@ -22,6 +22,25 @@ const {
     isDesarrolloDepartmentName,
     realHoursBlockReason,
 } = require('../utils/ticketClosureRules');
+const { userHasPermission } = require('../services/userPermissionsService');
+const { PERMISSION_KEYS } = require('../constants/permissions');
+
+/** Mismo orden que getTicketAssignees: el primario primero. */
+async function getCurrentAssigneeIds(ticketId) {
+    const rows = await getTicketAssignees(ticketId);
+    if (rows.length > 0) return rows.map((r) => Number(r.id));
+    const [[ticket]] = await pool.execute('SELECT assigned_to_user_id FROM tickets WHERE id = ?', [ticketId]);
+    return ticket && ticket.assigned_to_user_id != null ? [Number(ticket.assigned_to_user_id)] : [];
+}
+
+/** Mismo primario y mismo conjunto de acompañantes. */
+function isSameAssigneeList(current, requested) {
+    if (current.length !== requested.length) return false;
+    if (current.length === 0) return true;
+    if (current[0] !== requested[0]) return false;
+    const currentSet = new Set(current);
+    return requested.every((id) => currentSet.has(id));
+}
 
 function parseOptionalDecimal(value) {
     if (value === undefined || value === null || value === '') return null;
@@ -145,11 +164,14 @@ const createTicket = asyncHandler(async (req, res) => {
     const finalTelefonoContacto = parseOptionalPhone(telefono_contacto);
     const finalGithubRepo = parseOptionalGithubRepo(github_repo);
 
-    let assigneeIds = parseAssigneeIdList(assignedToIdsBody);
-    if (assigneeIds.length === 0 && assignedToBody !== undefined && assignedToBody !== null && assignedToBody !== '') {
-        assigneeIds = parseAssigneeIdList([assignedToBody]);
+    let assigneeIds = [];
+    if (userHasPermission(loggedInUser, PERMISSION_KEYS.TICKETS_ASSIGN)) {
+        assigneeIds = parseAssigneeIdList(assignedToIdsBody);
+        if (assigneeIds.length === 0 && assignedToBody !== undefined && assignedToBody !== null && assignedToBody !== '') {
+            assigneeIds = parseAssigneeIdList([assignedToBody]);
+        }
+        assigneeIds = await resolveAssignableUserIds(assigneeIds, ASSIGNABLE_ROLES);
     }
-    assigneeIds = await resolveAssignableUserIds(assigneeIds, ASSIGNABLE_ROLES);
     const finalAssignedTo = assigneeIds.length > 0 ? assigneeIds[0] : null;
 
     const initialStatus = finalAssignedTo ? 'in-progress' : 'open';
@@ -540,12 +562,36 @@ const updateTicket = asyncHandler(async (req, res) => {
         params.push(parseOptionalGithubRepo(github_repo));
     }
 
+    const canAssign = userHasPermission(req.user, PERMISSION_KEYS.TICKETS_ASSIGN);
+    let assigneesUnchanged = false;
+    if (!canAssign) {
+        let requestedIds = null;
+        if (assigned_to_user_ids !== undefined) {
+            requestedIds = parseAssigneeIdList(assigned_to_user_ids);
+        } else if (assigned_to_user_id !== undefined) {
+            if (assigned_to_user_id === null || assigned_to_user_id === '') {
+                requestedIds = [];
+            } else {
+                const aid = parseInt(assigned_to_user_id, 10);
+                if (!Number.isNaN(aid)) requestedIds = [aid];
+            }
+        }
+        // Sin tickets.assign nunca se escriben asignados; solo se tolera reenviar la lista actual.
+        if (requestedIds !== null) {
+            if (!isSameAssigneeList(await getCurrentAssigneeIds(ticketId), requestedIds)) {
+                res.status(403);
+                throw new Error('No tenés permiso para asignar o reasignar tickets.');
+            }
+            assigneesUnchanged = true;
+        }
+    }
+
     let syncedAssignees = null;
-    if (assigned_to_user_ids !== undefined) {
+    if (canAssign && assigned_to_user_ids !== undefined) {
         let ids = parseAssigneeIdList(assigned_to_user_ids);
         ids = await resolveAssignableUserIds(ids, ASSIGNABLE_ROLES);
         syncedAssignees = await syncTicketAssignees(ticketId, ids);
-    } else if (assigned_to_user_id !== undefined) {
+    } else if (canAssign && assigned_to_user_id !== undefined) {
         const raw = assigned_to_user_id;
         if (raw === null || raw === '') {
             syncedAssignees = await syncTicketAssignees(ticketId, []);
@@ -560,7 +606,7 @@ const updateTicket = asyncHandler(async (req, res) => {
         }
     }
 
-    if (fieldsToUpdate.length === 0 && syncedAssignees === null) {
+    if (fieldsToUpdate.length === 0 && syncedAssignees === null && !assigneesUnchanged) {
         res.status(400);
         throw new Error('Debes proporcionar al menos un campo para actualizar.');
     }
