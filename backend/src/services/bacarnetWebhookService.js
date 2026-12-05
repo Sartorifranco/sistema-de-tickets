@@ -1,3 +1,6 @@
+const pool = require('../config/db');
+const { isBacarnetOriginTicket } = require('../utils/bacarnetTicketAccess');
+
 let lastAttempt = null;
 
 function peekLastBacarnetWebhookAttempt() {
@@ -30,8 +33,18 @@ function buildStatusPayload({
     };
 }
 
+async function isIntegrationTicket(stTicketId) {
+    const [rows] = await pool.execute(
+        'SELECT id, title, department_id, integration_source FROM tickets WHERE id = ?',
+        [Number(stTicketId)]
+    );
+    return rows.length > 0 && isBacarnetOriginTicket(rows[0]);
+}
+
 /**
- * Aviso saliente a Bacarnet. Nunca lanza: si la URL está vacía o falla, solo loguea.
+ * Aviso saliente a Bacarnet, solo para tickets creados por la integración
+ * (isBacarnetOriginTicket): los del sistema no salen con su título ni el email
+ * del solicitante. Nunca lanza: si la URL está vacía o falla, solo loguea.
  */
 async function notifyBacarnetTicketStatusChange(input) {
     const payload = buildStatusPayload(input);
@@ -45,6 +58,11 @@ async function notifyBacarnetTicketStatusChange(input) {
     }
 
     try {
+        if (!(await isIntegrationTicket(payload.stTicketId))) {
+            lastAttempt = { skipped: true, reason: 'not_bacarnet_ticket', stTicketId: payload.stTicketId };
+            return lastAttempt;
+        }
+
         const headers = {
             Accept: 'application/json',
             'Content-Type': 'application/json',
