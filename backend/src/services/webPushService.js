@@ -3,6 +3,7 @@
  */
 const webpush = require('web-push');
 const pool = require('../config/db');
+const { normalizePushEndpoint } = require('../utils/webPushEndpoint');
 
 const VAPID_PUBLIC = 'BFGJT3QJNAj6Zibb8ZNCvXJMo4pqQvz0jqdu2gJvmb_HN2hrwYF0i7RA8rNt7cU30qt3Ij8RIBhlusSIKluF3ig';
 const VAPID_PRIVATE = process.env.VAPID_PRIVATE_KEY || '';
@@ -53,8 +54,13 @@ async function sendWebPushToUsers(userIds, title, body, data = {}) {
         });
 
         const sendPromises = rows.map(async (row) => {
+            const endpoint = normalizePushEndpoint(row.endpoint);
+            if (!endpoint) {
+                console.warn('[WebPush] Suscripción omitida: endpoint fuera de los servicios Web Push permitidos.');
+                return { ok: false };
+            }
             const sub = {
-                endpoint: row.endpoint,
+                endpoint,
                 keys: { p256dh: row.p256dh, auth: row.auth },
             };
             try {
