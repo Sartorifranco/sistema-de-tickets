@@ -22,6 +22,11 @@ const {
     isDesarrolloDepartmentName,
     realHoursBlockReason,
 } = require('../utils/ticketClosureRules');
+const { userHasAllPermissions } = require('../services/userPermissionsService');
+const { PERMISSION_KEYS } = require('../constants/permissions');
+
+const TICKET_STATUSES = ['open', 'in-progress', 'resolved', 'closed'];
+const REQUESTER_ROLES = ['client', 'boss', 'purchasing'];
 
 function parseOptionalDecimal(value) {
     if (value === undefined || value === null || value === '') return null;
@@ -603,6 +608,23 @@ const updateTicketStatus = asyncHandler(async (req, res) => {
         throw new Error('No se proporcionó un nuevo estado.');
     }
 
+    const isRequester = REQUESTER_ROLES.includes(userRole);
+    if (isRequester) {
+        if (newStatus !== 'open' && newStatus !== 'closed') {
+            res.status(403);
+            throw new Error('No tienes permiso para realizar este cambio de estado.');
+        }
+    } else {
+        if (!userHasAllPermissions(req.user, [PERMISSION_KEYS.TICKETS_EDIT])) {
+            res.status(403);
+            throw new Error('No tenés permiso para esta acción.');
+        }
+        if (!TICKET_STATUSES.includes(newStatus)) {
+            res.status(400);
+            throw new Error('El estado indicado no es válido.');
+        }
+    }
+
     const [tickets] = await pool.execute(
         `SELECT t.user_id, t.assigned_to_user_id, t.title, t.status, t.horas_reales, t.es_tarea_interna,
                 d.name AS department_name,
@@ -619,20 +641,24 @@ const updateTicketStatus = asyncHandler(async (req, res) => {
     }
     const ticket = tickets[0];
 
-    if (newStatus === 'resolved' || newStatus === 'closed') {
-        const hoursBlock = realHoursBlockReason(ticket);
-        if (hoursBlock) {
-            res.status(400);
-            throw new Error(hoursBlock);
+    if (isRequester) {
+        if (Number(ticket.user_id) !== Number(currentUserId)) {
+            res.status(403);
+            throw new Error('No tienes permiso para realizar este cambio de estado.');
         }
-    }
-
-    if (['client', 'boss', 'purchasing'].includes(userRole)) {
         const canReopen = ticket.status === 'resolved' && newStatus === 'open';
         const canClose = ticket.status === 'resolved' && newStatus === 'closed';
         if (!canReopen && !canClose) {
             res.status(403); 
             throw new Error('No tienes permiso para realizar este cambio de estado.');
+        }
+    }
+
+    if (newStatus === 'resolved' || newStatus === 'closed') {
+        const hoursBlock = realHoursBlockReason(ticket);
+        if (hoursBlock) {
+            res.status(400);
+            throw new Error(hoursBlock);
         }
     }
 

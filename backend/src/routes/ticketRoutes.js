@@ -52,7 +52,10 @@ router
 
 router
     .route('/:id/status')
-    .put(authorize(['admin', 'agent', 'client', 'boss', 'purchasing']), updateTicketStatus);
+    .put(
+        authorizeAccess(['admin', 'agent', 'client', 'boss', 'purchasing'], { adminPermissions: [P.TICKETS_EDIT] }),
+        updateTicketStatus
+    );
 
 router.get(
     '/:id/authorization',
