@@ -59,9 +59,9 @@ router
 
 router.post('/route/finalize', authorizeAccess(['admin', 'agent'], depManage), finalizeRoute);
 
+// Las hojas de ruta son compartidas por todos los técnicos: tickets.view no alcanza.
 const depPlan = {
     adminPermissions: [P.DEPOSITARIOS_VIEW, P.DEPOSITARIOS_MANAGE],
-    agentPermissions: [P.DEPOSITARIOS_VIEW, P.TICKETS_VIEW],
     permissionMode: 'any',
 };
 router.get('/route-plans', authorizeAccess(['admin', 'agent'], depPlan), getRoutePlans);

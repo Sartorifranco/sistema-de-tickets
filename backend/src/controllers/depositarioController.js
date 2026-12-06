@@ -6,6 +6,8 @@ const {
     resolveAssignableUserIds,
     syncTicketAssignees,
 } = require('../utils/ticketAssignees');
+const { PERMISSION_KEYS } = require('../constants/permissions');
+const { userHasPermission, userHasAnyPermission } = require('../services/userPermissionsService');
 
 const MAINTENANCE_TICKET_CATEGORY = 'Problemas de depositarios (General)';
 
@@ -41,6 +43,23 @@ function cleanInstalledOn(value, res) {
 function cleanInstallSource(installedOn, source) {
     if (!installedOn) return null;
     return source === 'numero_de_serie' ? 'numero_de_serie' : 'manual';
+}
+
+/** Propietario y condición comercial: solo para staff con permisos de depositarios. */
+function canSeeDepositaryCommercialData(user) {
+    return !!user
+        && (user.role === 'admin' || user.role === 'agent')
+        && userHasAnyPermission(user, [PERMISSION_KEYS.DEPOSITARIOS_VIEW, PERMISSION_KEYS.DEPOSITARIOS_MANAGE]);
+}
+
+function withoutCommercialData(row) {
+    const { owner, commercial_action, ...rest } = row;
+    return rest;
+}
+
+/** Puede editar o borrar hojas de ruta creadas por otros usuarios. */
+function canManageAllRouteTemplates(user) {
+    return userHasPermission(user, PERMISSION_KEYS.DEPOSITARIOS_MANAGE);
 }
 
 function formatPersonName(user) {
@@ -115,17 +134,26 @@ const getDepositarios = asyncHandler(async (req, res) => {
         WHERE d.is_active = 1
     `;
     
+    const showCommercial = canSeeDepositaryCommercialData(req.user);
     const params = [];
     if (companyId) { query += ' AND d.company_id = ?'; params.push(companyId); }
     if (search) {
-        query += ' AND (d.alias LIKE ? OR d.serial_number LIKE ? OR d.address LIKE ? OR d.owner LIKE ? OR d.commercial_action LIKE ?)';
         const searchTerm = `%${search}%`;
-        params.push(searchTerm, searchTerm, searchTerm, searchTerm, searchTerm);
+        if (showCommercial) {
+            query += ' AND (d.alias LIKE ? OR d.serial_number LIKE ? OR d.address LIKE ? OR d.owner LIKE ? OR d.commercial_action LIKE ?)';
+            params.push(searchTerm, searchTerm, searchTerm, searchTerm, searchTerm);
+        } else {
+            query += ' AND (d.alias LIKE ? OR d.serial_number LIKE ? OR d.address LIKE ?)';
+            params.push(searchTerm, searchTerm, searchTerm);
+        }
     }
     query += ' ORDER BY d.alias ASC';
 
     const [depositarios] = await pool.execute(query, params);
-    res.status(200).json({ success: true, data: depositarios });
+    res.status(200).json({
+        success: true,
+        data: showCommercial ? depositarios : depositarios.map(withoutCommercialData),
+    });
 });
 
 // @desc    Datos para el MAPA
@@ -196,7 +224,7 @@ const getDepositaryAnalysis = asyncHandler(async (req, res) => {
 
     const [dep] = await pool.execute('SELECT * FROM depositarios WHERE id = ?', [id]);
     if (dep.length === 0) { res.status(404); throw new Error("No encontrado"); }
-    const depositario = dep[0];
+    const depositario = canSeeDepositaryCommercialData(req.user) ? dep[0] : withoutCommercialData(dep[0]);
 
     const [tickets] = await pool.execute(`
         SELECT t.id, t.title, t.description, t.created_at, t.status, u.username as created_by
@@ -539,26 +567,36 @@ const updateRouteTemplate = asyncHandler(async (req, res) => {
         res.status(400);
         throw new Error('Hoja inválida');
     }
-    const [owned] = await pool.execute(
-        'SELECT id FROM technician_route_templates WHERE id = ?',
-        [id]
-    );
-    if (owned.length === 0) {
-        res.status(404);
-        throw new Error('Hoja no encontrada');
-    }
     const name = String((req.body && req.body.name) || '').trim().slice(0, 80);
     if (!name) {
         res.status(400);
         throw new Error('La hoja necesita un nombre');
     }
     const ids = normalizePlanIds(req.body && req.body.depositario_ids);
-    await pool.execute(
-        'UPDATE technician_route_templates SET name = ?, depositario_ids = ? WHERE id = ?',
-        [name, JSON.stringify(ids), id]
-    );
+    const [result] = canManageAllRouteTemplates(req.user)
+        ? await pool.execute(
+            'UPDATE technician_route_templates SET name = ?, depositario_ids = ? WHERE id = ?',
+            [name, JSON.stringify(ids), id]
+        )
+        : await pool.execute(
+            'UPDATE technician_route_templates SET name = ?, depositario_ids = ? WHERE id = ? AND user_id = ?',
+            [name, JSON.stringify(ids), id, req.user.id]
+        );
+    if (!result.affectedRows) {
+        await rejectUnmatchedRouteTemplate(res, id);
+    }
     res.status(200).json({ success: true, data: { id, name, depositario_ids: ids } });
 });
+
+async function rejectUnmatchedRouteTemplate(res, id) {
+    const [rows] = await pool.execute('SELECT id FROM technician_route_templates WHERE id = ?', [id]);
+    if (rows.length === 0) {
+        res.status(404);
+        throw new Error('Hoja no encontrada');
+    }
+    res.status(403);
+    throw new Error('Solo podés modificar las hojas de ruta que creaste.');
+}
 
 const deleteRouteTemplate = asyncHandler(async (req, res) => {
     const id = Number(req.params.id);
@@ -566,13 +604,14 @@ const deleteRouteTemplate = asyncHandler(async (req, res) => {
         res.status(400);
         throw new Error('Hoja inválida');
     }
-    const [result] = await pool.execute(
-        'DELETE FROM technician_route_templates WHERE id = ?',
-        [id]
-    );
+    const [result] = canManageAllRouteTemplates(req.user)
+        ? await pool.execute('DELETE FROM technician_route_templates WHERE id = ?', [id])
+        : await pool.execute(
+            'DELETE FROM technician_route_templates WHERE id = ? AND user_id = ?',
+            [id, req.user.id]
+        );
     if (!result.affectedRows) {
-        res.status(404);
-        throw new Error('Hoja no encontrada');
+        await rejectUnmatchedRouteTemplate(res, id);
     }
     res.status(200).json({ success: true });
 });
