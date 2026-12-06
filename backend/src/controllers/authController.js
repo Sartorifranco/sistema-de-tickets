@@ -2,8 +2,13 @@ const pool = require('../config/db');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const asyncHandler = require('express-async-handler');
-const { sendWelcomeEmail } = require('../services/emailService');
+const { sendWelcomeEmail, sendExistingAccountRegistrationEmail } = require('../services/emailService');
 const { buildAuthUserPayload } = require('../services/userPermissionsService');
+
+const REGISTRATION_ACCEPTED_RESPONSE = Object.freeze({
+    success: true,
+    message: 'Registro recibido. Ya podés iniciar sesión con tu email y contraseña. Si ese email ya tenía una cuenta, no se modificó y te enviamos un correo con los pasos a seguir.',
+});
 
 // ✅ --- registerUser (VERSIÓN MEJORADA) ---
 // Ahora genera el username automáticamente en formato camelCase y asegura que sea único.
@@ -34,33 +39,30 @@ const registerUser = asyncHandler(async (req, res) => {
     // ------------------------------------
 
     const emailNorm = String(email).trim().toLowerCase();
-    const [existingEmailRows] = await pool.execute(
-        'SELECT id, is_active FROM users WHERE email = ?',
-        [emailNorm]
-    );
+    const findByEmail = async () => {
+        const [rows] = await pool.execute(
+            'SELECT id, is_active FROM users WHERE email = ?',
+            [emailNorm]
+        );
+        return rows[0] || null;
+    };
+    // La respuesta pública es la misma exista o no el email; el resultado real
+    // solo se informa al buzón de esa cuenta, y la cuenta existente no se toca.
+    const acceptRegistration = () => res.status(201).json(REGISTRATION_ACCEPTED_RESPONSE);
+    const acceptForExistingAccount = (existing) => {
+        sendExistingAccountRegistrationEmail(emailNorm, { isActive: !!existing.is_active }).catch((err) => {
+            console.error('[Auth] Error al avisar intento de registro con cuenta existente:', err.message);
+        });
+        return acceptRegistration();
+    };
+
+    const existingAccount = await findByEmail();
 
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
 
-    if (existingEmailRows.length > 0) {
-        const existing = existingEmailRows[0];
-        if (existing.is_active) {
-            return res.status(409).json({
-                success: false,
-                message: 'El email ya está en uso. Iniciá sesión o contactá al administrador.',
-                code: 'EMAIL_IN_USE',
-            });
-        }
-        await pool.execute(
-            `UPDATE users SET password = ?, company_id = ?, department_id = ?, first_name = ?, last_name = ?,
-             activation_token = NULL, activation_token_expires = NULL, is_active = 1
-             WHERE id = ?`,
-            [hashedPassword, company_id, department_id, firstName, lastName, existing.id]
-        );
-        return res.status(200).json({
-            success: true,
-            message: 'Registro completado. Ya podés iniciar sesión con tu email y contraseña.',
-        });
+    if (existingAccount) {
+        return acceptForExistingAccount(existingAccount);
     }
 
     const sql = `
@@ -80,12 +82,19 @@ const registerUser = asyncHandler(async (req, res) => {
         true,
     ];
 
-    await pool.execute(sql, params);
+    try {
+        await pool.execute(sql, params);
+    } catch (err) {
+        if (err.code === 'ER_DUP_ENTRY') {
+            const concurrentAccount = await findByEmail();
+            if (concurrentAccount) {
+                return acceptForExistingAccount(concurrentAccount);
+            }
+        }
+        throw err;
+    }
 
-    return res.status(201).json({
-        success: true,
-        message: 'Registro exitoso. Ya podés iniciar sesión con tu email y contraseña.',
-    });
+    return acceptRegistration();
 });
 
 // --- activateAccount (sin cambios) ---

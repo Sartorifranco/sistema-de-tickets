@@ -104,9 +104,45 @@ const sendSupplierInvitationEmail = async (to, companyName, invitationUrl) => {
     return result;
 };
 
+const sendExistingAccountRegistrationEmail = async (to, { isActive }) => {
+    if (!isEmailConfigured()) {
+        return { ok: false, error: 'Servidor de correo no configurado.' };
+    }
+
+    const loginUrl = `${process.env.FRONTEND_URL || 'http://bacarsa.dyndns.org:8001'}/login`;
+    const statusParagraph = isActive
+        ? `<p>Este correo ya tiene una cuenta activa, así que no se creó una cuenta nueva ni se cambió tu contraseña.
+           Podés iniciar sesión con tu contraseña actual. Si no la recordás, contactá al administrador.</p>
+           <a href="${loginUrl}" style="background-color: #16A34A; color: white; padding: 12px 25px; text-align: center; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold;">
+               Iniciar Sesión
+           </a>`
+        : `<p>Este correo ya tiene una cuenta, pero está desactivada. No se creó una cuenta nueva ni se modificó la existente.
+           Si necesitás volver a acceder, contactá al administrador.</p>`;
+
+    const mailOptions = {
+        from: `"Sistema de Tickets de Grupo Bacar" <${process.env.EMAIL_USER}>`,
+        to,
+        subject: 'Intento de registro con tu correo',
+        html: `
+            <div style="font-family: Arial, sans-serif; color: #333;">
+                <h2>Recibimos un pedido de registro con tu correo</h2>
+                ${statusParagraph}
+                <p style="margin-top: 20px;">Si no fuiste vos, podés ignorar este correo.</p>
+            </div>
+        `,
+    };
+
+    const result = await sendMailWithRetry(mailOptions);
+    if (!result.ok) {
+        console.error('[EmailService] Error al enviar el aviso de registro con cuenta existente:', result.error);
+    }
+    return result;
+};
+
 module.exports = {
     sendActivationEmail,
     sendWelcomeEmail,
     sendSupplierInvitationEmail,
+    sendExistingAccountRegistrationEmail,
     isEmailConfigured,
 };

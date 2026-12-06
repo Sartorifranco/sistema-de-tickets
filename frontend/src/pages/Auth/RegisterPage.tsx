@@ -129,6 +129,9 @@ const RegisterPage: React.FC = () => {
                                 Tu cuenta con <strong>{formData.email}</strong> ya está lista.
                             </p>
                             <p className="mt-2 text-slate-700">Podés iniciar sesión con tu email y la contraseña que elegiste.</p>
+                            <p className="mt-2 text-sm text-slate-500">
+                                Si ese email ya tenía una cuenta, no se modificó y te enviamos un correo con los pasos a seguir.
+                            </p>
                             <button
                                 type="button"
                                 onClick={() => navigate('/login')}
