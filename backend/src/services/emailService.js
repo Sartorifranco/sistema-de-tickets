@@ -1,4 +1,5 @@
 const { isEmailConfigured, sendMailWithRetry } = require('../config/mailTransport');
+const { escapeHtml } = require('../utils/escapeHtml');
 
 const sendActivationEmail = async (to, token) => {
     if (!isEmailConfigured()) {
@@ -17,11 +18,11 @@ const sendActivationEmail = async (to, token) => {
             <div style="font-family: Arial, sans-serif; color: #333;">
                 <h2>¡Bienvenido al Sistema de Tickets de Grupo Bacar!</h2>
                 <p>Gracias por registrarte. Por favor, haz clic en el siguiente botón para activar tu cuenta:</p>
-                <a href="${activationUrl}" style="background-color: #DC2626; color: white; padding: 12px 25px; text-align: center; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold;">
+                <a href="${escapeHtml(activationUrl)}" style="background-color: #DC2626; color: white; padding: 12px 25px; text-align: center; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold;">
                     Activar Mi Cuenta
                 </a>
                 <p style="margin-top: 20px;">Si el botón no funciona, copia y pega esta URL en tu navegador:</p>
-                <p><a href="${activationUrl}">${activationUrl}</a></p>
+                <p><a href="${escapeHtml(activationUrl)}">${escapeHtml(activationUrl)}</a></p>
                 <p>Este enlace expirará en 8 horas.</p>
                 <p>Si no te registraste en nuestro sistema, por favor ignora este correo.</p>
             </div>
@@ -53,7 +54,7 @@ const sendWelcomeEmail = async (to, username) => {
                 <h2>¡Tu cuenta está lista!</h2>
                 <p>Hola,</p>
                 <p>Tu cuenta en el Sistema de Tickets de Grupo Bacar ha sido activada exitosamente.</p>
-                <p>Tu nombre de usuario es: <strong>${username}</strong></p>
+                <p>Tu nombre de usuario es: <strong>${escapeHtml(username)}</strong></p>
                 <p>Ya puedes iniciar sesión con tu correo y la contraseña que elegiste.</p>
                 <a href="${loginUrl}" style="background-color: #16A34A; color: white; padding: 12px 25px; text-align: center; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold;">
                     Iniciar Sesión
@@ -83,10 +84,10 @@ const sendSupplierInvitationEmail = async (to, companyName, invitationUrl) => {
         html: `
             <div style="font-family: Arial, sans-serif; color: #333;">
                 <h2>Invitación al Portal de Proveedores</h2>
-                <p>Estimado proveedor${companyName ? ` de ${companyName}` : ''},</p>
+                <p>Estimado proveedor${companyName ? ` de ${escapeHtml(companyName)}` : ''},</p>
                 <p>Ha sido registrado como proveedor en el Sistema de Compras de Grupo Bacar.</p>
                 <p>Haga clic en el siguiente enlace para establecer su contraseña y acceder al portal:</p>
-                <a href="${invitationUrl}" style="background-color: #DC2626; color: white; padding: 12px 25px; text-align: center; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold;">
+                <a href="${escapeHtml(invitationUrl)}" style="background-color: #DC2626; color: white; padding: 12px 25px; text-align: center; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold;">
                     Establecer contraseña
                 </a>
                 <p style="margin-top: 20px;">Este enlace expirará en 72 horas.</p>
