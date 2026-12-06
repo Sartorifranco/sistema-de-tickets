@@ -3,6 +3,7 @@ const pool = require('../config/db');
 const { logActivity } = require('../services/activityLogService');
 const { getNotificationConfigStatus, sendTestWhatsApp, sendTestEmail, getUserNotificationPrefs } = require('../services/notificationService');
 const { sendWebPushToUsers } = require('../services/webPushService');
+const { normalizePushEndpoint } = require('../utils/webPushEndpoint');
 
 // @desc    Suscribir usuario a Web Push nativas (guarda PushSubscription en BD)
 // @route   POST /api/notifications/subscribe
@@ -19,15 +20,20 @@ const subscribeWebPush = asyncHandler(async (req, res) => {
         res.status(400);
         throw new Error('Se requiere subscription con endpoint y keys (p256dh, auth).');
     }
+    const safeEndpoint = normalizePushEndpoint(endpointUrl);
+    if (!safeEndpoint) {
+        res.status(400);
+        throw new Error('El endpoint de la suscripción no pertenece a un servicio Web Push permitido.');
+    }
     const userId = req.user.id;
 
     await pool.execute(
         `INSERT INTO user_web_push_subscriptions (user_id, endpoint, p256dh, auth)
          VALUES (?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), p256dh = VALUES(p256dh), auth = VALUES(auth), created_at = NOW()`,
-        [userId, endpointUrl, p256dh, auth]
+        [userId, safeEndpoint, p256dh, auth]
     );
-    console.log('[WebPush] Suscripción guardada en BD:', { userId, endpoint: endpointUrl.substring(0, 60) + '...' });
+    console.log('[WebPush] Suscripción guardada en BD:', { userId, endpoint: safeEndpoint.substring(0, 60) + '...' });
     res.status(200).json({
         success: true,
         message: 'Suscripción Web Push registrada.',
