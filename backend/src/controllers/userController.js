@@ -3,6 +3,11 @@ const crypto = require('crypto');
 const pool = require('../config/db');
 const bcrypt = require('bcryptjs');
 const { sendWelcomeEmail } = require('../services/emailService');
+const {
+    sendTooManyAttempts,
+    passwordChangeAttempts,
+    PASSWORD_CHANGE_MAX_FAILURES,
+} = require('../middleware/authRateLimitMiddleware');
 
 // @desc    Crear nuevo usuario (por Admin)
 const createUser = asyncHandler(async (req, res) => {
@@ -377,6 +382,14 @@ const changePassword = asyncHandler(async (req, res) => {
         return;
     }
 
+    const attemptKey = `user:${userId}`;
+    const attempt = passwordChangeAttempts.consume([
+        { key: attemptKey, max: PASSWORD_CHANGE_MAX_FAILURES },
+    ]);
+    if (!attempt.allowed) {
+        return sendTooManyAttempts(res, attempt.retryAfterMs);
+    }
+
     const [userRows] = await pool.execute('SELECT password FROM users WHERE id = ?', [userId]);
     const user = userRows[0];
     if (!user) {
@@ -389,6 +402,7 @@ const changePassword = asyncHandler(async (req, res) => {
         res.status(401).json({ message: 'Contraseña actual incorrecta.' });
         return;
     }
+    passwordChangeAttempts.reset(attemptKey);
 
     const salt = await bcrypt.genSalt(10);
     const hashedNewPassword = await bcrypt.hash(newPassword, salt);

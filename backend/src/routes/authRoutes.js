@@ -5,10 +5,11 @@ const router = express.Router();
 const { registerUser, loginUser, getMe, refreshTokenHandler, activateAccount, validateInvitationToken, setPasswordFromInvitation, saveFcmToken } = require('../controllers/authController');
 // Importa el middleware de protección de rutas, ahora como 'authenticateToken'
 const { authenticateToken } = require('../middleware/authMiddleware'); // <-- ¡CAMBIO AQUÍ!
+const { registerRateLimit } = require('../middleware/authRateLimitMiddleware');
 
 // Rutas de autenticación (públicas)
 // POST a /api/auth/register para registrar un nuevo usuario
-router.post('/register', registerUser);
+router.post('/register', registerRateLimit, registerUser);
 // POST a /api/auth/login para iniciar sesión
 router.post('/login', loginUser);
 // POST a /api/auth/refresh para renovar el token sin volver a loguearse (recibe refreshToken en body)

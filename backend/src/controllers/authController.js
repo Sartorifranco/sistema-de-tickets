@@ -4,6 +4,13 @@ const jwt = require('jsonwebtoken');
 const asyncHandler = require('express-async-handler');
 const { sendWelcomeEmail } = require('../services/emailService');
 const { buildAuthUserPayload } = require('../services/userPermissionsService');
+const {
+    clientIp,
+    sendTooManyAttempts,
+    loginAttempts,
+    LOGIN_ACCOUNT_MAX_FAILURES,
+    LOGIN_IP_MAX_FAILURES,
+} = require('../middleware/authRateLimitMiddleware');
 
 // ✅ --- registerUser (VERSIÓN MEJORADA) ---
 // Ahora genera el username automáticamente en formato camelCase y asegura que sea único.
@@ -109,16 +116,32 @@ const activateAccount = asyncHandler(async (req, res) => {
     });
 });
 
-// --- loginUser (sin cambios) ---
+// --- loginUser ---
 const loginUser = asyncHandler(async (req, res) => {
     const { email, password } = req.body;
     const emailNorm = String(email || '').trim().toLowerCase();
     const [users] = await pool.execute('SELECT * FROM users WHERE email = ?', [emailNorm]);
     const user = users[0];
+
+    // La cuenta se identifica por el id de la fila encontrada (MySQL compara emails sin
+    // distinguir mayúsculas ni acentos, así que variantes del email apuntan al mismo usuario).
+    const ipKey = `ip:${clientIp(req)}`;
+    const accountKey = user ? `user:${user.id}` : `email:${emailNorm}`;
+    const attempt = loginAttempts.consume([
+        { key: accountKey, max: LOGIN_ACCOUNT_MAX_FAILURES },
+        { key: ipKey, max: LOGIN_IP_MAX_FAILURES },
+    ]);
+    if (!attempt.allowed) {
+        return sendTooManyAttempts(res, attempt.retryAfterMs);
+    }
+
     if (!user || !(await bcrypt.compare(password, user.password))) {
         res.status(401);
         throw new Error('Credenciales inválidas.');
     }
+    loginAttempts.reset(accountKey);
+    loginAttempts.refund(ipKey);
+
     // El registro ya crea la cuenta activa; "inactivo" significa que un admin la desactivó.
     if (!user.is_active) {
         res.status(401);

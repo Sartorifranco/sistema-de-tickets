@@ -13,6 +13,9 @@ const jwt = require('jsonwebtoken');
 dotenv.config();
 
 const app = express();
+// Detrás de Nginx en 127.0.0.1 (docs/DEPLOY.md): req.ip toma la IP real del X-Forwarded-For
+// sólo cuando la conexión llega desde loopback. Los límites por IP dependen de esto.
+app.set('trust proxy', 'loopback');
 const server = http.createServer(app);
 
 // --- 2. CONFIGURACIÓN ROBUSTA DE CORS ---
