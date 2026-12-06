@@ -1,6 +1,7 @@
 const asyncHandler = require('express-async-handler');
 const pool = require('../config/db');
 const { sendRouteReportEmail } = require('../config/mailer');
+const { toFiniteNumber } = require('../utils/escapeHtml');
 const {
     MAINTENANCE_COMPANION_ROLES,
     resolveAssignableUserIds,
@@ -264,7 +265,9 @@ const getDepositaryAnalysis = asyncHandler(async (req, res) => {
 // 🔥 FUNCIÓN DEFINITIVA: FINALIZAR RUTA
 // =====================================================================
 const finalizeRoute = asyncHandler(async (req, res) => {
-    const { routeId, stopsData, total_km, total_minutes } = req.body;
+    const { routeId, stopsData } = req.body;
+    const total_km = toFiniteNumber(req.body.total_km);
+    const total_minutes = Math.round(toFiniteNumber(req.body.total_minutes));
     
     // Nombre del técnico
     const technicianName = req.user.first_name 

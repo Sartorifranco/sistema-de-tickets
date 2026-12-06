@@ -1,4 +1,5 @@
 const nodemailer = require('nodemailer');
+const { escapeHtml, toFiniteNumber } = require('../utils/escapeHtml');
 
 // Configuración del servidor SMTP
 // Se ajusta automáticamente a las variables de tu .env
@@ -26,14 +27,14 @@ const sendRouteReportEmail = async (routeData, technicianName) => {
         
         // Formatear tareas con un tick verde
         const tasksList = hasTasks 
-            ? stop.tasks_done.map(t => `<div style="font-size: 11px; margin-bottom: 2px;">✅ ${t}</div>`).join('')
+            ? stop.tasks_done.map(t => `<div style="font-size: 11px; margin-bottom: 2px;">✅ ${escapeHtml(t)}</div>`).join('')
             : '<em style="color:#bbb; font-size: 11px;">Sin checklist registrado</em>';
 
         return `
         <tr style="border-bottom: 1px solid #eee;">
             <td style="padding: 10px; border-left: 4px solid ${statusColor}; vertical-align: top;">
-                <strong style="color: #333; font-size: 13px;">${stop.alias}</strong><br>
-                <span style="font-size: 10px; color: #777;">S/N: ${stop.serial_number}</span>
+                <strong style="color: #333; font-size: 13px;">${escapeHtml(stop.alias)}</strong><br>
+                <span style="font-size: 10px; color: #777;">S/N: ${escapeHtml(stop.serial_number)}</span>
             </td>
             <td style="padding: 10px; vertical-align: top;">
                 ${tasksList}
@@ -41,16 +42,19 @@ const sendRouteReportEmail = async (routeData, technicianName) => {
             <td style="padding: 10px; text-align: center; vertical-align: top;">
                 <div style="background: #f8f9fa; padding: 4px; border-radius: 4px; border: 1px solid #eee;">
                     <span style="font-family: monospace; font-size: 14px; color: #0056b3; font-weight: bold;">
-                        ${stop.bill_counter ? parseInt(stop.bill_counter).toLocaleString() : '-'}
+                        ${stop.bill_counter ? escapeHtml(parseInt(stop.bill_counter).toLocaleString()) : '-'}
                     </span>
                 </div>
             </td>
             <td style="padding: 10px; font-size: 12px; color: #555; font-style: italic; vertical-align: top;">
-                ${stop.observations || '-'}
+                ${escapeHtml(stop.observations || '-')}
             </td>
         </tr>
     `;
     }).join('');
+
+    const totalKm = toFiniteNumber(routeData.total_km);
+    const totalMinutes = Math.round(toFiniteNumber(routeData.total_minutes));
 
     // 2. Diseño del Email (HTML Profesional)
     const htmlContent = `
@@ -63,12 +67,12 @@ const sendRouteReportEmail = async (routeData, technicianName) => {
             
             <div style="padding: 20px; background-color: #f4f6f8; border-bottom: 1px solid #ddd; display: flex; justify-content: space-between; align-items: center;">
                 <div style="font-size: 13px; line-height: 1.6;">
-                    <div><strong>👤 Técnico:</strong> ${technicianName}</div>
+                    <div><strong>👤 Técnico:</strong> ${escapeHtml(technicianName)}</div>
                     <div><strong>📅 Fecha:</strong> ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()}</div>
                 </div>
                 <div style="font-size: 13px; line-height: 1.6; text-align: right;">
-                    <div><strong>🏁 Distancia:</strong> ${routeData.total_km} km</div>
-                    <div><strong>⏱️ Tiempo:</strong> ${Math.floor(routeData.total_minutes / 60)}h ${routeData.total_minutes % 60}m</div>
+                    <div><strong>🏁 Distancia:</strong> ${totalKm} km</div>
+                    <div><strong>⏱️ Tiempo:</strong> ${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m</div>
                 </div>
             </div>
 
@@ -88,7 +92,7 @@ const sendRouteReportEmail = async (routeData, technicianName) => {
 
             <div style="padding: 15px; font-size: 11px; color: #999; text-align: center; background-color: #f9f9f9; border-top: 1px solid #e0e0e0;">
                 Este es un mensaje automático generado por el sistema de tickets de Grupo Bacar.<br>
-                Enviado desde: ${process.env.EMAIL_USER}
+                Enviado desde: ${escapeHtml(process.env.EMAIL_USER)}
             </div>
         </div>
     `;
