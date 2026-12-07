@@ -8,6 +8,7 @@ const { getTransporter, verifyEmailConnection, sendMailWithRetry } = require('..
 const pool = require('../config/db');
 const { admin } = require('../config/firebase');
 const { sendWebPushToUsers } = require('./webPushService');
+const { escapeHtml } = require('../utils/escapeHtml');
 
 let twilioClient = null;
 const twilioFrom = process.env.TWILIO_WHATSAPP_FROM || 'whatsapp:+14155238886';
@@ -35,6 +36,11 @@ const normalizeWhatsAppNumber = (num) => {
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3020';
 
+const truncate = (value, max) => {
+    const s = value == null ? '' : String(value);
+    return s.length > max ? `${s.slice(0, max)}...` : s;
+};
+
 // --- PLANTILLAS EMAIL ---
 const templates = {
     bossNewRequest: (data) => ({
@@ -42,14 +48,14 @@ const templates = {
         html: `
             <div style="font-family: Arial, sans-serif; color: #333;">
                 <h2>📋 Nueva solicitud de compra</h2>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Solicitante:</strong> ${data.requesterUsername || 'N/A'}</p>
-                <p><strong>Descripción:</strong> ${(data.description || '').slice(0, 200)}${(data.description || '').length > 200 ? '...' : ''}</p>
+                <p><strong>Producto/Servicio:</strong> ${escapeHtml(data.productOrService || 'N/A')}</p>
+                <p><strong>Solicitante:</strong> ${escapeHtml(data.requesterUsername || 'N/A')}</p>
+                <p><strong>Descripción:</strong> ${escapeHtml(truncate(data.description, 200))}</p>
                 <p style="margin-top: 20px;"><strong>Aprobar o rechazar en 1 clic (sin iniciar sesión):</strong></p>
-                <a href="${data.magicApproveUrl || '#'}" style="background-color: #16A34A; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 8px; margin-right: 10px;">
+                <a href="${escapeHtml(data.magicApproveUrl || '#')}" style="background-color: #16A34A; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 8px; margin-right: 10px;">
                     ✓ Aprobar
                 </a>
-                <a href="${data.magicRejectUrl || '#'}" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 8px;">
+                <a href="${escapeHtml(data.magicRejectUrl || '#')}" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 8px;">
                     ✗ Rechazar
                 </a>
                 <p style="margin-top: 16px; font-size: 12px; color: #666;">O ingrese al portal para más detalles:</p>
@@ -62,8 +68,8 @@ const templates = {
         html: `
             <div style="font-family: Arial, sans-serif; color: #333;">
                 <h2>✅ Solicitud aprobada</h2>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Aprobada por:</strong> ${data.approvedBy || 'Jefatura'}</p>
+                <p><strong>Producto/Servicio:</strong> ${escapeHtml(data.productOrService || 'N/A')}</p>
+                <p><strong>Aprobada por:</strong> ${escapeHtml(data.approvedBy || 'Jefatura')}</p>
                 <a href="${FRONTEND_URL}/purchases/management" style="background-color: #16A34A; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
                     Gestionar compras
                 </a>
@@ -75,9 +81,9 @@ const templates = {
         html: `
             <div style="font-family: Arial, sans-serif; color: #333;">
                 <h2>📌 Nueva solicitud de presupuesto</h2>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Cantidad:</strong> ${data.quantity || 'N/A'}</p>
-                <p><strong>Descripción:</strong> ${(data.description || '').slice(0, 300)}${(data.description || '').length > 300 ? '...' : ''}</p>
+                <p><strong>Producto/Servicio:</strong> ${escapeHtml(data.productOrService || 'N/A')}</p>
+                <p><strong>Cantidad:</strong> ${escapeHtml(data.quantity || 'N/A')}</p>
+                <p><strong>Descripción:</strong> ${escapeHtml(truncate(data.description, 300))}</p>
                 <a href="${FRONTEND_URL}/login" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
                     Ingresar al portal
                 </a>
@@ -90,8 +96,8 @@ const templates = {
             <div style="font-family: Arial, sans-serif; color: #333;">
                 <h2>📋 Nuevo presupuesto recibido</h2>
                 <p>Un proveedor ha enviado su cotización para:</p>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Proveedor:</strong> ${data.supplierName || 'N/A'}</p>
+                <p><strong>Producto/Servicio:</strong> ${escapeHtml(data.productOrService || 'N/A')}</p>
+                <p><strong>Proveedor:</strong> ${escapeHtml(data.supplierName || 'N/A')}</p>
                 <p><strong>Precio:</strong> $${(data.price != null) ? Number(data.price).toLocaleString('es-AR') : 'N/A'}</p>
                 <a href="${FRONTEND_URL}/purchases/management" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
                     Ver presupuestos
@@ -105,8 +111,8 @@ const templates = {
             <div style="font-family: Arial, sans-serif; color: #333;">
                 <h2>📦 Pedido enviado</h2>
                 <p>El proveedor ha notificado que envió el pedido:</p>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                ${data.shippingNotes ? `<p><strong>Detalles:</strong> ${data.shippingNotes}</p>` : ''}
+                <p><strong>Producto/Servicio:</strong> ${escapeHtml(data.productOrService || 'N/A')}</p>
+                ${data.shippingNotes ? `<p><strong>Detalles:</strong> ${escapeHtml(data.shippingNotes)}</p>` : ''}
                 <a href="${FRONTEND_URL}/purchases/management" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
                     Ver detalle
                 </a>
@@ -119,7 +125,7 @@ const templates = {
             <div style="font-family: Arial, sans-serif; color: #333;">
                 <h2>🏆 Presupuesto ganador</h2>
                 <p>Su cotización ha sido seleccionada para la siguiente solicitud:</p>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
+                <p><strong>Producto/Servicio:</strong> ${escapeHtml(data.productOrService || 'N/A')}</p>
                 <p>Por favor, ingrese al portal para subir la factura correspondiente.</p>
                 <a href="${FRONTEND_URL}/login" style="background-color: #16A34A; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
                     Subir factura
@@ -133,9 +139,9 @@ const templates = {
             <div style="font-family: Arial, sans-serif; color: #333;">
                 <h2>📌 Recordatorio: Cotización pendiente</h2>
                 <p>Tiene una solicitud de presupuesto pendiente de responder hace más de 48 horas:</p>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Cantidad:</strong> ${data.quantity || 'N/A'}</p>
-                <p><strong>Descripción:</strong> ${(data.description || '').slice(0, 200)}${(data.description || '').length > 200 ? '...' : ''}</p>
+                <p><strong>Producto/Servicio:</strong> ${escapeHtml(data.productOrService || 'N/A')}</p>
+                <p><strong>Cantidad:</strong> ${escapeHtml(data.quantity || 'N/A')}</p>
+                <p><strong>Descripción:</strong> ${escapeHtml(truncate(data.description, 200))}</p>
                 <a href="${FRONTEND_URL}/login" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
                     Enviar cotización
                 </a>
@@ -148,8 +154,8 @@ const templates = {
             <div style="font-family: Arial, sans-serif; color: #333;">
                 <h2>📦 Recordatorio de entrega</h2>
                 <p>El pedido que ganó está en espera de entrega. La fecha tope es hoy o ya ha pasado:</p>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Fecha tope:</strong> ${data.estimatedDeliveryDate || 'N/A'}</p>
+                <p><strong>Producto/Servicio:</strong> ${escapeHtml(data.productOrService || 'N/A')}</p>
+                <p><strong>Fecha tope:</strong> ${escapeHtml(data.estimatedDeliveryDate || 'N/A')}</p>
                 <a href="${FRONTEND_URL}/login" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
                     Ver detalle
                 </a>
@@ -162,8 +168,8 @@ const templates = {
             <div style="font-family: Arial, sans-serif; color: #333;">
                 <h2>🔄 Pedido recurrente mensual</h2>
                 <p>Se generó automáticamente una nueva solicitud idéntica al pedido recurrente:</p>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Solicitante:</strong> ${data.requesterUsername || 'N/A'}</p>
+                <p><strong>Producto/Servicio:</strong> ${escapeHtml(data.productOrService || 'N/A')}</p>
+                <p><strong>Solicitante:</strong> ${escapeHtml(data.requesterUsername || 'N/A')}</p>
                 <a href="${FRONTEND_URL}/purchases/management" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
                     Ver pedido
                 </a>
@@ -176,9 +182,9 @@ const templates = {
             <div style="font-family: Arial, sans-serif; color: #333;">
                 <h2>⚠️ Entrega demorada</h2>
                 <p>La siguiente solicitud tiene fecha tope de entrega vencida o es hoy:</p>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Proveedor:</strong> ${data.supplierName || 'N/A'}</p>
-                <p><strong>Fecha tope:</strong> ${data.estimatedDeliveryDate || 'N/A'}</p>
+                <p><strong>Producto/Servicio:</strong> ${escapeHtml(data.productOrService || 'N/A')}</p>
+                <p><strong>Proveedor:</strong> ${escapeHtml(data.supplierName || 'N/A')}</p>
+                <p><strong>Fecha tope:</strong> ${escapeHtml(data.estimatedDeliveryDate || 'N/A')}</p>
                 <a href="${FRONTEND_URL}/purchases/management" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
                     Ver detalle
                 </a>

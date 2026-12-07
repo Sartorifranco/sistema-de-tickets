@@ -1,4 +1,5 @@
 const { isEmailConfigured, sendMailWithRetry } = require('../config/mailTransport');
+const { escapeHtml } = require('../utils/escapeHtml');
 
 const sendActivationEmail = async (to, token) => {
     if (!isEmailConfigured()) {
@@ -7,7 +8,7 @@ const sendActivationEmail = async (to, token) => {
     }
 
     const frontendUrl = process.env.FRONTEND_URL || 'http://bacarsa.dyndns.org:8001';
-    const activationUrl = `${frontendUrl}/activate-account?token=${token}`;
+    const activationUrl = escapeHtml(`${frontendUrl}/activate-account?token=${encodeURIComponent(token)}`);
 
     const mailOptions = {
         from: `"Sistema de Tickets BACAR" <${process.env.EMAIL_USER}>`,
@@ -42,7 +43,7 @@ const sendWelcomeEmail = async (to, username) => {
         return { ok: false, error: 'Servidor de correo no configurado.' };
     }
 
-    const loginUrl = `${process.env.FRONTEND_URL || 'http://bacarsa.dyndns.org:8001'}/login`;
+    const loginUrl = escapeHtml(`${process.env.FRONTEND_URL || 'http://bacarsa.dyndns.org:8001'}/login`);
 
     const mailOptions = {
         from: `"Sistema de Tickets de Grupo Bacar" <${process.env.EMAIL_USER}>`,
@@ -53,7 +54,7 @@ const sendWelcomeEmail = async (to, username) => {
                 <h2>¡Tu cuenta está lista!</h2>
                 <p>Hola,</p>
                 <p>Tu cuenta en el Sistema de Tickets de Grupo Bacar ha sido activada exitosamente.</p>
-                <p>Tu nombre de usuario es: <strong>${username}</strong></p>
+                <p>Tu nombre de usuario es: <strong>${escapeHtml(username)}</strong></p>
                 <p>Ya puedes iniciar sesión con tu correo y la contraseña que elegiste.</p>
                 <a href="${loginUrl}" style="background-color: #16A34A; color: white; padding: 12px 25px; text-align: center; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold;">
                     Iniciar Sesión
@@ -76,6 +77,11 @@ const sendSupplierInvitationEmail = async (to, companyName, invitationUrl) => {
         return { ok: false, error: 'Servidor de correo no configurado.' };
     }
 
+    const safeCompanyName = typeof companyName === 'string' && companyName.trim()
+        ? escapeHtml(companyName.trim())
+        : '';
+    const safeInvitationUrl = escapeHtml(invitationUrl);
+
     const mailOptions = {
         from: `"Compras - Grupo Bacar" <${process.env.EMAIL_USER}>`,
         to,
@@ -83,10 +89,10 @@ const sendSupplierInvitationEmail = async (to, companyName, invitationUrl) => {
         html: `
             <div style="font-family: Arial, sans-serif; color: #333;">
                 <h2>Invitación al Portal de Proveedores</h2>
-                <p>Estimado proveedor${companyName ? ` de ${companyName}` : ''},</p>
+                <p>Estimado proveedor${safeCompanyName ? ` de ${safeCompanyName}` : ''},</p>
                 <p>Ha sido registrado como proveedor en el Sistema de Compras de Grupo Bacar.</p>
                 <p>Haga clic en el siguiente enlace para establecer su contraseña y acceder al portal:</p>
-                <a href="${invitationUrl}" style="background-color: #DC2626; color: white; padding: 12px 25px; text-align: center; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold;">
+                <a href="${safeInvitationUrl}" style="background-color: #DC2626; color: white; padding: 12px 25px; text-align: center; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold;">
                     Establecer contraseña
                 </a>
                 <p style="margin-top: 20px;">Este enlace expirará en 72 horas.</p>
