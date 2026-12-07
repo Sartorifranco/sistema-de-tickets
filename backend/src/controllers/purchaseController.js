@@ -17,12 +17,14 @@ const {
     notifySupplierWinner,
 } = require('../utils/purchaseNotificationHelper');
 const { getHistoricalPricesForItems } = require('../utils/historicalPriceHelper');
+const { isBacarCompanyName } = require('../utils/bacarCompany');
 
-// Solo empleados Bacar pueden crear/listar solicitudes de compra (clientes de otras empresas solo tickets)
+// Solo empleados Bacar pueden crear/listar solicitudes de compra (clientes de otras empresas solo tickets).
+// El registro público no puede asignar empresas Bacar (ver authController.registerUser).
 const isBacarEmployee = (user) => {
     if (!user) return false;
     if (['admin', 'agent', 'boss', 'purchasing'].includes(user.role)) return true;
-    if (user.role === 'client' && user.company_name && String(user.company_name).toLowerCase().includes('bacar')) return true;
+    if (user.role === 'client' && isBacarCompanyName(user.company_name)) return true;
     return false;
 };
 
