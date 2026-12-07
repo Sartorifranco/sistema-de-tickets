@@ -1,11 +1,12 @@
 const asyncHandler = require('express-async-handler');
 const pool = require('../config/db');
 const { getSchemaFeatures } = require('./problemAdminController');
+const { canChooseCompany, resolveScopedCompanyId } = require('../utils/companyScope');
 
 // @desc    Obtener categorías disponibles para una empresa (o Globales)
-// @route   GET /api/problems/categories/:id (El ID es el companyId)
+// @route   GET /api/problems/categories/:id (El ID es el companyId; solo admin/agente pueden elegirlo)
 const getCategoriesForCompany = asyncHandler(async (req, res) => {
-    const { id } = req.params; // ID de la empresa seleccionada
+    const id = resolveScopedCompanyId(req.user, req.params.id);
 
     try {
         let query;
@@ -17,10 +18,9 @@ const getCategoriesForCompany = asyncHandler(async (req, res) => {
         const activeClause = features.categories ? 'AND is_active = 1' : '';
         const orderClause = features.categories ? 'ORDER BY sort_order ASC, name ASC' : 'ORDER BY name ASC';
 
-        // SENIOR FIX: Validación robusta.
-        // Si el ID es inválido, 'undefined', 'null' o 0, traemos SOLO las categorías globales.
+        // Sin empresa válida traemos SOLO las categorías globales.
         // Esto evita que el desplegable aparezca vacío si falla la carga del perfil.
-        if (!id || id === 'undefined' || id === 'null' || id === '0') {
+        if (!id) {
             query = `
                 SELECT * FROM ticket_categories 
                 WHERE company_id IS NULL ${activeClause}
@@ -46,13 +46,12 @@ const getCategoriesForCompany = asyncHandler(async (req, res) => {
 });
 
 // @desc    Obtener ubicaciones (Depositarios) de una empresa
-// @route   GET /api/locations/:id (El ID es el companyId)
+// @route   GET /api/locations/:id (El ID es el companyId; solo admin/agente pueden elegirlo)
 const getLocationsForCompany = asyncHandler(async (req, res) => {
-    const { id } = req.params;
+    const id = resolveScopedCompanyId(req.user, req.params.id);
 
     try {
-        // SENIOR FIX: Validación similar para ubicaciones
-        if (!id || id === 'undefined' || id === 'null' || id === '0') {
+        if (!id) {
              // Si no hay empresa definida, devolvemos array vacío para no romper el front
              return res.json({ success: true, data: [] });
         }
@@ -79,10 +78,27 @@ const getProblemsByCategory = asyncHandler(async (req, res) => {
 
     try {
         const features = await getSchemaFeatures();
-        const query = features.problems
-            ? 'SELECT * FROM predefined_problems WHERE category_id = ? AND is_active = 1 ORDER BY sort_order ASC, title ASC'
-            : 'SELECT * FROM predefined_problems WHERE category_id = ? ORDER BY title ASC';
-        const [rows] = await pool.execute(query, [categoryId]);
+        const activeClause = features.problems ? 'AND p.is_active = 1' : '';
+        const orderClause = features.problems ? 'ORDER BY p.sort_order ASC, p.title ASC' : 'ORDER BY p.title ASC';
+
+        // La pertenencia de la categoría se filtra en la misma consulta que lee los problemas:
+        // fuera de admin/agente solo se devuelven categorías globales o de la empresa del usuario.
+        let ownerJoin = '';
+        let ownerClause = '';
+        const params = [categoryId];
+        if (!canChooseCompany(req.user)) {
+            ownerJoin = 'INNER JOIN ticket_categories c ON c.id = p.category_id';
+            ownerClause = 'AND (c.company_id IS NULL OR c.company_id = ?)';
+            params.push(resolveScopedCompanyId(req.user));
+        }
+
+        const query = `
+            SELECT p.* FROM predefined_problems p
+            ${ownerJoin}
+            WHERE p.category_id = ? ${ownerClause} ${activeClause}
+            ${orderClause}
+        `;
+        const [rows] = await pool.execute(query, params);
         res.json({ success: true, data: rows });
     } catch (error) {
         console.error(error);
