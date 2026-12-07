@@ -1,20 +1,74 @@
 const pool = require('../config/db');
 const asyncHandler = require('express-async-handler');
 const { logActivity } = require('../services/activityLogService');
+const { userHasAnyPermission } = require('../services/userPermissionsService');
+const { PERMISSION_KEYS: P } = require('../constants/permissions');
 
-// ✅ --- CORRECCIÓN APLICADA AQUÍ --- ✅
-// Se simplifica la función para que siempre devuelva TODOS los departamentos.
-// El frontend se encargará de la lógica de filtrado.
+// Roles cuyo department_id lo asigna un admin; el de un cliente lo elige él mismo al registrarse.
+const ROLES_WITH_ASSIGNED_DEPARTMENT = new Set(['admin', 'agent', 'boss', 'purchasing', 'supplier']);
+const ROLES_WITHOUT_DESCRIPTION = new Set(['client', 'supplier']);
+
+/**
+ * Departamentos que el usuario puede ver: todos (admin/agente con permiso de empresas)
+ * o los de su empresa más el departamento que tiene asignado.
+ */
+function getDepartmentScope(user) {
+    const isStaff = user.role === 'admin' || user.role === 'agent';
+    if (isStaff && userHasAnyPermission(user, [P.COMPANIES_VIEW, P.COMPANIES_MANAGE])) {
+        return { all: true, includeDescription: true };
+    }
+    const companyId = user.company_id ? Number(user.company_id) : null;
+    const departmentId = ROLES_WITH_ASSIGNED_DEPARTMENT.has(user.role) && user.department_id
+        ? Number(user.department_id)
+        : null;
+    return {
+        all: false,
+        companyId,
+        departmentId,
+        includeDescription: !ROLES_WITHOUT_DESCRIPTION.has(user.role),
+    };
+}
+
+function scopeAllowsDepartment(scope, department) {
+    if (scope.all) return true;
+    if (scope.companyId !== null && Number(department.company_id) === scope.companyId) return true;
+    return scope.departmentId !== null && Number(department.id) === scope.departmentId;
+}
+
+// @desc    Get departments visible to the current user
 const getAllDepartments = asyncHandler(async (req, res) => {
-    const query = 'SELECT d.id, d.name, d.description, d.company_id, c.name as company_name FROM departments d LEFT JOIN companies c ON d.company_id = c.id ORDER BY d.name ASC';
-    const [departments] = await pool.execute(query);
+    const scope = getDepartmentScope(req.user);
+    const columns = scope.includeDescription
+        ? 'd.id, d.name, d.description, d.company_id, c.name as company_name'
+        : 'd.id, d.name, d.company_id, c.name as company_name';
+
+    const conditions = [];
+    const params = [];
+    if (!scope.all) {
+        if (scope.companyId !== null) {
+            conditions.push('d.company_id = ?');
+            params.push(scope.companyId);
+        }
+        if (scope.departmentId !== null) {
+            conditions.push('d.id = ?');
+            params.push(scope.departmentId);
+        }
+        if (conditions.length === 0) {
+            return res.status(200).json({ success: true, count: 0, data: [] });
+        }
+    }
+
+    const where = conditions.length ? `WHERE ${conditions.join(' OR ')}` : '';
+    const [departments] = await pool.execute(
+        `SELECT ${columns} FROM departments d LEFT JOIN companies c ON d.company_id = c.id ${where} ORDER BY d.name ASC`,
+        params
+    );
     res.status(200).json({ success: true, count: departments.length, data: departments });
 });
 
 // @desc    Get single department by ID with authorization logic
 const getDepartmentById = asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { role, company_id, department_id } = req.user;
 
     const [rows] = await pool.execute('SELECT * FROM departments WHERE id = ?', [id]);
     if (rows.length === 0) {
@@ -23,10 +77,7 @@ const getDepartmentById = asyncHandler(async (req, res) => {
     }
     const department = rows[0];
 
-    const canAccess = role === 'admin' || 
-        ((role === 'boss' || role === 'purchasing' || role === 'supplier') && Number(id) === department_id) ||
-        (company_id && department.company_id === company_id);
-    if (!canAccess) {
+    if (!scopeAllowsDepartment(getDepartmentScope(req.user), department)) {
         res.status(403);
         throw new Error('No tienes permiso para ver la información de este departamento.');
     }
