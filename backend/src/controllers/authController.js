@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const asyncHandler = require('express-async-handler');
 const { sendWelcomeEmail } = require('../services/emailService');
 const { buildAuthUserPayload } = require('../services/userPermissionsService');
+const { isBacarCompanyName } = require('../utils/bacarCompany');
 
 // ✅ --- registerUser (VERSIÓN MEJORADA) ---
 // Ahora genera el username automáticamente en formato camelCase y asegura que sea único.
@@ -15,6 +16,32 @@ const registerUser = asyncHandler(async (req, res) => {
         res.status(400);
         throw new Error('Por favor, complete todos los campos requeridos.');
     }
+
+    // Empresa y departamento se toman de la fila validada, no del body.
+    const [orgRows] = await pool.execute(
+        `SELECT d.id AS department_id, c.id AS company_id, c.name AS company_name
+         FROM departments d
+         JOIN companies c ON c.id = d.company_id
+         WHERE d.id = ? AND c.id = ? AND c.is_active = 1`,
+        [String(department_id), String(company_id)]
+    );
+    const org = orgRows[0];
+    if (!org) {
+        return res.status(400).json({
+            success: false,
+            message: 'El departamento seleccionado no pertenece a la empresa elegida.',
+            code: 'INVALID_COMPANY_DEPARTMENT',
+        });
+    }
+    if (isBacarCompanyName(org.company_name)) {
+        return res.status(403).json({
+            success: false,
+            message: 'Las cuentas de empleados de Bacar las crea un administrador. Contactá al administrador del sistema.',
+            code: 'COMPANY_REQUIRES_ADMIN',
+        });
+    }
+    const companyId = Number(org.company_id);
+    const departmentId = Number(org.department_id);
 
     // --- Lógica de generación de Username ---
     const firstNameClean = firstName.trim().toLowerCase().replace(/\s+/g, '');
@@ -35,7 +62,7 @@ const registerUser = asyncHandler(async (req, res) => {
 
     const emailNorm = String(email).trim().toLowerCase();
     const [existingEmailRows] = await pool.execute(
-        'SELECT id, is_active FROM users WHERE email = ?',
+        'SELECT id, is_active, role FROM users WHERE email = ?',
         [emailNorm]
     );
 
@@ -44,19 +71,25 @@ const registerUser = asyncHandler(async (req, res) => {
 
     if (existingEmailRows.length > 0) {
         const existing = existingEmailRows[0];
-        if (existing.is_active) {
-            return res.status(409).json({
-                success: false,
-                message: 'El email ya está en uso. Iniciá sesión o contactá al administrador.',
-                code: 'EMAIL_IN_USE',
-            });
+        const emailInUse = () => res.status(409).json({
+            success: false,
+            message: 'El email ya está en uso. Iniciá sesión o contactá al administrador.',
+            code: 'EMAIL_IN_USE',
+        });
+        // Solo una cuenta cliente inactiva puede completarse por registro público;
+        // el resto de los roles los reactiva un administrador.
+        if (existing.is_active || existing.role !== 'client') {
+            return emailInUse();
         }
-        await pool.execute(
+        const [updateResult] = await pool.execute(
             `UPDATE users SET password = ?, company_id = ?, department_id = ?, first_name = ?, last_name = ?,
              activation_token = NULL, activation_token_expires = NULL, is_active = 1
-             WHERE id = ?`,
-            [hashedPassword, company_id, department_id, firstName, lastName, existing.id]
+             WHERE id = ? AND is_active = 0 AND role = 'client'`,
+            [hashedPassword, companyId, departmentId, firstName, lastName, existing.id]
         );
+        if (!updateResult.affectedRows) {
+            return emailInUse();
+        }
         return res.status(200).json({
             success: true,
             message: 'Registro completado. Ya podés iniciar sesión con tu email y contraseña.',
@@ -73,8 +106,8 @@ const registerUser = asyncHandler(async (req, res) => {
         emailNorm,
         hashedPassword,
         'client',
-        company_id,
-        department_id,
+        companyId,
+        departmentId,
         firstName,
         lastName,
         true,

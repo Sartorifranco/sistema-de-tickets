@@ -30,8 +30,13 @@ const getPublicCompanies = asyncHandler(async (req, res) => {
 // @route   GET /api/public/departments
 const getPublicDepartments = asyncHandler(async (req, res) => {
     try {
-        const query = 'SELECT id, name FROM departments ORDER BY name ASC';
-        const [rows] = await pool.execute(query);
+        const companyId = req.query.company_id;
+        const [rows] = companyId
+            ? await pool.execute(
+                'SELECT id, name FROM departments WHERE company_id = ? ORDER BY name ASC',
+                [String(companyId)]
+            )
+            : await pool.execute('SELECT id, name FROM departments ORDER BY name ASC');
         
         res.json({ success: true, data: rows });
     } catch (error) {

@@ -209,6 +209,8 @@ async function taskRecurringClones() {
             try {
                 const data = doc.data();
                 if (data.status === 'Rechazado') continue;
+                // El clon nace en 'Recibido' (cola de Compras): el pedido original debe estar aprobado por el jefe.
+                if (data.status === 'Pendiente de Aprobación') continue;
                 if (data.parentPurchaseId) continue; // No clonar a los hijos
 
                 const lastCloneAt = data.lastRecurringCloneAt?.toDate?.();
