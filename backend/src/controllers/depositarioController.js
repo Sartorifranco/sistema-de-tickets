@@ -6,6 +6,7 @@ const {
     resolveAssignableUserIds,
     syncTicketAssignees,
 } = require('../utils/ticketAssignees');
+const { canChooseCompany, resolveScopedCompanyId } = require('../utils/companyScope');
 
 const MAINTENANCE_TICKET_CATEGORY = 'Problemas de depositarios (General)';
 
@@ -98,7 +99,12 @@ function buildMaintenanceTicketDescription({
 
 // @desc    Obtener lista de depositarios
 const getDepositarios = asyncHandler(async (req, res) => {
-    const { companyId, search } = req.query;
+    const { search } = req.query;
+    let { companyId } = req.query;
+    if (!canChooseCompany(req.user)) {
+        companyId = resolveScopedCompanyId(req.user);
+        if (!companyId) return res.status(200).json({ success: true, data: [] });
+    }
     
     let query = `
         SELECT 

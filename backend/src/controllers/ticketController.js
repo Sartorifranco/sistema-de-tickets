@@ -22,6 +22,7 @@ const {
     isDesarrolloDepartmentName,
     realHoursBlockReason,
 } = require('../utils/ticketClosureRules');
+const { canChooseCompany, resolveScopedCompanyId } = require('../utils/companyScope');
 
 function parseOptionalDecimal(value) {
     if (value === undefined || value === null || value === '') return null;
@@ -484,6 +485,13 @@ const getTicketById = asyncHandler(async (req, res) => {
 // (El resto de las funciones se mantienen sin cambios)
 
 const getCategories = asyncHandler(async (req, res) => {
+    if (!canChooseCompany(req.user)) {
+        const [scoped] = await pool.execute(
+            'SELECT id, name FROM ticket_categories WHERE company_id IS NULL OR company_id = ? ORDER BY name ASC',
+            [resolveScopedCompanyId(req.user)]
+        );
+        return res.status(200).json({ success: true, data: scoped });
+    }
     const [categories] = await pool.execute('SELECT id, name FROM ticket_categories ORDER BY name ASC');
     res.status(200).json({ success: true, data: categories });
 });
