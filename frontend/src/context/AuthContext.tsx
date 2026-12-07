@@ -27,6 +27,7 @@ interface AuthContextType {
     register: (userData: any) => Promise<boolean>;
     logout: () => void;
     refreshSession: () => Promise<boolean>;
+    applySessionTokens: (token: string, refreshToken?: string) => void;
     clearError: () => void;
     updateUserContext: (updatedUserData: Partial<User>) => void;
 }
@@ -125,13 +126,20 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         }
     }, [logout]);
 
+    const applySessionTokens = useCallback((newToken: string, newRefreshToken?: string) => {
+        localStorage.setItem('token', newToken);
+        if (newRefreshToken) localStorage.setItem('refreshToken', newRefreshToken);
+        api.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
+        setToken(newToken);
+    }, []);
+
     const register = useCallback(async (userData: any) => { return false; }, []);
     const clearError = useCallback(() => setError(null), []);
     const updateUserContext = useCallback((updatedUserData: Partial<User>) => {
         setUser(prevUser => prevUser ? { ...prevUser, ...updatedUserData } : null);
     }, []);
 
-    const value = { user, token, isAuthenticated, loading, error, login, register, logout, refreshSession, clearError, updateUserContext };
+    const value = { user, token, isAuthenticated, loading, error, login, register, logout, refreshSession, applySessionTokens, clearError, updateUserContext };
     
     // Muestra una pantalla de carga solo durante la verificación inicial
     if (loading) {

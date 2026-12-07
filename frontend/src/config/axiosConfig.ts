@@ -143,6 +143,7 @@ api.interceptors.response.use(
             const isSessionInvalid =
                 code === 'TOKEN_EXPIRED' ||
                 code === 'TOKEN_INVALID' ||
+                code === 'TOKEN_REVOKED' ||
                 code === 'USER_NOT_FOUND' ||
                 code === '';
 

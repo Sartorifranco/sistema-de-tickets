@@ -19,7 +19,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
 };
 
 const ProfilePage: React.FC = () => {
-    const { user } = useAuth();
+    const { user, applySessionTokens } = useAuth();
     const [companyName, setCompanyName] = useState<string>('No asignada');
     const [departmentName, setDepartmentName] = useState<string>('No asignado');
     const [loadingDetails, setLoadingDetails] = useState<boolean>(true);
@@ -191,6 +191,9 @@ const ProfilePage: React.FC = () => {
                 newPassword,
                 confirmPassword
             });
+            if (response.data.token) {
+                applySessionTokens(response.data.token, response.data.refreshToken);
+            }
             toast.success(response.data.message);
             setCurrentPassword('');
             setNewPassword('');
