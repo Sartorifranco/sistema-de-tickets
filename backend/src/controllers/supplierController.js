@@ -12,12 +12,29 @@ const { sendSupplierInvitationEmail } = require('../services/emailService');
 // @route   POST /api/suppliers
 // @access  Private (purchasing)
 const createSupplier = asyncHandler(async (req, res) => {
-    const { companyName, email, contactName, rubro } = req.body;
+    const { email, contactName, rubro } = req.body;
+    const rawCompanyName = req.body.companyName;
 
     if (!email || !contactName) {
         res.status(400).json({
             success: false,
             message: 'Email y nombre de contacto son obligatorios.'
+        });
+        return;
+    }
+
+    if (rawCompanyName !== undefined && rawCompanyName !== null && typeof rawCompanyName !== 'string') {
+        res.status(400).json({
+            success: false,
+            message: 'El nombre de la empresa debe ser texto.'
+        });
+        return;
+    }
+    const companyName = rawCompanyName ? rawCompanyName.trim() : '';
+    if (/[<>]/.test(companyName)) {
+        res.status(400).json({
+            success: false,
+            message: 'El nombre de la empresa no puede contener los caracteres < o >.'
         });
         return;
     }
@@ -33,7 +50,7 @@ const createSupplier = asyncHandler(async (req, res) => {
 
     const nameParts = String(contactName).trim().split(/\s+/);
     const firstName = nameParts[0] || 'Proveedor';
-    const lastName = nameParts.slice(1).join(' ') || companyName || '';
+    const lastName = nameParts.slice(1).join(' ') || companyName;
 
     const baseUsername = (firstName.charAt(0) + lastName.replace(/\s+/g, '')).toLowerCase().slice(0, 20) || 'prov';
     let username = baseUsername;
