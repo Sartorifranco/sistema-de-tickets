@@ -8,8 +8,8 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const express = require('express');
-const jwt = require('jsonwebtoken');
 const pool = require('../src/config/db');
+const { signAccessToken } = require('../src/services/sessionTokenService');
 const { BACAR_TICKET_DEPARTMENT_IDS } = require('../src/constants/bacarnetIntegration');
 const { closeResolvedTicketDueToInactivity } = require('../src/services/ticketAutoClose');
 const {
@@ -376,11 +376,14 @@ async function main() {
         console.log('OK reabrir resolved + webhook:', webhookReopen.body);
 
         await pool.execute("UPDATE tickets SET status = 'resolved' WHERE id = ?", [createdNew.stTicketId]);
-        const clientToken = jwt.sign(
-            { id: createdUserId, role: 'client', company_id: 1, department_id: departmentId },
-            process.env.JWT_SECRET,
-            { expiresIn: '15m' }
-        );
+        const [[clientRow]] = await pool.execute('SELECT password FROM users WHERE id = ?', [createdUserId]);
+        const clientToken = signAccessToken({
+            id: createdUserId,
+            role: 'client',
+            company_id: 1,
+            department_id: departmentId,
+            password: clientRow.password,
+        });
         resetLastBacarnetWebhookAttempt();
         const statusRes = await fetch(`${base}/api/tickets/${createdNew.stTicketId}/status`, {
             method: 'PUT',

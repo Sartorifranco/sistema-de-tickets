@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const pool = require('../config/db');
 const bcrypt = require('bcryptjs');
 const { sendWelcomeEmail } = require('../services/emailService');
+const { issueSessionTokens, disconnectStaleUserSockets } = require('../services/sessionTokenService');
 
 // @desc    Crear nuevo usuario (por Admin)
 const createUser = asyncHandler(async (req, res) => {
@@ -59,6 +60,7 @@ const createUser = asyncHandler(async (req, res) => {
                         existing.id,
                     ]
                 );
+                await disconnectStaleUserSockets(req.io, existing.id, hashedPassword);
                 await sendWelcomeEmail(finalEmail, existing.username);
                 return res.status(200).json({
                     success: true,
@@ -278,9 +280,10 @@ const updateUser = asyncHandler(async (req, res) => {
         }
     }
 
+    let hashedPassword = null;
     if (password) {
         const salt = await bcrypt.genSalt(10);
-        const hashedPassword = await bcrypt.hash(password, salt);
+        hashedPassword = await bcrypt.hash(password, salt);
         updateFields.push('password = ?');
         updateValues.push(hashedPassword);
         // Si un admin restablece la contraseña, activar la cuenta pendiente de email
@@ -300,6 +303,9 @@ const updateUser = asyncHandler(async (req, res) => {
     updateValues.push(id);
 
     await pool.execute(query, updateValues);
+    if (hashedPassword) {
+        await disconnectStaleUserSockets(req.io, id, hashedPassword);
+    }
 
     res.status(200).json({ success: true, message: 'Usuario actualizado exitosamente.' });
 });
@@ -394,8 +400,11 @@ const changePassword = asyncHandler(async (req, res) => {
     const hashedNewPassword = await bcrypt.hash(newPassword, salt);
 
     await pool.execute('UPDATE users SET password = ? WHERE id = ?', [hashedNewPassword, userId]);
+    await disconnectStaleUserSockets(req.io, userId, hashedNewPassword);
 
-    res.status(200).json({ success: true, message: 'Contraseña actualizada.' });
+    // Las sesiones anteriores (incluida la de esta petición) quedan revocadas; se entrega una nueva.
+    const { token, refreshToken } = issueSessionTokens({ ...req.user, password: hashedNewPassword });
+    res.status(200).json({ success: true, message: 'Contraseña actualizada.', token, refreshToken });
 });
 
 // @desc    Admin resetea password
@@ -421,6 +430,7 @@ const adminResetPassword = asyncHandler(async (req, res) => {
         'UPDATE users SET password = ?, is_active = 1, activation_token = NULL, activation_token_expires = NULL WHERE id = ?',
         [hashedNewPassword, userId]
     );
+    await disconnectStaleUserSockets(req.io, userId, hashedNewPassword);
 
     res.status(200).json({ success: true, message: 'Contraseña actualizada y cuenta activada.' });
 });

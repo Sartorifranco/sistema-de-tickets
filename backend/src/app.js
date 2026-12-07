@@ -8,6 +8,7 @@ const fs = require('fs');
 const http = require('http');
 const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
+const { tokenMatchesPassword } = require('./services/sessionTokenService');
 
 // 1. Cargar variables de entorno
 dotenv.config();
@@ -121,11 +122,19 @@ app.use('/api/admin', require('./routes/problemAdminRoutes'));
 app.use('/api', require('./routes/dataRoutes'));
 
 // --- 7. SOCKET.IO EVENTOS ---
-io.on('connection', (socket) => {
+io.on('connection', async (socket) => {
   const token = socket.handshake.auth.token;
   if (token) {
       try {
           const decoded = jwt.verify(token, process.env.JWT_SECRET);
+          // Se registra antes de la consulta para que un cambio de contraseña concurrente lo encuentre y lo corte.
+          socket.data.userId = decoded.id;
+          socket.data.pwv = decoded.pwv;
+          const [rows] = await require('./config/db').execute('SELECT password FROM users WHERE id = ?', [decoded.id]);
+          if (!rows[0] || !tokenMatchesPassword(decoded, rows[0].password) || socket.disconnected) {
+              socket.disconnect(true);
+              return;
+          }
           socket.join(`user-${decoded.id}`);
           if (decoded.role) socket.join(decoded.role);
           if (decoded.department_id) socket.join(`department-${decoded.department_id}`);
