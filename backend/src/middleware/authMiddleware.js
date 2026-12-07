@@ -5,6 +5,7 @@ const {
     userHasAllPermissions,
     userHasAnyPermission,
 } = require('../services/userPermissionsService');
+const { tokenMatchesPassword } = require('../services/sessionTokenService');
 
 /**
  * Middleware de autenticación JWT.
@@ -16,6 +17,7 @@ const {
  *  TOKEN_INVALID   → token manipulado o de otro entorno
  *  NO_TOKEN        → petición sin cabecera Authorization
  *  USER_NOT_FOUND  → el usuario fue eliminado luego de emitir el token
+ *  TOKEN_REVOKED   → la contraseña cambió luego de emitir el token
  */
 const authenticateToken = async (req, res, next) => {
     const authHeader = req.headers.authorization;
@@ -54,7 +56,7 @@ const authenticateToken = async (req, res, next) => {
     try {
         const [rows] = await pool.execute(
             `SELECT u.id, u.username, u.email, u.role, u.department_id, u.company_id,
-                    u.is_super_admin,
+                    u.is_super_admin, u.password,
                     c.name AS company_name
              FROM users u
              LEFT JOIN companies c ON u.company_id = c.id
@@ -70,7 +72,14 @@ const authenticateToken = async (req, res, next) => {
             });
         }
 
-        const user = rows[0];
+        const { password: passwordHash, ...user } = rows[0];
+        if (!tokenMatchesPassword(decoded, passwordHash)) {
+            return res.status(401).json({
+                success: false,
+                message: 'Tu sesión ya no es válida. Por favor, iniciá sesión nuevamente.',
+                code: 'TOKEN_REVOKED',
+            });
+        }
         const extras = await loadUserAuthExtras(user.id);
         req.user = {
             ...user,

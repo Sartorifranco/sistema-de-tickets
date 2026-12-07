@@ -4,6 +4,12 @@ const jwt = require('jsonwebtoken');
 const asyncHandler = require('express-async-handler');
 const { sendWelcomeEmail } = require('../services/emailService');
 const { buildAuthUserPayload } = require('../services/userPermissionsService');
+const {
+    issueSessionTokens,
+    signAccessToken,
+    tokenMatchesPassword,
+    disconnectStaleUserSockets,
+} = require('../services/sessionTokenService');
 
 // ✅ --- registerUser (VERSIÓN MEJORADA) ---
 // Ahora genera el username automáticamente en formato camelCase y asegura que sea único.
@@ -57,6 +63,7 @@ const registerUser = asyncHandler(async (req, res) => {
              WHERE id = ?`,
             [hashedPassword, company_id, department_id, firstName, lastName, existing.id]
         );
+        await disconnectStaleUserSockets(req.io, existing.id, hashedPassword);
         return res.status(200).json({
             success: true,
             message: 'Registro completado. Ya podés iniciar sesión con tu email y contraseña.',
@@ -127,18 +134,8 @@ const loginUser = asyncHandler(async (req, res) => {
         }
         throw new Error('Tu cuenta está desactivada. Contactá al administrador.');
     }
-    // Access token: 7 días (para llamadas a la API)
-    const token = jwt.sign(
-        { id: user.id, role: user.role, company_id: user.company_id, department_id: user.department_id },
-        process.env.JWT_SECRET,
-        { expiresIn: '7d' }
-    );
-    // Refresh token: 30 días (para renovar sin volver a loguearse)
-    const refreshToken = jwt.sign(
-        { id: user.id, type: 'refresh' },
-        process.env.JWT_SECRET,
-        { expiresIn: '30d' }
-    );
+    // Access token: 7 días (API). Refresh token: 30 días. Ambos quedan atados a la contraseña actual.
+    const { token, refreshToken } = issueSessionTokens(user);
 
     const [companyRow] = user.company_id
         ? await pool.execute('SELECT name FROM companies WHERE id = ?', [user.company_id])
@@ -211,6 +208,7 @@ const setPasswordFromInvitation = asyncHandler(async (req, res) => {
         'UPDATE users SET password = ?, is_active = 1, supplier_invitation_token = NULL, supplier_invitation_expires = NULL WHERE id = ?',
         [hashedPassword, user.id]
     );
+    await disconnectStaleUserSockets(req.io, user.id, hashedPassword);
     res.status(200).json({
         success: true,
         message: 'Contraseña establecida. Ya puede iniciar sesión.',
@@ -256,7 +254,7 @@ const refreshTokenHandler = asyncHandler(async (req, res) => {
 
     const [rows] = await pool.execute(
         `SELECT u.id, u.username, u.email, u.role, u.department_id, u.company_id,
-                u.is_super_admin,
+                u.is_super_admin, u.password,
                 c.name AS company_name
          FROM users u LEFT JOIN companies c ON u.company_id = c.id WHERE u.id = ?`,
         [decoded.id]
@@ -272,11 +270,16 @@ const refreshTokenHandler = asyncHandler(async (req, res) => {
     }
 
     const user = rows[0];
-    const newAccessToken = jwt.sign(
-        { id: user.id, role: user.role, company_id: user.company_id, department_id: user.department_id },
-        process.env.JWT_SECRET,
-        { expiresIn: '7d' }
-    );
+    if (!tokenMatchesPassword(decoded, user.password)) {
+        res.status(401).json({
+            success: false,
+            message: 'Tu sesión ya no es válida. Por favor, iniciá sesión nuevamente.',
+            code: 'TOKEN_REVOKED',
+        });
+        return;
+    }
+
+    const newAccessToken = signAccessToken(user);
 
     const userPayload = await buildAuthUserPayload(user);
     res.status(200).json({
