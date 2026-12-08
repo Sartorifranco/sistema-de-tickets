@@ -1,4 +1,5 @@
 const nodemailer = require('nodemailer');
+const { escapeHtml, escapeHtmlMultiline } = require('../utils/escapeHtml');
 
 // Configuración del servidor SMTP
 // Se ajusta automáticamente a las variables de tu .env
@@ -26,14 +27,14 @@ const sendRouteReportEmail = async (routeData, technicianName) => {
         
         // Formatear tareas con un tick verde
         const tasksList = hasTasks 
-            ? stop.tasks_done.map(t => `<div style="font-size: 11px; margin-bottom: 2px;">✅ ${t}</div>`).join('')
+            ? stop.tasks_done.map(t => `<div style="font-size: 11px; margin-bottom: 2px;">✅ ${escapeHtml(t)}</div>`).join('')
             : '<em style="color:#bbb; font-size: 11px;">Sin checklist registrado</em>';
 
         return `
         <tr style="border-bottom: 1px solid #eee;">
             <td style="padding: 10px; border-left: 4px solid ${statusColor}; vertical-align: top;">
-                <strong style="color: #333; font-size: 13px;">${stop.alias}</strong><br>
-                <span style="font-size: 10px; color: #777;">S/N: ${stop.serial_number}</span>
+                <strong style="color: #333; font-size: 13px;">${escapeHtml(stop.alias)}</strong><br>
+                <span style="font-size: 10px; color: #777;">S/N: ${escapeHtml(stop.serial_number)}</span>
             </td>
             <td style="padding: 10px; vertical-align: top;">
                 ${tasksList}
@@ -46,7 +47,7 @@ const sendRouteReportEmail = async (routeData, technicianName) => {
                 </div>
             </td>
             <td style="padding: 10px; font-size: 12px; color: #555; font-style: italic; vertical-align: top;">
-                ${stop.observations || '-'}
+                ${escapeHtmlMultiline(stop.observations || '-')}
             </td>
         </tr>
     `;
@@ -63,11 +64,11 @@ const sendRouteReportEmail = async (routeData, technicianName) => {
             
             <div style="padding: 20px; background-color: #f4f6f8; border-bottom: 1px solid #ddd; display: flex; justify-content: space-between; align-items: center;">
                 <div style="font-size: 13px; line-height: 1.6;">
-                    <div><strong>👤 Técnico:</strong> ${technicianName}</div>
+                    <div><strong>👤 Técnico:</strong> ${escapeHtml(technicianName)}</div>
                     <div><strong>📅 Fecha:</strong> ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()}</div>
                 </div>
                 <div style="font-size: 13px; line-height: 1.6; text-align: right;">
-                    <div><strong>🏁 Distancia:</strong> ${routeData.total_km} km</div>
+                    <div><strong>🏁 Distancia:</strong> ${escapeHtml(routeData.total_km)} km</div>
                     <div><strong>⏱️ Tiempo:</strong> ${Math.floor(routeData.total_minutes / 60)}h ${routeData.total_minutes % 60}m</div>
                 </div>
             </div>
