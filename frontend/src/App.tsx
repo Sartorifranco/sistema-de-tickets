@@ -9,6 +9,7 @@ import { SystemModulesProvider } from './context/SystemModulesContext';
 import { getSocketUrl } from './config/axiosConfig';
 import { NotificationProvider } from './context/NotificationContext';
 import Layout from './components/Layout/Layout';
+import { HttpsNotice, isInsecureRemote } from './components/Common/HttpsNotice';
 import AdminModuleSettingsPage from './pages/AdminModuleSettingsPage';
 
 // Importaciones de páginas
@@ -89,6 +90,7 @@ const SocketConnectionManager: React.FC<{ children: React.ReactNode }> = ({ chil
 };
 
 const App: React.FC = () => {
+    if (isInsecureRemote()) return <HttpsNotice />;
     return (
         <Router>
             <AuthProvider>
