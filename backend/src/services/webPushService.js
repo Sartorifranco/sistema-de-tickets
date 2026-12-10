@@ -19,11 +19,25 @@ function ensureVapid() {
 }
 
 /**
- * Envía push nativo a usuarios por sus IDs
+ * URL de detalle de ticket según el rol del destinatario.
+ * boss/purchasing usan la ruta de cliente (ver frontend App.tsx).
+ */
+function ticketUrlForRole(role, ticketId) {
+    if (!ticketId) return '/';
+    const r = String(role || '').toLowerCase();
+    if (r === 'admin') return `/admin/tickets/${ticketId}`;
+    if (r === 'agent') return `/agent/tickets/${ticketId}`;
+    return `/client/tickets/${ticketId}`;
+}
+
+/**
+ * Envía push nativo a usuarios por sus IDs.
+ * Respeta users.push_enabled (0 = no envía).
+ * Link por rol cuando data.ticketId está presente.
  * @param {number[]} userIds
  * @param {string} title
  * @param {string} body
- * @param {object} data - { ticketId, url, etc }
+ * @param {object} data - { ticketId, url, kind: 'ticket'|'security', etc }
  */
 async function sendWebPushToUsers(userIds, title, body, data = {}) {
     if (!userIds || userIds.length === 0) return;
@@ -36,23 +50,37 @@ async function sendWebPushToUsers(userIds, title, body, data = {}) {
     try {
         const placeholders = userIds.map(() => '?').join(',');
         const [rows] = await pool.execute(
-            `SELECT endpoint, p256dh, auth FROM user_web_push_subscriptions WHERE user_id IN (${placeholders})`,
+            `SELECT s.endpoint, s.p256dh, s.auth, s.user_id, u.role
+             FROM user_web_push_subscriptions s
+             INNER JOIN users u ON u.id = s.user_id
+             WHERE s.user_id IN (${placeholders})
+               AND u.push_enabled != 0`,
             userIds
         );
         if (rows.length === 0) {
-            console.warn('[WebPush] No enviado: ningún usuario tiene suscripción Web Push (activa "Notificaciones Activadas" en Mi Perfil).');
+            console.warn('[WebPush] No enviado: ningún usuario con push_enabled y suscripción Web Push.');
             return;
         }
 
-        const payload = JSON.stringify({
-            title,
-            body,
-            icon: '/logo192.png',
-            url: data.ticketId ? `/admin/tickets/${data.ticketId}` : '/',
-            data: { ...data, ticketId: data.ticketId },
-        });
+        const kind = data.kind || (data.ticketId ? 'ticket' : undefined);
+        const ticketId = data.ticketId != null ? String(data.ticketId) : undefined;
 
         const sendPromises = rows.map(async (row) => {
+            const url =
+                data.url ||
+                (ticketId ? ticketUrlForRole(row.role, ticketId) : '/');
+            const payload = JSON.stringify({
+                title,
+                body,
+                icon: '/logo192.png',
+                url,
+                data: {
+                    ...data,
+                    ticketId,
+                    kind,
+                    url,
+                },
+            });
             const sub = {
                 endpoint: row.endpoint,
                 keys: { p256dh: row.p256dh, auth: row.auth },
@@ -76,4 +104,4 @@ async function sendWebPushToUsers(userIds, title, body, data = {}) {
     }
 }
 
-module.exports = { sendWebPushToUsers };
+module.exports = { sendWebPushToUsers, ticketUrlForRole };

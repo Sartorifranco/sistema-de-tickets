@@ -22,6 +22,10 @@ const {
     isDesarrolloDepartmentName,
     realHoursBlockReason,
 } = require('../utils/ticketClosureRules');
+const {
+    getNewTicketRecipients,
+    getReplyRecipients,
+} = require('../utils/alertRecipients');
 
 function parseOptionalDecimal(value) {
     if (value === undefined || value === null || value === '') return null;
@@ -201,16 +205,12 @@ const createTicket = asyncHandler(async (req, res) => {
     req.io.to('admin').to('agent').emit('dashboard_update', { message: `Nuevo ticket creado #${newTicketId}` });
 
     const message = `Nuevo ticket #${newTicketId} creado por ${creatorName}: "${title}"`;
-    const [adminsAndAgents] = await pool.execute("SELECT id FROM users WHERE role IN ('admin', 'agent') AND is_active != 0");
+    const { users: alertUsers } = await getNewTicketRecipients(
+        { department_id, id: newTicketId },
+        loggedInUser.id
+    );
 
-    const adminAgentIds = adminsAndAgents.map(u => u.id).filter(id => id !== loggedInUser.id);
-    if (adminAgentIds.length > 0) {
-        sendPushToUsers(adminAgentIds, 'Nuevo Ticket Creado', `Nuevo Ticket Creado: ${title}`, { ticketId: String(newTicketId) }).catch(() => {});
-        sendWebPushToUsers(adminAgentIds, 'Nuevo Ticket Creado', `Nuevo Ticket Creado: ${title}`, { ticketId: String(newTicketId) }).catch(() => {});
-    }
-
-    for (const user of adminsAndAgents) {
-        if (user.id === loggedInUser.id) continue;
+    for (const user of alertUsers) {
         const [notificationResult] = await pool.execute(
             'INSERT INTO notifications (user_id, message, type, related_id, related_type) VALUES (?, ?, ?, ?, ?)',
             [user.id, message, 'ticket_created', newTicketId, 'ticket']
@@ -219,6 +219,20 @@ const createTicket = asyncHandler(async (req, res) => {
         if (newNotification) {
             req.io.to(`user-${user.id}`).emit('new_notification', newNotification);
         }
+    }
+
+    const pushUserIds = alertUsers
+        .filter((u) => u.push_enabled !== 0 && u.push_enabled !== false)
+        .map((u) => u.id);
+    if (pushUserIds.length > 0) {
+        sendPushToUsers(pushUserIds, 'Nuevo Ticket Creado', `Nuevo Ticket Creado: ${title}`, {
+            ticketId: String(newTicketId),
+            kind: 'ticket',
+        }).catch(() => {});
+        sendWebPushToUsers(pushUserIds, 'Nuevo Ticket Creado', `Nuevo Ticket Creado: ${title}`, {
+            ticketId: String(newTicketId),
+            kind: 'ticket',
+        }).catch(() => {});
     }
 
     let authorization = null;
@@ -791,36 +805,41 @@ const addCommentToTicket = asyncHandler(async (req, res) => {
     await pool.execute('INSERT INTO comments (ticket_id, user_id, comment_text, is_internal) VALUES (?, ?, ?, ?)', [ticketId, commenterId, safeHtml, finalIsInternal]);
 
     if (!finalIsInternal) {
-        const [ticketRows] = await pool.execute('SELECT user_id, assigned_to_user_id, title FROM tickets WHERE id = ?', [ticketId]);
+        const [ticketRows] = await pool.execute(
+            'SELECT id, user_id, assigned_to_user_id, department_id, title FROM tickets WHERE id = ?',
+            [ticketId]
+        );
         const ticket = ticketRows[0];
-        let targetUserId, message;
-        const pushUserIds = [];
+        const isClientSide = ['client', 'boss', 'purchasing'].includes(commenterRole);
+        const message = isClientSide
+            ? `Nuevo comentario del cliente en el ticket #${ticketId}: "${ticket.title}"`
+            : `Un agente ha respondido a tu ticket #${ticketId}: "${ticket.title}"`;
 
-        if (['client', 'boss', 'purchasing'].includes(commenterRole) && ticket.assigned_to_user_id) {
-            targetUserId = ticket.assigned_to_user_id;
-            message = `Nuevo comentario del cliente en el ticket #${ticketId}: "${ticket.title}"`;
-            pushUserIds.push(ticket.assigned_to_user_id);
-            const [adminAgentIds] = await pool.execute("SELECT id FROM users WHERE role IN ('admin', 'agent') AND is_active != 0");
-            adminAgentIds.forEach(u => { if (u.id !== commenterId && !pushUserIds.includes(u.id)) pushUserIds.push(u.id); });
-        } else if (!['client', 'boss', 'purchasing'].includes(commenterRole) && ticket.user_id !== commenterId) {
-            targetUserId = ticket.user_id;
-            message = `Un agente ha respondido a tu ticket #${ticketId}: "${ticket.title}"`;
-            pushUserIds.push(ticket.user_id);
-            if (ticket.assigned_to_user_id && ticket.assigned_to_user_id !== commenterId && !pushUserIds.includes(ticket.assigned_to_user_id)) pushUserIds.push(ticket.assigned_to_user_id);
-            const [adminAgentIds] = await pool.execute("SELECT id FROM users WHERE role IN ('admin', 'agent') AND is_active != 0");
-            adminAgentIds.forEach(u => { if (u.id !== commenterId && !pushUserIds.includes(u.id)) pushUserIds.push(u.id); });
-        }
+        const { users: alertUsers } = await getReplyRecipients(ticket, commenterId, commenterRole);
 
-        if (targetUserId) {
-            const [result] = await pool.execute('INSERT INTO notifications (user_id, message, type, related_id, related_type) VALUES (?, ?, ?, ?, ?)', [targetUserId, message, 'comment', ticketId, 'ticket']);
+        for (const user of alertUsers) {
+            const [result] = await pool.execute(
+                'INSERT INTO notifications (user_id, message, type, related_id, related_type) VALUES (?, ?, ?, ?, ?)',
+                [user.id, message, 'comment', ticketId, 'ticket']
+            );
             const [[newNotification]] = await pool.execute('SELECT * FROM notifications WHERE id = ?', [result.insertId]);
             if (newNotification) {
-                req.io.to(`user-${targetUserId}`).emit('new_notification', newNotification);
+                req.io.to(`user-${user.id}`).emit('new_notification', newNotification);
             }
         }
+
+        const pushUserIds = alertUsers
+            .filter((u) => u.push_enabled !== 0 && u.push_enabled !== false)
+            .map((u) => u.id);
         if (pushUserIds.length > 0) {
-            sendPushToUsers(pushUserIds, 'Actualización en Ticket', `Actualización en Ticket #${ticketId}`, { ticketId }).catch(() => {});
-            sendWebPushToUsers(pushUserIds, 'Actualización en Ticket', `Actualización en Ticket #${ticketId}`, { ticketId }).catch(() => {});
+            sendPushToUsers(pushUserIds, 'Actualización en Ticket', `Actualización en Ticket #${ticketId}`, {
+                ticketId: String(ticketId),
+                kind: 'ticket',
+            }).catch(() => {});
+            sendWebPushToUsers(pushUserIds, 'Actualización en Ticket', `Actualización en Ticket #${ticketId}`, {
+                ticketId: String(ticketId),
+                kind: 'ticket',
+            }).catch(() => {});
         }
     }
     

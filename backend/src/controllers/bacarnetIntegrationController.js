@@ -22,6 +22,12 @@ const {
     closeBacarnetTicketComplete,
     loadUserById,
 } = require('../services/bacarnetWorkflowService');
+const { sendPushToUsers } = require('../services/pushNotificationService');
+const { sendWebPushToUsers } = require('../services/webPushService');
+const {
+    getNewTicketRecipients,
+    getReplyRecipients,
+} = require('../utils/alertRecipients');
 
 async function ownedTicket(res, ticketId, requesterEmail) {
     try {
@@ -225,6 +231,41 @@ const createBacarnetTicket = asyncHandler(async (req, res) => {
         });
     }
 
+    const creatorLabel = nombre || user.username || emailNorm;
+    const message = `Nuevo ticket #${stTicketId} creado por ${creatorLabel}: "${ticketTitle}"`;
+    const { users: alertUsers } = await getNewTicketRecipients(
+        { id: stTicketId, department_id: departmentId },
+        user.id
+    );
+
+    for (const alertUser of alertUsers) {
+        const [notificationResult] = await pool.execute(
+            'INSERT INTO notifications (user_id, message, type, related_id, related_type) VALUES (?, ?, ?, ?, ?)',
+            [alertUser.id, message, 'ticket_created', stTicketId, 'ticket']
+        );
+        const [[newNotification]] = await pool.execute(
+            'SELECT * FROM notifications WHERE id = ?',
+            [notificationResult.insertId]
+        );
+        if (newNotification && req.io && typeof req.io.to === 'function') {
+            req.io.to(`user-${alertUser.id}`).emit('new_notification', newNotification);
+        }
+    }
+
+    const pushUserIds = alertUsers
+        .filter((u) => u.push_enabled !== 0 && u.push_enabled !== false)
+        .map((u) => u.id);
+    if (pushUserIds.length > 0) {
+        sendPushToUsers(pushUserIds, 'Nuevo Ticket Creado', `Nuevo Ticket Creado: ${ticketTitle}`, {
+            ticketId: String(stTicketId),
+            kind: 'ticket',
+        }).catch(() => {});
+        sendWebPushToUsers(pushUserIds, 'Nuevo Ticket Creado', `Nuevo Ticket Creado: ${ticketTitle}`, {
+            ticketId: String(stTicketId),
+            kind: 'ticket',
+        }).catch(() => {});
+    }
+
     return res.status(201).json({
         stTicketId,
         status: 'open',
@@ -297,6 +338,38 @@ const addBacarnetComment = asyncHandler(async (req, res) => {
         req.io.to('admin').to('agent').emit('dashboard_update', {
             message: `Nuevo comentario en ticket #${ticket.id} (Bacarnet)`,
         });
+    }
+
+    const authorRole = created.role || user.role || 'client';
+    const message = `Nuevo comentario del cliente en el ticket #${ticket.id}: "${ticket.title}"`;
+    const { users: alertUsers } = await getReplyRecipients(ticket, user.id, authorRole);
+
+    for (const alertUser of alertUsers) {
+        const [notifResult] = await pool.execute(
+            'INSERT INTO notifications (user_id, message, type, related_id, related_type) VALUES (?, ?, ?, ?, ?)',
+            [alertUser.id, message, 'comment', ticket.id, 'ticket']
+        );
+        const [[newNotification]] = await pool.execute(
+            'SELECT * FROM notifications WHERE id = ?',
+            [notifResult.insertId]
+        );
+        if (newNotification && req.io && typeof req.io.to === 'function') {
+            req.io.to(`user-${alertUser.id}`).emit('new_notification', newNotification);
+        }
+    }
+
+    const pushUserIds = alertUsers
+        .filter((u) => u.push_enabled !== 0 && u.push_enabled !== false)
+        .map((u) => u.id);
+    if (pushUserIds.length > 0) {
+        sendPushToUsers(pushUserIds, 'Actualización en Ticket', `Actualización en Ticket #${ticket.id}`, {
+            ticketId: String(ticket.id),
+            kind: 'ticket',
+        }).catch(() => {});
+        sendWebPushToUsers(pushUserIds, 'Actualización en Ticket', `Actualización en Ticket #${ticket.id}`, {
+            ticketId: String(ticket.id),
+            kind: 'ticket',
+        }).catch(() => {});
     }
 
     return res.status(201).json({
