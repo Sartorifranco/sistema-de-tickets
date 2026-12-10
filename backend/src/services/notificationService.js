@@ -8,6 +8,7 @@ const { getTransporter, verifyEmailConnection, sendMailWithRetry } = require('..
 const pool = require('../config/db');
 const { admin } = require('../config/firebase');
 const { sendWebPushToUsers } = require('./webPushService');
+const { renderEmail, appUrl, fromAddress, escapeHtml } = require('../utils/emailLayout');
 
 let twilioClient = null;
 const twilioFrom = process.env.TWILIO_WHATSAPP_FROM || 'whatsapp:+14155238886';
@@ -37,154 +38,136 @@ const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3020';
 
 // --- PLANTILLAS EMAIL ---
 const templates = {
-    bossNewRequest: (data) => ({
-        subject: 'Nueva solicitud de compra para aprobar',
-        html: `
-            <div style="font-family: Arial, sans-serif; color: #333;">
-                <h2>📋 Nueva solicitud de compra</h2>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Solicitante:</strong> ${data.requesterUsername || 'N/A'}</p>
-                <p><strong>Descripción:</strong> ${(data.description || '').slice(0, 200)}${(data.description || '').length > 200 ? '...' : ''}</p>
-                <p style="margin-top: 20px;"><strong>Aprobar o rechazar en 1 clic (sin iniciar sesión):</strong></p>
-                <a href="${data.magicApproveUrl || '#'}" style="background-color: #16A34A; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 8px; margin-right: 10px;">
-                    ✓ Aprobar
-                </a>
-                <a href="${data.magicRejectUrl || '#'}" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 8px;">
-                    ✗ Rechazar
-                </a>
-                <p style="margin-top: 16px; font-size: 12px; color: #666;">O ingrese al portal para más detalles:</p>
-                <a href="${FRONTEND_URL}/purchases/approvals" style="color: #2563EB; text-decoration: underline; font-size: 14px;">Ver solicitudes</a>
-            </div>
-        `,
-    }),
-    purchasingRequestApproved: (data) => ({
-        subject: 'Solicitud de compra aprobada por Jefatura',
-        html: `
-            <div style="font-family: Arial, sans-serif; color: #333;">
-                <h2>✅ Solicitud aprobada</h2>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Aprobada por:</strong> ${data.approvedBy || 'Jefatura'}</p>
-                <a href="${FRONTEND_URL}/purchases/management" style="background-color: #16A34A; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
-                    Gestionar compras
-                </a>
-            </div>
-        `,
-    }),
-    supplierQuoteRequest: (data) => ({
-        subject: 'Solicitud de presupuesto - Grupo Bacar',
-        html: `
-            <div style="font-family: Arial, sans-serif; color: #333;">
-                <h2>📌 Nueva solicitud de presupuesto</h2>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Cantidad:</strong> ${data.quantity || 'N/A'}</p>
-                <p><strong>Descripción:</strong> ${(data.description || '').slice(0, 300)}${(data.description || '').length > 300 ? '...' : ''}</p>
-                <a href="${FRONTEND_URL}/login" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
-                    Ingresar al portal
-                </a>
-            </div>
-        `,
-    }),
-    purchasingQuoteSubmitted: (data) => ({
-        subject: 'Nuevo presupuesto recibido - Grupo Bacar',
-        html: `
-            <div style="font-family: Arial, sans-serif; color: #333;">
-                <h2>📋 Nuevo presupuesto recibido</h2>
-                <p>Un proveedor ha enviado su cotización para:</p>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Proveedor:</strong> ${data.supplierName || 'N/A'}</p>
-                <p><strong>Precio:</strong> $${(data.price != null) ? Number(data.price).toLocaleString('es-AR') : 'N/A'}</p>
-                <a href="${FRONTEND_URL}/purchases/management" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
-                    Ver presupuestos
-                </a>
-            </div>
-        `,
-    }),
-    purchasingOrderShipped: (data) => ({
-        subject: 'Pedido enviado por proveedor - Grupo Bacar',
-        html: `
-            <div style="font-family: Arial, sans-serif; color: #333;">
-                <h2>📦 Pedido enviado</h2>
-                <p>El proveedor ha notificado que envió el pedido:</p>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                ${data.shippingNotes ? `<p><strong>Detalles:</strong> ${data.shippingNotes}</p>` : ''}
-                <a href="${FRONTEND_URL}/purchases/management" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
-                    Ver detalle
-                </a>
-            </div>
-        `,
-    }),
-    supplierQuoteWinner: (data) => ({
-        subject: '¡Felicitaciones! Su presupuesto fue seleccionado',
-        html: `
-            <div style="font-family: Arial, sans-serif; color: #333;">
-                <h2>🏆 Presupuesto ganador</h2>
-                <p>Su cotización ha sido seleccionada para la siguiente solicitud:</p>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p>Por favor, ingrese al portal para subir la factura correspondiente.</p>
-                <a href="${FRONTEND_URL}/login" style="background-color: #16A34A; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
-                    Subir factura
-                </a>
-            </div>
-        `,
-    }),
-    supplierQuoteReminder: (data) => ({
-        subject: 'Recordatorio: Cotización pendiente - Grupo Bacar',
-        html: `
-            <div style="font-family: Arial, sans-serif; color: #333;">
-                <h2>📌 Recordatorio: Cotización pendiente</h2>
-                <p>Tiene una solicitud de presupuesto pendiente de responder hace más de 48 horas:</p>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Cantidad:</strong> ${data.quantity || 'N/A'}</p>
-                <p><strong>Descripción:</strong> ${(data.description || '').slice(0, 200)}${(data.description || '').length > 200 ? '...' : ''}</p>
-                <a href="${FRONTEND_URL}/login" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
-                    Enviar cotización
-                </a>
-            </div>
-        `,
-    }),
-    supplierDeliveryReminder: (data) => ({
-        subject: 'Recordatorio: Entrega pendiente - Grupo Bacar',
-        html: `
-            <div style="font-family: Arial, sans-serif; color: #333;">
-                <h2>📦 Recordatorio de entrega</h2>
-                <p>El pedido que ganó está en espera de entrega. La fecha tope es hoy o ya ha pasado:</p>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Fecha tope:</strong> ${data.estimatedDeliveryDate || 'N/A'}</p>
-                <a href="${FRONTEND_URL}/login" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
-                    Ver detalle
-                </a>
-            </div>
-        `,
-    }),
-    purchasingRecurringOrder: (data) => ({
-        subject: 'Pedido recurrente mensual generado - Grupo Bacar',
-        html: `
-            <div style="font-family: Arial, sans-serif; color: #333;">
-                <h2>🔄 Pedido recurrente mensual</h2>
-                <p>Se generó automáticamente una nueva solicitud idéntica al pedido recurrente:</p>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Solicitante:</strong> ${data.requesterUsername || 'N/A'}</p>
-                <a href="${FRONTEND_URL}/purchases/management" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
-                    Ver pedido
-                </a>
-            </div>
-        `,
-    }),
-    purchasingDeliveryDelayed: (data) => ({
-        subject: 'Alerta: Entrega demorada - Grupo Bacar',
-        html: `
-            <div style="font-family: Arial, sans-serif; color: #333;">
-                <h2>⚠️ Entrega demorada</h2>
-                <p>La siguiente solicitud tiene fecha tope de entrega vencida o es hoy:</p>
-                <p><strong>Producto/Servicio:</strong> ${data.productOrService || 'N/A'}</p>
-                <p><strong>Proveedor:</strong> ${data.supplierName || 'N/A'}</p>
-                <p><strong>Fecha tope:</strong> ${data.estimatedDeliveryDate || 'N/A'}</p>
-                <a href="${FRONTEND_URL}/purchases/management" style="background-color: #DC2626; color: white; padding: 12px 25px; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold; margin-top: 12px;">
-                    Ver detalle
-                </a>
-            </div>
-        `,
-    }),
+    bossNewRequest: (data) => {
+        const r = renderEmail({
+            title: 'Nueva solicitud de compra',
+            intro: 'Hay una nueva solicitud de compra pendiente de aprobación.',
+            rows: [
+                ['Producto/Servicio', data.productOrService || 'N/A'],
+                ['Solicitante', data.requesterUsername || 'N/A'],
+                ['Descripción', (data.description || '').slice(0, 200) + ((data.description || '').length > 200 ? '...' : '')],
+            ],
+            bodyHtml: '<p style="margin:0;font-weight:700;color:#0F172A;">Aprobá o rechazá en 1 clic (sin iniciar sesión):</p>',
+            buttons: [
+                { label: 'Aprobar', url: data.magicApproveUrl, color: 'green' },
+                { label: 'Rechazar', url: data.magicRejectUrl },
+                { label: 'Ver solicitudes en el portal', url: appUrl('/purchases/approvals'), color: 'gray' },
+            ],
+        });
+        return { subject: 'Nueva solicitud de compra para aprobar', html: r.html, text: r.text, attachments: r.attachments };
+    },
+    purchasingRequestApproved: (data) => {
+        const r = renderEmail({
+            title: 'Solicitud aprobada',
+            intro: 'La solicitud de compra ha sido aprobada por Jefatura.',
+            rows: [
+                ['Producto/Servicio', data.productOrService || 'N/A'],
+                ['Aprobada por', data.approvedBy || 'Jefatura'],
+            ],
+            button: { label: 'Gestionar compras', url: appUrl('/purchases/management') },
+        });
+        return { subject: 'Solicitud de compra aprobada por Jefatura', html: r.html, text: r.text, attachments: r.attachments };
+    },
+    supplierQuoteRequest: (data) => {
+        const r = renderEmail({
+            title: 'Nueva solicitud de presupuesto',
+            intro: 'Se ha creado una nueva solicitud de presupuesto.',
+            rows: [
+                ['Producto/Servicio', data.productOrService || 'N/A'],
+                ['Cantidad', data.quantity || 'N/A'],
+                ['Descripción', (data.description || '').slice(0, 300) + ((data.description || '').length > 300 ? '...' : '')],
+            ],
+            button: { label: 'Ingresar al portal', url: appUrl('/login') },
+        });
+        return { subject: 'Solicitud de presupuesto - Grupo Bacar', html: r.html, text: r.text, attachments: r.attachments };
+    },
+    purchasingQuoteSubmitted: (data) => {
+        const r = renderEmail({
+            title: 'Nuevo presupuesto recibido',
+            intro: 'Un proveedor ha enviado su cotización.',
+            rows: [
+                ['Producto/Servicio', data.productOrService || 'N/A'],
+                ['Proveedor', data.supplierName || 'N/A'],
+                ['Precio', data.price != null ? `$${Number(data.price).toLocaleString('es-AR')}` : 'N/A'],
+            ],
+            button: { label: 'Ver presupuestos', url: appUrl('/purchases/management') },
+        });
+        return { subject: 'Nuevo presupuesto recibido - Grupo Bacar', html: r.html, text: r.text, attachments: r.attachments };
+    },
+    purchasingOrderShipped: (data) => {
+        const r = renderEmail({
+            title: 'Pedido enviado',
+            intro: 'El proveedor ha notificado que envió el pedido.',
+            rows: [
+                ['Producto/Servicio', data.productOrService || 'N/A'],
+                ...(data.shippingNotes ? [['Detalles', data.shippingNotes]] : []),
+            ],
+            button: { label: 'Ver detalle', url: appUrl('/purchases/management') },
+        });
+        return { subject: 'Pedido enviado por proveedor - Grupo Bacar', html: r.html, text: r.text, attachments: r.attachments };
+    },
+    supplierQuoteWinner: (data) => {
+        const r = renderEmail({
+            title: 'Presupuesto ganador',
+            intro: 'Su cotización ha sido seleccionada para la siguiente solicitud:',
+            rows: [
+                ['Producto/Servicio', data.productOrService || 'N/A'],
+            ],
+            bodyHtml: '<p style="margin: 0; font-size: 15px; line-height: 1.6; color: #334155;">Por favor, ingrese al portal para subir la factura correspondiente.</p>',
+            button: { label: 'Subir factura', url: appUrl('/login') },
+        });
+        return { subject: '¡Felicitaciones! Su presupuesto fue seleccionado', html: r.html, text: r.text, attachments: r.attachments };
+    },
+    supplierQuoteReminder: (data) => {
+        const r = renderEmail({
+            title: 'Recordatorio: Cotización pendiente',
+            intro: 'Tiene una solicitud de presupuesto pendiente de responder hace más de 48 horas:',
+            rows: [
+                ['Producto/Servicio', data.productOrService || 'N/A'],
+                ['Cantidad', data.quantity || 'N/A'],
+                ['Descripción', (data.description || '').slice(0, 200) + ((data.description || '').length > 200 ? '...' : '')],
+            ],
+            button: { label: 'Enviar cotización', url: appUrl('/login') },
+        });
+        return { subject: 'Recordatorio: Cotización pendiente - Grupo Bacar', html: r.html, text: r.text, attachments: r.attachments };
+    },
+    supplierDeliveryReminder: (data) => {
+        const r = renderEmail({
+            title: 'Recordatorio de entrega',
+            intro: 'El pedido que ganó está en espera de entrega. La fecha tope es hoy o ya ha pasado:',
+            rows: [
+                ['Producto/Servicio', data.productOrService || 'N/A'],
+                ['Fecha tope', data.estimatedDeliveryDate || 'N/A'],
+            ],
+            button: { label: 'Ver detalle', url: appUrl('/login') },
+        });
+        return { subject: 'Recordatorio: Entrega pendiente - Grupo Bacar', html: r.html, text: r.text, attachments: r.attachments };
+    },
+    purchasingRecurringOrder: (data) => {
+        const r = renderEmail({
+            title: 'Pedido recurrente mensual',
+            intro: 'Se generó automáticamente una nueva solicitud idéntica al pedido recurrente:',
+            rows: [
+                ['Producto/Servicio', data.productOrService || 'N/A'],
+                ['Solicitante', data.requesterUsername || 'N/A'],
+            ],
+            button: { label: 'Ver pedido', url: appUrl('/purchases/management') },
+        });
+        return { subject: 'Pedido recurrente mensual generado - Grupo Bacar', html: r.html, text: r.text, attachments: r.attachments };
+    },
+    purchasingDeliveryDelayed: (data) => {
+        const r = renderEmail({
+            title: 'Entrega demorada',
+            intro: 'La siguiente solicitud tiene fecha tope de entrega vencida o es hoy:',
+            rows: [
+                ['Producto/Servicio', data.productOrService || 'N/A'],
+                ['Proveedor', data.supplierName || 'N/A'],
+                ['Fecha tope', data.estimatedDeliveryDate || 'N/A'],
+            ],
+            button: { label: 'Ver detalle', url: appUrl('/purchases/management') },
+        });
+        return { subject: 'Alerta: Entrega demorada - Grupo Bacar', html: r.html, text: r.text, attachments: r.attachments };
+    },
 };
 
 // --- Obtener preferencias de notificación del usuario ---
@@ -216,11 +199,13 @@ const sendPurchaseEmail = async (to, templateKey, data) => {
             return { ok: false };
         }
         const from = process.env.EMAIL_USER ? `"Compras BACAR" <${process.env.EMAIL_USER}>` : '"Compras BACAR" <noreply@bacarsa.com.ar>';
-        await getTransporter().sendMail({
+        await sendMailWithRetry({
             from,
             to: String(to).trim(),
             subject: tpl.subject,
             html: tpl.html,
+            text: tpl.text,
+            attachments: tpl.attachments,
         });
         console.log(`[NotificationService] Email enviado a ${to} (${templateKey})`);
         return { ok: true };
@@ -413,18 +398,17 @@ const sendTestEmail = async (toEmail) => {
     if (!email || !email.includes('@')) return { ok: false, error: 'Email inválido.' };
     const verify = await verifyEmailConnection();
     if (!verify.ok) return verify;
-    const testTpl = {
-        subject: 'Prueba de notificaciones - Compras BACAR',
-        html: `
-            <div style="font-family: Arial, sans-serif; color: #333;">
-                <h2>Correo de prueba</h2>
-                <p>Si recibió este mensaje, las notificaciones por email están configuradas correctamente.</p>
-                <p><a href="${FRONTEND_URL}">Ir al sistema</a></p>
-            </div>
-        `,
-    };
-    const from = process.env.EMAIL_USER ? `"Compras BACAR" <${process.env.EMAIL_USER}>` : '"Compras BACAR"';
-    return sendMailWithRetry({ from, to: email, subject: testTpl.subject, html: testTpl.html });
+    const { html, text, attachments } = renderEmail({
+        title: 'Correo de prueba',
+        intro: 'Si estás leyendo este mensaje, las notificaciones por correo del sistema están funcionando correctamente.',
+        rows: [
+            ['Enviado desde', process.env.EMAIL_USER || '—'],
+            ['Fecha', new Date().toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' })],
+        ],
+        button: { label: 'Ingresar al sistema', url: appUrl('/') },
+    });
+    const from = fromAddress('Sistema de Tickets Bacar');
+    return sendMailWithRetry({ from, to: email, subject: 'Prueba de notificaciones - Grupo Bacar', html, text, attachments });
 };
 
 // --- Enviar mensaje de prueba por WhatsApp ---

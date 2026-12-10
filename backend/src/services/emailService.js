@@ -1,4 +1,5 @@
 const { isEmailConfigured, sendMailWithRetry } = require('../config/mailTransport');
+const { renderEmail, appUrl, fromAddress } = require('../utils/emailLayout');
 
 const sendActivationEmail = async (to, token) => {
     if (!isEmailConfigured()) {
@@ -6,26 +7,22 @@ const sendActivationEmail = async (to, token) => {
         return { ok: false, error: 'Servidor de correo no configurado.' };
     }
 
-    const frontendUrl = process.env.FRONTEND_URL || 'http://bacarsa.dyndns.org:8001';
-    const activationUrl = `${frontendUrl}/activate-account?token=${token}`;
+    const activationUrl = appUrl(`/activate-account?token=${token}`) || `http://bacarsa.dyndns.org:8001/activate-account?token=${token}`;
+
+    const r = renderEmail({
+        title: 'Bienvenido al Sistema de Tickets de Grupo Bacar',
+        intro: 'Gracias por registrarte. Por favor, hacé clic en el siguiente botón para activar tu cuenta:',
+        button: { label: 'Activar Mi Cuenta', url: activationUrl },
+        footerNote: 'Este enlace expirará en 8 horas. Si no te registraste en nuestro sistema, por favor ignora este correo.',
+    });
 
     const mailOptions = {
-        from: `"Sistema de Tickets BACAR" <${process.env.EMAIL_USER}>`,
+        from: fromAddress('Sistema de Tickets BACAR'),
         to,
         subject: 'Activa tu cuenta en el Sistema de Tickets de Grupo Bacar',
-        html: `
-            <div style="font-family: Arial, sans-serif; color: #333;">
-                <h2>¡Bienvenido al Sistema de Tickets de Grupo Bacar!</h2>
-                <p>Gracias por registrarte. Por favor, haz clic en el siguiente botón para activar tu cuenta:</p>
-                <a href="${activationUrl}" style="background-color: #DC2626; color: white; padding: 12px 25px; text-align: center; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold;">
-                    Activar Mi Cuenta
-                </a>
-                <p style="margin-top: 20px;">Si el botón no funciona, copia y pega esta URL en tu navegador:</p>
-                <p><a href="${activationUrl}">${activationUrl}</a></p>
-                <p>Este enlace expirará en 8 horas.</p>
-                <p>Si no te registraste en nuestro sistema, por favor ignora este correo.</p>
-            </div>
-        `,
+        html: r.html,
+        text: r.text,
+        attachments: r.attachments,
     };
 
     const result = await sendMailWithRetry(mailOptions);
@@ -42,24 +39,22 @@ const sendWelcomeEmail = async (to, username) => {
         return { ok: false, error: 'Servidor de correo no configurado.' };
     }
 
-    const loginUrl = `${process.env.FRONTEND_URL || 'http://bacarsa.dyndns.org:8001'}/login`;
+    const loginUrl = appUrl('/login') || 'http://bacarsa.dyndns.org:8001/login';
+
+    const r = renderEmail({
+        title: 'Tu cuenta está lista',
+        intro: 'Hola,\n\nTu cuenta en el Sistema de Tickets de Grupo Bacar ha sido activada exitosamente.\n\nYa podés iniciar sesión con tu correo y la contraseña que elegiste.',
+        rows: [['Usuario', username]],
+        button: { label: 'Iniciar Sesión', url: loginUrl, color: 'green' },
+    });
 
     const mailOptions = {
-        from: `"Sistema de Tickets de Grupo Bacar" <${process.env.EMAIL_USER}>`,
+        from: fromAddress('Sistema de Tickets de Grupo Bacar'),
         to,
         subject: '¡Tu cuenta ha sido activada!',
-        html: `
-            <div style="font-family: Arial, sans-serif; color: #333;">
-                <h2>¡Tu cuenta está lista!</h2>
-                <p>Hola,</p>
-                <p>Tu cuenta en el Sistema de Tickets de Grupo Bacar ha sido activada exitosamente.</p>
-                <p>Tu nombre de usuario es: <strong>${username}</strong></p>
-                <p>Ya puedes iniciar sesión con tu correo y la contraseña que elegiste.</p>
-                <a href="${loginUrl}" style="background-color: #16A34A; color: white; padding: 12px 25px; text-align: center; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold;">
-                    Iniciar Sesión
-                </a>
-            </div>
-        `,
+        html: r.html,
+        text: r.text,
+        attachments: r.attachments,
     };
 
     const result = await sendMailWithRetry(mailOptions);
@@ -76,23 +71,20 @@ const sendSupplierInvitationEmail = async (to, companyName, invitationUrl) => {
         return { ok: false, error: 'Servidor de correo no configurado.' };
     }
 
+    const r = renderEmail({
+        title: 'Invitación al Portal de Proveedores',
+        intro: `Estimado proveedor${companyName ? ` de ${companyName}` : ''},\n\nHa sido registrado como proveedor en el Sistema de Compras de Grupo Bacar.\n\nHacé clic en el siguiente enlace para establecer su contraseña y acceder al portal:`,
+        button: { label: 'Establecer contraseña', url: invitationUrl },
+        footerNote: 'Este enlace expirará en 72 horas. Si no esperaba este correo, ignórelo.',
+    });
+
     const mailOptions = {
-        from: `"Compras - Grupo Bacar" <${process.env.EMAIL_USER}>`,
+        from: fromAddress('Compras - Grupo Bacar'),
         to,
         subject: 'Invitación como Proveedor - Portal de Compras BACAR',
-        html: `
-            <div style="font-family: Arial, sans-serif; color: #333;">
-                <h2>Invitación al Portal de Proveedores</h2>
-                <p>Estimado proveedor${companyName ? ` de ${companyName}` : ''},</p>
-                <p>Ha sido registrado como proveedor en el Sistema de Compras de Grupo Bacar.</p>
-                <p>Haga clic en el siguiente enlace para establecer su contraseña y acceder al portal:</p>
-                <a href="${invitationUrl}" style="background-color: #DC2626; color: white; padding: 12px 25px; text-align: center; text-decoration: none; display: inline-block; border-radius: 8px; font-weight: bold;">
-                    Establecer contraseña
-                </a>
-                <p style="margin-top: 20px;">Este enlace expirará en 72 horas.</p>
-                <p>Si no esperaba este correo, ignórelo.</p>
-            </div>
-        `,
+        html: r.html,
+        text: r.text,
+        attachments: r.attachments,
     };
 
     const result = await sendMailWithRetry(mailOptions);
