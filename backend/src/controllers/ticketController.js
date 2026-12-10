@@ -765,6 +765,13 @@ const addCommentToTicket = asyncHandler(async (req, res) => {
     const { comment_text, is_internal } = req.body;
     const { id: commenterId, role: commenterRole } = req.user;
 
+    const [accessRows] = await pool.execute('SELECT user_id FROM tickets WHERE id = ?', [ticketId]);
+    if (accessRows.length === 0) { res.status(404); throw new Error('Ticket no encontrado'); }
+    if (['client', 'boss', 'purchasing'].includes(commenterRole) && accessRows[0].user_id !== commenterId) {
+        res.status(403);
+        throw new Error('No tienes permiso para comentar en este ticket.');
+    }
+
     let safeHtml = sanitizeCommentHtml(comment_text || '');
     const uploadedImages = Array.isArray(req.files) ? req.files : [];
     for (const file of uploadedImages) {
