@@ -36,12 +36,24 @@ async function isMaintenanceDepartment(departmentId) {
     return String(dept.name || '').trim().toUpperCase() === 'MANTENIMIENTO';
 }
 
+async function hasEquipmentRequest(ticketId) {
+    const id = parseInt(ticketId, 10);
+    if (Number.isNaN(id)) return false;
+    try {
+        const [rows] = await pool.execute('SELECT 1 FROM ticket_authorizations WHERE ticket_id = ? LIMIT 1', [id]);
+        return rows.length > 0;
+    } catch {
+        return false; // tabla inexistente en alguna base: no rompe la alerta
+    }
+}
+
 /**
- * Staff del ticket: Mantenimiento → compras@ (+ admins); resto → agentes (+ admins).
+ * Staff del ticket: Mantenimiento → compras@ (+ admins); resto → agentes sin compras@ (+ admins);
+ * con solicitud de equipamiento se suma compras@.
  * Excluye al autor. Sin duplicados.
  * @returns {Promise<{ users: Array<{id, role, email, push_enabled}>, extraEmails: string[] }>}
  */
-async function getTicketStaffRecipients(ticket, authorId) {
+async function getTicketStaffRecipients(ticket, authorId, { equipmentRequest } = {}) {
     const usersById = new Map();
     const extraEmails = [];
     const authorNum = authorId != null ? Number(authorId) : null;
@@ -56,24 +68,31 @@ async function getTicketStaffRecipients(ticket, authorId) {
         usersById.set(Number(row.id), normalizeUser(row));
     }
 
+    // compras@ (MAINTENANCE_ALERT_EMAIL) recibe SOLO Mantenimiento y solicitudes de equipamiento.
+    // Nunca entra en el aviso general a agentes, aunque su usuario tenga rol agent.
+    const purchasingEmail = getMaintenanceAlertEmail();
     const maintenance = await isMaintenanceDepartment(ticket?.department_id);
-    if (maintenance) {
-        const email = getMaintenanceAlertEmail();
+    const equipment =
+        equipmentRequest === true || (equipmentRequest === undefined && ticket?.id != null && (await hasEquipmentRequest(ticket.id)));
+
+    if (maintenance || equipment) {
         const [rows] = await pool.execute(
             `SELECT id, role, email, push_enabled
              FROM users
              WHERE LOWER(TRIM(email)) = ? AND is_active != 0
              LIMIT 1`,
-            [email]
+            [purchasingEmail]
         );
         if (rows.length > 0) {
             if (authorNum == null || Number(rows[0].id) !== authorNum) {
                 usersById.set(Number(rows[0].id), normalizeUser(rows[0]));
             }
         } else {
-            extraEmails.push(email);
+            extraEmails.push(purchasingEmail);
         }
-    } else {
+    }
+
+    if (!maintenance) {
         const [agents] = await pool.execute(
             `SELECT id, role, email, push_enabled
              FROM users
@@ -81,6 +100,7 @@ async function getTicketStaffRecipients(ticket, authorId) {
         );
         for (const row of agents) {
             if (authorNum != null && Number(row.id) === authorNum) continue;
+            if (String(row.email || '').trim().toLowerCase() === purchasingEmail && !equipment) continue;
             usersById.set(Number(row.id), normalizeUser(row));
         }
     }
@@ -91,8 +111,8 @@ async function getTicketStaffRecipients(ticket, authorId) {
 /**
  * Destinatarios al crear un ticket (web o Bacarnet).
  */
-async function getNewTicketRecipients(ticket, authorId) {
-    return getTicketStaffRecipients(ticket, authorId);
+async function getNewTicketRecipients(ticket, authorId, opts = {}) {
+    return getTicketStaffRecipients(ticket, authorId, opts);
 }
 
 async function loadActiveUsersByIds(ids, authorId) {

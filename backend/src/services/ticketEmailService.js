@@ -191,6 +191,7 @@ async function sendNewTicketEmail(ticket, recipients) {
             console.error(`[TicketEmail] Error enviando a ${dest.email}:`, err.message);
         }
     }
+    console.log(`[TicketEmail] Ticket #${ticketId} (ticket nuevo): enviados ${sent} de ${addrs.length}.`);
     return { sent };
 }
 
@@ -249,6 +250,7 @@ async function sendTicketReplyEmail(ticket, comment, recipients) {
             console.error(`[TicketEmail] Error enviando a ${dest.email}:`, err.message);
         }
     }
+    console.log(`[TicketEmail] Ticket #${ticketId} (respuesta): enviados ${sent} de ${addrs.length}.`);
     return { sent };
 }
 

@@ -208,7 +208,8 @@ const createTicket = asyncHandler(async (req, res) => {
     const message = `Nuevo ticket #${newTicketId} creado por ${creatorName}: "${title}"`;
     const { users: alertUsers, extraEmails } = await getNewTicketRecipients(
         { department_id, id: newTicketId },
-        loggedInUser.id
+        loggedInUser.id,
+        { equipmentRequest: !!equipmentRequest }
     );
 
     for (const user of alertUsers) {
