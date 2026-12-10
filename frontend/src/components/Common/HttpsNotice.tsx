@@ -1,8 +1,10 @@
 import React from 'react';
-import { Lock } from 'lucide-react';
+import { Lock, ArrowRight } from 'lucide-react';
+
+const BACAR_RED = '#DB0632';
 
 export const HttpsNotice: React.FC = () => {
-    // Si se definió REACT_APP_HTTPS_URL (ej. https://tickets.bacar.com.ar) se usa esa base;
+    // Si se definió REACT_APP_HTTPS_URL (ej. https://bacarsa.dyndns.org) se usa esa base;
     // si no, misma dirección con https y sin el puerto http (ej. :5040).
     const base = process.env.REACT_APP_HTTPS_URL;
     const { pathname, search, hash } = window.location;
@@ -17,30 +19,53 @@ export const HttpsNotice: React.FC = () => {
     }
 
     return (
-        <div className="fixed inset-0 flex items-center justify-center bg-gradient-to-br from-blue-900 via-indigo-900 to-slate-900 p-4 z-50">
-            <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-8 text-center border border-slate-100">
-                <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-blue-50 text-blue-600 mb-6 shadow-inner">
-                    <Lock className="h-8 w-8" />
+        <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-100 p-4"
+            style={{
+                fontFamily: "'Urbanist', ui-sans-serif, system-ui, sans-serif",
+                backgroundImage: `radial-gradient(circle at 15% 10%, ${BACAR_RED}14 0, transparent 45%), radial-gradient(circle at 85% 90%, ${BACAR_RED}1f 0, transparent 50%)`,
+            }}
+        >
+            <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200">
+                <div className="h-1.5 w-full" style={{ backgroundColor: BACAR_RED }} />
+
+                <div className="px-8 pb-8 pt-7 text-center">
+                    <img
+                        src="/images/logo-bacar-recortado.png"
+                        alt="Grupo Bacar"
+                        className="mx-auto h-14 w-auto object-contain"
+                    />
+                    <p className="mt-2 text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">
+                        Sistema de Tickets
+                    </p>
+
+                    <div
+                        className="mx-auto mt-7 flex h-14 w-14 items-center justify-center rounded-full"
+                        style={{ backgroundColor: `${BACAR_RED}12`, color: BACAR_RED }}
+                    >
+                        <Lock className="h-7 w-7" />
+                    </div>
+
+                    <h1 className="mt-5 text-2xl font-bold text-slate-900">Ingresá por la conexión segura</h1>
+                    <p className="mt-3 text-sm leading-relaxed text-slate-600">
+                        Estás entrando por una dirección no segura (<span className="font-semibold">http</span>).
+                        Para proteger tus datos y recibir las notificaciones, el sistema se usa solo desde https.
+                    </p>
+
+                    <a
+                        href={secureUrl}
+                        className="mt-7 flex w-full items-center justify-center gap-2 rounded-xl px-6 py-3.5 text-sm font-bold uppercase tracking-wider text-white shadow-lg transition-opacity hover:opacity-90"
+                        style={{ backgroundColor: BACAR_RED, boxShadow: `0 10px 20px -8px ${BACAR_RED}99` }}
+                    >
+                        Ir a la versión segura
+                        <ArrowRight className="h-4 w-4" />
+                    </a>
+
+                    <div className="mt-6 rounded-xl bg-slate-50 px-4 py-3 text-xs text-slate-500">
+                        Guardá este enlace en favoritos:
+                        <span className="mt-1 block break-all font-semibold text-slate-700">{secureUrl}</span>
+                    </div>
                 </div>
-                
-                <h1 className="text-2xl font-bold text-slate-900 mb-3">
-                    Ingresá por la conexión segura
-                </h1>
-                
-                <p className="text-slate-600 text-sm leading-relaxed mb-6">
-                    Estás entrando por una dirección no segura (http). Para proteger tus datos, el sistema se usa solo desde https.
-                </p>
-                
-                <a
-                    href={secureUrl}
-                    className="inline-block w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-6 rounded-xl transition duration-200 shadow-lg shadow-blue-600/30 text-center mb-6"
-                >
-                    Ir a la versión segura
-                </a>
-                
-                <p className="text-xs text-slate-400 break-all">
-                    Tip: guardá este enlace en favoritos <span className="text-slate-600 font-medium block mt-1">{secureUrl}</span>
-                </p>
             </div>
         </div>
     );
