@@ -28,6 +28,7 @@ const {
     getNewTicketRecipients,
     getReplyRecipients,
 } = require('../utils/alertRecipients');
+const { sendNewTicketEmail, sendTicketReplyEmail } = require('../services/ticketEmailService');
 
 async function ownedTicket(res, ticketId, requesterEmail) {
     try {
@@ -233,7 +234,7 @@ const createBacarnetTicket = asyncHandler(async (req, res) => {
 
     const creatorLabel = nombre || user.username || emailNorm;
     const message = `Nuevo ticket #${stTicketId} creado por ${creatorLabel}: "${ticketTitle}"`;
-    const { users: alertUsers } = await getNewTicketRecipients(
+    const { users: alertUsers, extraEmails } = await getNewTicketRecipients(
         { id: stTicketId, department_id: departmentId },
         user.id
     );
@@ -265,6 +266,19 @@ const createBacarnetTicket = asyncHandler(async (req, res) => {
             kind: 'ticket',
         }).catch(() => {});
     }
+
+    sendNewTicketEmail(
+        {
+            id: stTicketId,
+            title: ticketTitle,
+            description: ticketDescription,
+            priority: finalPriority,
+            department_id: departmentId,
+            category_id: categoryId,
+            created_by: creatorLabel,
+        },
+        { users: alertUsers, extraEmails }
+    ).catch((err) => console.error('[TicketEmail] Bacarnet nuevo ticket:', err.message));
 
     return res.status(201).json({
         stTicketId,
@@ -341,8 +355,12 @@ const addBacarnetComment = asyncHandler(async (req, res) => {
     }
 
     const authorRole = created.role || user.role || 'client';
+    const authorName =
+        created.first_name && created.last_name
+            ? `${created.first_name} ${created.last_name}`
+            : created.username || user.username || 'Usuario';
     const message = `Nuevo comentario del cliente en el ticket #${ticket.id}: "${ticket.title}"`;
-    const { users: alertUsers } = await getReplyRecipients(ticket, user.id, authorRole);
+    const { users: alertUsers, extraEmails } = await getReplyRecipients(ticket, user.id, authorRole);
 
     for (const alertUser of alertUsers) {
         const [notifResult] = await pool.execute(
@@ -371,6 +389,12 @@ const addBacarnetComment = asyncHandler(async (req, res) => {
             kind: 'ticket',
         }).catch(() => {});
     }
+
+    sendTicketReplyEmail(
+        ticket,
+        { text: texto, authorName },
+        { users: alertUsers, extraEmails }
+    ).catch((err) => console.error('[TicketEmail] Bacarnet respuesta:', err.message));
 
     return res.status(201).json({
         success: true,

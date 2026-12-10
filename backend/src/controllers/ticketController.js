@@ -26,6 +26,7 @@ const {
     getNewTicketRecipients,
     getReplyRecipients,
 } = require('../utils/alertRecipients');
+const { sendNewTicketEmail, sendTicketReplyEmail } = require('../services/ticketEmailService');
 
 function parseOptionalDecimal(value) {
     if (value === undefined || value === null || value === '') return null;
@@ -205,7 +206,7 @@ const createTicket = asyncHandler(async (req, res) => {
     req.io.to('admin').to('agent').emit('dashboard_update', { message: `Nuevo ticket creado #${newTicketId}` });
 
     const message = `Nuevo ticket #${newTicketId} creado por ${creatorName}: "${title}"`;
-    const { users: alertUsers } = await getNewTicketRecipients(
+    const { users: alertUsers, extraEmails } = await getNewTicketRecipients(
         { department_id, id: newTicketId },
         loggedInUser.id
     );
@@ -234,6 +235,20 @@ const createTicket = asyncHandler(async (req, res) => {
             kind: 'ticket',
         }).catch(() => {});
     }
+
+    sendNewTicketEmail(
+        {
+            id: newTicketId,
+            title,
+            description,
+            priority,
+            department_id,
+            department_name: deptRow?.name || null,
+            category_id: finalCategoryId,
+            created_by: creatorName,
+        },
+        { users: alertUsers, extraEmails }
+    ).catch((err) => console.error('[TicketEmail] Nuevo ticket:', err.message));
 
     let authorization = null;
     if (equipmentRequest) {
@@ -777,7 +792,9 @@ const { sanitizeCommentHtml } = require('../utils/sanitizeCommentHtml');
 const addCommentToTicket = asyncHandler(async (req, res) => {
     const { id: ticketId } = req.params;
     const { comment_text, is_internal } = req.body;
-    const { id: commenterId, role: commenterRole } = req.user;
+    const { id: commenterId, role: commenterRole, first_name, last_name, username } = req.user;
+    const commenterName =
+        first_name && last_name ? `${first_name} ${last_name}` : username || 'Usuario';
 
     const [accessRows] = await pool.execute('SELECT user_id FROM tickets WHERE id = ?', [ticketId]);
     if (accessRows.length === 0) { res.status(404); throw new Error('Ticket no encontrado'); }
@@ -815,7 +832,7 @@ const addCommentToTicket = asyncHandler(async (req, res) => {
             ? `Nuevo comentario del cliente en el ticket #${ticketId}: "${ticket.title}"`
             : `Un agente ha respondido a tu ticket #${ticketId}: "${ticket.title}"`;
 
-        const { users: alertUsers } = await getReplyRecipients(ticket, commenterId, commenterRole);
+        const { users: alertUsers, extraEmails } = await getReplyRecipients(ticket, commenterId, commenterRole);
 
         for (const user of alertUsers) {
             const [result] = await pool.execute(
@@ -841,6 +858,12 @@ const addCommentToTicket = asyncHandler(async (req, res) => {
                 kind: 'ticket',
             }).catch(() => {});
         }
+
+        sendTicketReplyEmail(
+            ticket,
+            { text: safeHtml, authorName: commenterName },
+            { users: alertUsers, extraEmails }
+        ).catch((err) => console.error('[TicketEmail] Respuesta:', err.message));
     }
     
     req.io.to('admin').to('agent').emit('dashboard_update', { message: `Nuevo comentario en ticket #${ticketId}` });
