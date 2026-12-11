@@ -12,6 +12,10 @@ import html2canvas from 'html2canvas';
 import { ticketStatusTranslations, ticketPriorityTranslations } from '../utils/traslations';
 import { toast } from 'react-toastify';
 import { clCard, clInput, clModalPanel, clTd, clTh } from '../utils/cleanLightUi';
+import { daysAgoIso, todayIso } from '../utils/formatMinutesDuration';
+import AgentReportsTab from '../components/Reports/AgentReportsTab';
+
+type ReportsTab = 'general' | 'agents';
 
 // ✅ Interfaces corregidas como Arrays
 interface TitleBreakdown {
@@ -130,14 +134,16 @@ const DetailsModal: React.FC<{ title: string; items: Partial<TicketData>[]; onCl
 
 const AdminReportsPage: React.FC = () => {
     const { user } = useAuth();
+    const isAgent = user?.role === 'agent';
+    const [activeTab, setActiveTab] = useState<ReportsTab>(isAgent ? 'agents' : 'general');
     const [reportData, setReportData] = useState<ReportData | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [isDownloading, setIsDownloading] = useState(false);
     
     const [filters, setFilters] = useState({
-        startDate: '2020-01-01',
-        endDate: new Date().toISOString().split('T')[0],
+        startDate: daysAgoIso(30),
+        endDate: todayIso(),
         agentId: '',
         companyId: '',
         departmentId: '',
@@ -219,10 +225,16 @@ const AdminReportsPage: React.FC = () => {
     }, [filters]);
 
     useEffect(() => {
-        if (user?.role === 'admin') {
+        if (user?.role === 'agent') {
+            setActiveTab('agents');
+        }
+    }, [user?.role]);
+
+    useEffect(() => {
+        if (user?.role === 'admin' && activeTab === 'general') {
             fetchReportData();
         }
-    }, [user, fetchReportData]);
+    }, [user, fetchReportData, activeTab]);
 
     // Mostrar tickets filtrados en modal
     const showFilteredTickets = async (title: string, modalFilters: Record<string, string | string[]>) => {
@@ -381,32 +393,29 @@ const AdminReportsPage: React.FC = () => {
         }
     };
 
-    if (loading) return <div className="p-8 text-center">Cargando reportes...</div>;
-    if (error) return <div className="p-8 text-center text-red-500">{error}</div>;
-    if (!reportData) return <div className="p-8 text-center">No se encontraron datos.</div>;
+    const showGeneral = !isAgent && activeTab === 'general';
 
-    // --- Definición de Datos para Gráficos ---
-    
+    // --- Definición de Datos para Gráficos (solo pestaña General) ---
     const statusChartData: ChartData<'pie'> = {
-        labels: reportData.ticketsByStatus.map(item => ticketStatusTranslations[item.status as keyof typeof ticketStatusTranslations] || item.status),
-        datasets: [{ data: reportData.ticketsByStatus.map(item => item.count), backgroundColor: ['#3B82F6', '#6B7280', '#F59E0B', '#10B981', '#8B5CF6', '#EF4444'] }],
+        labels: reportData?.ticketsByStatus.map(item => ticketStatusTranslations[item.status as keyof typeof ticketStatusTranslations] || item.status) || [],
+        datasets: [{ data: reportData?.ticketsByStatus.map(item => item.count) || [], backgroundColor: ['#3B82F6', '#6B7280', '#F59E0B', '#10B981', '#8B5CF6', '#EF4444'] }],
     };
     const priorityChartData: ChartData<'bar'> = {
-        labels: reportData.ticketsByPriority.map(item => ticketPriorityTranslations[item.priority as keyof typeof ticketPriorityTranslations] || item.priority),
-        datasets: [{ label: 'Tickets', data: reportData.ticketsByPriority.map(item => item.count), backgroundColor: ['#10B981', '#F59E0B', '#EF4444', '#DC2626'] }],
+        labels: reportData?.ticketsByPriority.map(item => ticketPriorityTranslations[item.priority as keyof typeof ticketPriorityTranslations] || item.priority) || [],
+        datasets: [{ label: 'Tickets', data: reportData?.ticketsByPriority.map(item => item.count) || [], backgroundColor: ['#10B981', '#F59E0B', '#EF4444', '#DC2626'] }],
     };
     const departmentChartData: ChartData<'bar'> = {
-        labels: reportData.ticketsByDepartment.map(item => item.departmentName),
-        datasets: [{ label: 'Tickets', data: reportData.ticketsByDepartment.map(item => item.count), backgroundColor: '#14B8A6' }],
+        labels: reportData?.ticketsByDepartment.map(item => item.departmentName) || [],
+        datasets: [{ label: 'Tickets', data: reportData?.ticketsByDepartment.map(item => item.count) || [], backgroundColor: '#14B8A6' }],
     };
     
     const categoryChartData: ChartData<'bar'> = {
-        labels: reportData.ticketsByCategory.map(item => item.categoryName),
-        datasets: [{ label: 'Tickets', data: reportData.ticketsByCategory.map(item => item.count), backgroundColor: '#8B5CF6' }],
+        labels: reportData?.ticketsByCategory.map(item => item.categoryName) || [],
+        datasets: [{ label: 'Tickets', data: reportData?.ticketsByCategory.map(item => item.count) || [], backgroundColor: '#8B5CF6' }],
     };
 
     const ticketsByHourData = Array(24).fill(0);
-    reportData.ticketsByHour.forEach(item => {
+    reportData?.ticketsByHour.forEach(item => {
         ticketsByHourData[item.hour] = item.count;
     });
     const hourChartData: ChartData<'line'> = {
@@ -422,12 +431,12 @@ const AdminReportsPage: React.FC = () => {
     };
 
     const agentChartData: ChartData<'bar'> = {
-        labels: reportData.agentPerformance.map(item => item.agentName),
+        labels: reportData?.agentPerformance.map(item => item.agentName) || [],
         datasets: [
-            { label: 'Asignados', data: reportData.agentPerformance.map(item => item.assignedTickets), backgroundColor: '#10B981' },
+            { label: 'Asignados', data: reportData?.agentPerformance.map(item => item.assignedTickets) || [], backgroundColor: '#10B981' },
             {
                 label: 'Cerrados',
-                data: reportData.agentPerformance.map(item => item.closedTickets),
+                data: reportData?.agentPerformance.map(item => item.closedTickets) || [],
                 backgroundColor: '#6366F1',
             },
         ],
@@ -439,7 +448,7 @@ const AdminReportsPage: React.FC = () => {
             tooltip: {
                 callbacks: {
                     afterLabel: (ctx: { datasetIndex: number; dataIndex: number }) => {
-                        if (ctx.datasetIndex !== 1) return '';
+                        if (ctx.datasetIndex !== 1 || !reportData) return '';
                         const agent = reportData.agentPerformance[ctx.dataIndex];
                         return titleBreakdownLines(agent?.titleBreakdown);
                     },
@@ -453,11 +462,51 @@ const AdminReportsPage: React.FC = () => {
             <div className="container mx-auto p-4 sm:p-6 lg:p-8">
                 <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 mb-6">
                     <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">Reportes Avanzados</h1>
-                    <button type="button" onClick={handleDownloadPdf} disabled={isDownloading} className="bg-red-600 hover:bg-red-700 text-white font-semibold py-2.5 px-5 rounded-xl shadow-sm self-start sm:self-center disabled:opacity-60">
-                        {isDownloading ? 'Generando...' : 'Descargar Reporte PDF'}
-                    </button>
+                    {showGeneral && (
+                        <button type="button" onClick={handleDownloadPdf} disabled={isDownloading || !reportData} className="bg-red-600 hover:bg-red-700 text-white font-semibold py-2.5 px-5 rounded-xl shadow-sm self-start sm:self-center disabled:opacity-60">
+                            {isDownloading ? 'Generando...' : 'Descargar Reporte PDF'}
+                        </button>
+                    )}
                 </div>
-                
+
+                {!isAgent && (
+                    <div className="flex gap-1 mb-6 border-b border-gray-200">
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('general')}
+                            className={`px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px transition-colors ${
+                                activeTab === 'general'
+                                    ? 'border-blue-600 text-blue-700'
+                                    : 'border-transparent text-gray-500 hover:text-gray-800'
+                            }`}
+                        >
+                            General
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('agents')}
+                            className={`px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px transition-colors ${
+                                activeTab === 'agents'
+                                    ? 'border-blue-600 text-blue-700'
+                                    : 'border-transparent text-gray-500 hover:text-gray-800'
+                            }`}
+                        >
+                            Por agente
+                        </button>
+                    </div>
+                )}
+
+                {(isAgent || activeTab === 'agents') && <AgentReportsTab />}
+
+                {showGeneral && (
+                    <>
+                        {loading && <div className="p-8 text-center">Cargando reportes...</div>}
+                        {!loading && error && <div className="p-8 text-center text-red-500">{error}</div>}
+                        {!loading && !error && !reportData && (
+                            <div className="p-8 text-center">No se encontraron datos.</div>
+                        )}
+                        {!loading && !error && reportData && (
+                            <>
                 <div className={`${clCard} p-6 mb-8`}>
                     <form onSubmit={handleGenerateReport} className="space-y-4">
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -662,6 +711,10 @@ const AdminReportsPage: React.FC = () => {
                     </div>
 
                 </div>
+                            </>
+                        )}
+                    </>
+                )}
             </div>
             
             {isModalOpen && <DetailsModal title={modalContent.title} items={modalContent.items} onClose={() => setIsModalOpen(false)} loading={modalLoading} />}
