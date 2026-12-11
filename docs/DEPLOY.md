@@ -82,6 +82,9 @@ node scripts/run-equipment-authorization-migration.js
 # Asistente de configuración de alertas (crea user_alert_setup si falta; en prod ya existe)
 node scripts/run-user-alert-setup-migration.js
 
+# Sección "Ciber Seguridad" (departamento + categoría para alertas; muestra los IDs) (idempotente)
+node scripts/run-ciberseguridad-migration.js
+
 # Otras migraciones (si aún no se aplicaron)
 # mysql -u root -p ticket_system < migrations/create_user_fcm_tokens.sql
 # node run-migration-fcm.js

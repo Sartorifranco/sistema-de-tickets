@@ -3,6 +3,7 @@ const pool = require('../config/db');
 const {
     BACAR_COMPANY_ID,
     BACAR_TICKET_DEPARTMENT_ID_LIST,
+    CIBERSEGURIDAD_DEPARTMENT_NAME,
     ALLOWED_PRIORITIES,
     CATALOG_CACHE_TTL_MS,
     BACARNET_INTEGRATION_SOURCE,
@@ -63,6 +64,28 @@ let catalogCache = { expiresAt: 0, data: null };
 function isAllowedDepartmentId(value) {
     const id = parseInt(value, 10);
     return BACAR_TICKET_DEPARTMENT_ID_LIST.includes(id);
+}
+
+let ciberSeguridadDeptCache = { expiresAt: 0, id: null };
+
+/** ID del departamento "Ciber Seguridad" de Bacar, o null si la migración no se corrió. */
+async function getCiberSeguridadDepartmentId() {
+    if (ciberSeguridadDeptCache.expiresAt > Date.now()) return ciberSeguridadDeptCache.id;
+    const [[row]] = await pool.execute(
+        `SELECT id FROM departments
+         WHERE UPPER(TRIM(name)) = ? AND company_id = ?
+         ORDER BY id LIMIT 1`,
+        [CIBERSEGURIDAD_DEPARTMENT_NAME, BACAR_COMPANY_ID]
+    );
+    ciberSeguridadDeptCache = { expiresAt: Date.now() + CATALOG_CACHE_TTL_MS, id: row ? row.id : null };
+    return ciberSeguridadDeptCache.id;
+}
+
+/** Áreas válidas para dar de alta: las del catálogo más "Ciber Seguridad" (solo alertas). */
+async function isAllowedCreateDepartmentId(departmentId) {
+    if (isAllowedDepartmentId(departmentId)) return true;
+    const ciberId = await getCiberSeguridadDepartmentId();
+    return ciberId !== null && ciberId === departmentId;
 }
 
 async function loadCatalog() {
@@ -165,7 +188,7 @@ const createBacarnetTicket = asyncHandler(async (req, res) => {
         res.status(400);
         throw new Error('title y description son obligatorios.');
     }
-    if (!isAllowedDepartmentId(departmentId)) {
+    if (Number.isNaN(departmentId) || !(await isAllowedCreateDepartmentId(departmentId))) {
         res.status(400);
         throw new Error('department_id no pertenece a las áreas operativas de Bacar.');
     }
