@@ -73,7 +73,7 @@ const getAdminDashboardMetrics = asyncHandler(async (req, res) => {
             FROM tickets t
             JOIN departments d ON t.department_id = d.id
             WHERE t.status IN ('open', 'in-progress')
-              AND UPPER(d.name) IN ('SOPORTE - IT', 'IMPLEMENTACIONES', 'MANTENIMIENTO', 'DESARROLLO')
+              AND UPPER(d.name) IN ('SOPORTE - IT', 'IMPLEMENTACIONES', 'MANTENIMIENTO', 'DESARROLLO', 'CIBER SEGURIDAD')
             GROUP BY d.name;
         `),
         pool.execute(`
@@ -203,6 +203,7 @@ const getAdminDashboardMetrics = asyncHandler(async (req, res) => {
         else if (row.departmentName.toUpperCase().includes('IMPLEMENTACIONES')) acc['Implementaciones'] = row.ticketCount;
         else if (row.departmentName.toUpperCase().includes('MANTENIMIENTO')) acc['Mantenimiento'] = row.ticketCount;
         else if (row.departmentName.toUpperCase().includes('DESARROLLO')) acc['Desarrollo'] = row.ticketCount;
+        else if (row.departmentName.toUpperCase().includes('CIBER SEGURIDAD')) acc['Ciber Seguridad'] = row.ticketCount;
         return acc;
     }, {});
 
