@@ -12,6 +12,7 @@ const {
     fromAddress,
 } = require('../utils/emailLayout');
 const { ticketUrlForRole } = require('./webPushService');
+const { getNewTicketEmailRecipients, getReplyEmailRecipients } = require('../utils/ticketEmailRouting');
 
 const PRIORITY_LABEL = { low: 'Baja', medium: 'Media', high: 'Alta', urgent: 'Urgente' };
 
@@ -82,31 +83,6 @@ async function enrichTicket(ticket) {
     };
 }
 
-function collectRecipients(recipients) {
-    const list = [];
-    const seen = new Set();
-
-    for (const u of recipients?.users || []) {
-        const email = u?.email != null ? String(u.email).trim() : '';
-        if (!email || !email.includes('@')) continue;
-        const key = email.toLowerCase();
-        if (seen.has(key)) continue;
-        seen.add(key);
-        list.push({ email, role: u.role, isExtra: false });
-    }
-
-    for (const raw of recipients?.extraEmails || []) {
-        const email = String(raw || '').trim();
-        if (!email || !email.includes('@')) continue;
-        const key = email.toLowerCase();
-        if (seen.has(key)) continue;
-        seen.add(key);
-        list.push({ email, role: null, isExtra: true });
-    }
-
-    return list;
-}
-
 function buttonForRecipient(ticketId, recipient) {
     if (recipient.isExtra) {
         const url = appUrl('/');
@@ -136,10 +112,11 @@ async function sendOne({ to, subject, title, intro, rows, bodyHtml, button, foot
 }
 
 /**
+ * Destinatarios según la tabla por área (utils/ticketEmailRouting.js).
  * @param {object} ticket
- * @param {{ users?: Array<{id, role, email}>, extraEmails?: string[] }} recipients
+ * @param {{ authorId?: number, equipmentRequest?: boolean }} opts
  */
-async function sendNewTicketEmail(ticket, recipients) {
+async function sendNewTicketEmail(ticket, opts = {}) {
     if (!isEmailConfigured()) {
         console.warn('[TicketEmail] Correo no configurado; omitido aviso de ticket nuevo.');
         return { sent: 0, skipped: true };
@@ -152,7 +129,7 @@ async function sendNewTicketEmail(ticket, recipients) {
         return { sent: 0, skipped: true };
     }
 
-    const addrs = collectRecipients(recipients);
+    const addrs = await getNewTicketEmailRecipients(ctx, opts);
     if (addrs.length === 0) return { sent: 0 };
 
     const creator = ctx.created_by || ctx.creator_name || ctx.requester_name || 'Usuario';
@@ -198,9 +175,9 @@ async function sendNewTicketEmail(ticket, recipients) {
 /**
  * @param {object} ticket
  * @param {{ text?: string, comment_text?: string, authorName?: string }} comment
- * @param {{ users?: Array<{id, role, email}>, extraEmails?: string[] }} recipients
+ * @param {{ authorId?: number, authorRole?: string }} opts
  */
-async function sendTicketReplyEmail(ticket, comment, recipients) {
+async function sendTicketReplyEmail(ticket, comment, opts = {}) {
     if (!isEmailConfigured()) {
         console.warn('[TicketEmail] Correo no configurado; omitido aviso de respuesta.');
         return { sent: 0, skipped: true };
@@ -213,7 +190,7 @@ async function sendTicketReplyEmail(ticket, comment, recipients) {
         return { sent: 0, skipped: true };
     }
 
-    const addrs = collectRecipients(recipients);
+    const addrs = await getReplyEmailRecipients(ctx, opts);
     if (addrs.length === 0) return { sent: 0 };
 
     const commentText = comment?.text ?? comment?.comment_text ?? '';

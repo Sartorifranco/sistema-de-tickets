@@ -206,7 +206,7 @@ const createTicket = asyncHandler(async (req, res) => {
     req.io.to('admin').to('agent').emit('dashboard_update', { message: `Nuevo ticket creado #${newTicketId}` });
 
     const message = `Nuevo ticket #${newTicketId} creado por ${creatorName}: "${title}"`;
-    const { users: alertUsers, extraEmails } = await getNewTicketRecipients(
+    const { users: alertUsers } = await getNewTicketRecipients(
         { department_id, id: newTicketId },
         loggedInUser.id,
         { equipmentRequest: !!equipmentRequest }
@@ -248,7 +248,7 @@ const createTicket = asyncHandler(async (req, res) => {
             category_id: finalCategoryId,
             created_by: creatorName,
         },
-        { users: alertUsers, extraEmails }
+        { authorId: loggedInUser.id, equipmentRequest: !!equipmentRequest }
     ).catch((err) => console.error('[TicketEmail] Nuevo ticket:', err.message));
 
     let authorization = null;
@@ -833,7 +833,7 @@ const addCommentToTicket = asyncHandler(async (req, res) => {
             ? `Nuevo comentario del cliente en el ticket #${ticketId}: "${ticket.title}"`
             : `Un agente ha respondido a tu ticket #${ticketId}: "${ticket.title}"`;
 
-        const { users: alertUsers, extraEmails } = await getReplyRecipients(ticket, commenterId, commenterRole);
+        const { users: alertUsers } = await getReplyRecipients(ticket, commenterId, commenterRole);
 
         for (const user of alertUsers) {
             const [result] = await pool.execute(
@@ -863,7 +863,7 @@ const addCommentToTicket = asyncHandler(async (req, res) => {
         sendTicketReplyEmail(
             ticket,
             { text: safeHtml, authorName: commenterName },
-            { users: alertUsers, extraEmails }
+            { authorId: commenterId, authorRole: commenterRole }
         ).catch((err) => console.error('[TicketEmail] Respuesta:', err.message));
     }
     

@@ -181,4 +181,5 @@ module.exports = {
     getReplyRecipients,
     CLIENT_SIDE_ROLES,
     getMaintenanceAlertEmail,
+    hasEquipmentRequest,
 };
