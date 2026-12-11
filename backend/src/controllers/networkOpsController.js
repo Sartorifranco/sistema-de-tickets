@@ -3,9 +3,10 @@ const {
     ALLOWED_RECURSOS,
     fetchNetworkOpsResource,
     getBaseUrl,
+    getApiToken,
     isAllowedRecurso,
 } = require('../services/networkOpsService');
-const { getClientIp, isInternalNetworkRequest, getAllowedCidrs } = require('../utils/clientIp');
+const { getClientIp, isInternalNetworkRequest } = require('../utils/clientIp');
 
 function resolveUsuarioLabel(user) {
     if (!user) return '';
@@ -13,27 +14,20 @@ function resolveUsuarioLabel(user) {
 }
 
 /**
- * @desc    Indica si el cliente puede ver el módulo (permiso ya chequeado en ruta)
+ * @desc    El módulo está disponible (red interna y permiso ya chequeados en la ruta)
  * @route   GET /api/network-ops/access
  */
 const getNetworkOpsAccess = asyncHandler(async (req, res) => {
-    const internal = isInternalNetworkRequest(req);
-    const clientIp = getClientIp(req);
-    const tokenConfigured = Boolean((process.env.N8N_NETWORK_OPS_API_TOKEN || '').trim());
-
     res.status(200).json({
         success: true,
-        allowed: internal,
-        internalNetwork: internal,
-        clientIp,
-        allowedCidrs: getAllowedCidrs(),
+        allowed: true,
+        internalNetwork: true,
+        clientIp: getClientIp(req),
         recursos: ALLOWED_RECURSOS,
-        tokenConfigured,
+        tokenConfigured: Boolean(getApiToken()),
         baseUrlConfigured: Boolean(getBaseUrl()),
-        code: internal ? 'OK' : 'EXTERNAL_NETWORK',
-        message: internal
-            ? 'Acceso permitido desde red interna / VPN.'
-            : 'Este módulo solo está disponible desde la red interna o la VPN de Bacar.',
+        code: 'OK',
+        message: 'Acceso permitido desde red interna / VPN.',
     });
 });
 

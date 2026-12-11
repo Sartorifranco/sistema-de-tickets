@@ -13,17 +13,14 @@ const staffNetworkOps = authorizeAccess(['admin', 'agent'], {
     adminPermissions: [P.MONITORING_NETWORK_OPS],
 });
 
-// Chequeo de acceso (IP) sin exigir red interna: sirve para ocultar/mostrar el módulo en el front
+// Desde IP pública todo el módulo responde 404 (incluso sin sesión).
+router.use(requireInternalNetwork);
+
+// El front lo usa para mostrar el módulo en el menú: 200 = disponible, 404 = no existe.
 router.get('/access', authenticateToken, staffNetworkOps, getNetworkOpsAccess);
 
-router.get('/', authenticateToken, staffNetworkOps, requireInternalNetwork, listNetworkOpsRecursos);
+router.get('/', authenticateToken, staffNetworkOps, listNetworkOpsRecursos);
 
-router.get(
-    '/:recurso',
-    authenticateToken,
-    staffNetworkOps,
-    requireInternalNetwork,
-    getNetworkOpsResource
-);
+router.get('/:recurso', authenticateToken, staffNetworkOps, getNetworkOpsResource);
 
 module.exports = router;
