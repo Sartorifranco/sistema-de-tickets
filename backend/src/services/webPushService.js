@@ -40,11 +40,12 @@ function ticketUrlForRole(role, ticketId) {
  * @param {object} data - { ticketId, url, kind: 'ticket'|'security', etc }
  */
 async function sendWebPushToUsers(userIds, title, body, data = {}) {
-    if (!userIds || userIds.length === 0) return;
+    // Devuelve { sent, reason } para quien necesite saber si salió (la prueba del asistente).
+    if (!userIds || userIds.length === 0) return { sent: 0, reason: 'sin_destinatarios' };
     ensureVapid();
     if (!initialized) {
         console.warn('[WebPush] No enviado: configure VAPID_PRIVATE_KEY en .env');
-        return;
+        return { sent: 0, reason: 'sin_vapid' };
     }
 
     try {
@@ -59,7 +60,7 @@ async function sendWebPushToUsers(userIds, title, body, data = {}) {
         );
         if (rows.length === 0) {
             console.warn('[WebPush] No enviado: ningún usuario con push_enabled y suscripción Web Push.');
-            return;
+            return { sent: 0, reason: 'sin_suscripcion' };
         }
 
         const kind = data.kind || (data.ticketId ? 'ticket' : undefined);
@@ -89,6 +90,7 @@ async function sendWebPushToUsers(userIds, title, body, data = {}) {
                 await webpush.sendNotification(sub, payload);
                 return { ok: true };
             } catch (err) {
+                console.warn(`[WebPush] Falló el envío al usuario ${row.user_id} (HTTP ${err.statusCode || '-'}): ${err.body || err.message}`);
                 if (err.statusCode === 410 || err.statusCode === 404) {
                     await pool.execute('DELETE FROM user_web_push_subscriptions WHERE endpoint = ?', [row.endpoint]);
                 }
@@ -99,8 +101,10 @@ async function sendWebPushToUsers(userIds, title, body, data = {}) {
         const results = await Promise.all(sendPromises);
         const ok = results.filter((r) => r.ok).length;
         if (ok > 0) console.log(`[WebPush] Enviadas ${ok} notificaciones nativas: "${title}"`);
+        return { sent: ok, reason: ok > 0 ? null : 'envio_fallido' };
     } catch (err) {
         console.error('[WebPush] Error:', err.message);
+        return { sent: 0, reason: 'error' };
     }
 }
 

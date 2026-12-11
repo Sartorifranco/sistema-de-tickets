@@ -343,9 +343,9 @@ const AlertSetupWizard: React.FC = () => {
         setInfo(null);
         setShowPushHelp(false);
         try {
-            if (!(await hasLocalPushSubscription())) {
-                await subscribeUserToPush();
-            }
+            // Siempre se vuelve a registrar: así el servidor tiene la suscripción vigente
+            // y activa push_enabled aunque el usuario lo hubiera apagado antes.
+            await subscribeUserToPush();
             await api.post('/api/notifications/test');
             setPushTried(true);
             setInfo('Notificación de prueba enviada. Mirá abajo a la derecha en Windows.');
