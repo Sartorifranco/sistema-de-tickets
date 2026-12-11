@@ -525,24 +525,24 @@ const AdminDashboard: React.FC = () => {
                     <div className={`lg:col-span-3 ${clCard} p-6 min-w-0`}>
                         <h2 className="text-xl font-bold mb-4 border-b border-gray-100 pb-2 text-slate-900">Estado por Área (Tickets Activos)</h2>
                         <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
-                             <button type="button" onClick={() => handleCardClick('department', 'Soporte - IT')} className="text-center p-4 bg-gray-50 rounded-xl border border-gray-100 hover:bg-gray-100/80 transition-colors cursor-pointer min-w-0">
-                                <h4 className="font-bold text-gray-700 break-words">Soporte - IT</h4>
+                             <button type="button" onClick={() => handleCardClick('department', 'Soporte - IT')} className="text-center px-2 py-4 bg-gray-50 rounded-xl border border-gray-100 hover:bg-gray-100/80 transition-colors cursor-pointer min-w-0">
+                                <h4 className="text-sm leading-tight font-bold text-gray-700 break-words hyphens-auto">Soporte - IT</h4>
                                 <p className="text-4xl font-bold text-red-600 mt-2">{metrics.departmentCounts['Soporte - IT'] || 0}</p>
                             </button>
-                            <button type="button" onClick={() => handleCardClick('department', 'Implementaciones')} className="text-center p-4 bg-gray-50 rounded-xl border border-gray-100 hover:bg-gray-100/80 transition-colors cursor-pointer min-w-0">
-                                <h4 className="font-bold text-gray-700 break-words">Implementaciones</h4>
+                            <button type="button" onClick={() => handleCardClick('department', 'Implementaciones')} className="text-center px-2 py-4 bg-gray-50 rounded-xl border border-gray-100 hover:bg-gray-100/80 transition-colors cursor-pointer min-w-0">
+                                <h4 className="text-sm leading-tight font-bold text-gray-700 break-words hyphens-auto">Implementaciones</h4>
                                 <p className="text-4xl font-bold text-red-600 mt-2">{metrics.departmentCounts['Implementaciones'] || 0}</p>
                             </button>
-                            <button type="button" onClick={() => handleCardClick('department', 'Mantenimiento')} className="text-center p-4 bg-gray-50 rounded-xl border border-gray-100 hover:bg-gray-100/80 transition-colors cursor-pointer min-w-0">
-                                <h4 className="font-bold text-gray-700 break-words">Mantenimiento</h4>
+                            <button type="button" onClick={() => handleCardClick('department', 'Mantenimiento')} className="text-center px-2 py-4 bg-gray-50 rounded-xl border border-gray-100 hover:bg-gray-100/80 transition-colors cursor-pointer min-w-0">
+                                <h4 className="text-sm leading-tight font-bold text-gray-700 break-words hyphens-auto">Mantenimiento</h4>
                                 <p className="text-4xl font-bold text-red-600 mt-2">{metrics.departmentCounts['Mantenimiento'] || 0}</p>
                             </button>
-                            <button type="button" onClick={() => handleCardClick('department', 'Desarrollo')} className="text-center p-4 rounded-xl border border-violet-300/80 bg-gradient-to-br from-violet-50 to-indigo-50 hover:from-violet-100 hover:to-indigo-100 transition-colors cursor-pointer shadow-sm min-w-0">
-                                <h4 className="font-bold text-indigo-950 break-words">Desarrollo</h4>
+                            <button type="button" onClick={() => handleCardClick('department', 'Desarrollo')} className="text-center px-2 py-4 rounded-xl border border-violet-300/80 bg-gradient-to-br from-violet-50 to-indigo-50 hover:from-violet-100 hover:to-indigo-100 transition-colors cursor-pointer shadow-sm min-w-0">
+                                <h4 className="text-sm leading-tight font-bold text-indigo-950 break-words hyphens-auto">Desarrollo</h4>
                                 <p className="text-4xl font-bold text-violet-700 mt-2">{metrics.departmentCounts['Desarrollo'] || 0}</p>
                             </button>
-                            <button type="button" onClick={() => handleCardClick('department', 'Ciber Seguridad')} className="text-center p-4 rounded-xl border border-emerald-300/80 bg-gradient-to-br from-emerald-50 to-teal-50 hover:from-emerald-100 hover:to-teal-100 transition-colors cursor-pointer shadow-sm min-w-0">
-                                <h4 className="font-bold text-emerald-950 break-words">Ciber Seguridad</h4>
+                            <button type="button" onClick={() => handleCardClick('department', 'Ciber Seguridad')} className="text-center px-2 py-4 rounded-xl border border-emerald-300/80 bg-gradient-to-br from-emerald-50 to-teal-50 hover:from-emerald-100 hover:to-teal-100 transition-colors cursor-pointer shadow-sm min-w-0">
+                                <h4 className="text-sm leading-tight font-bold text-emerald-950 break-words hyphens-auto">Ciber Seguridad</h4>
                                 <p className="text-4xl font-bold text-emerald-700 mt-2">{metrics.departmentCounts['Ciber Seguridad'] || 0}</p>
                             </button>
                         </div>
