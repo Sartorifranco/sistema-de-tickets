@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'react-toastify';
@@ -11,6 +11,7 @@ import { canAccessPurchasingModule } from '../../config/purchasingFeatureFlag';
 import { PERMISSION_KEYS as P } from '../../constants/permissions';
 import { hasPermission } from '../../utils/permissions';
 import { useSystemModules } from '../../context/SystemModulesContext';
+import api from '../../config/axiosConfig';
 import { isWorldCupThemeActive } from '../../config/worldCupTheme';
 import { isChristmasThemeActive } from '../../config/christmasTheme';
 import {
@@ -32,6 +33,24 @@ const Layout: React.FC = () => {
     const { user, logout } = useAuth();
     const { isModuleEnabled } = useSystemModules();
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+    // Operaciones de Red: además del permiso, el backend tiene que confirmar que la
+    // conexión viene de la red interna/VPN (desde afuera responde 404 y no se muestra).
+    const canRequestNetworkOps =
+        (user?.role === 'admin' || user?.role === 'agent') &&
+        isModuleEnabled('monitoring') &&
+        hasPermission(user, P.MONITORING_NETWORK_OPS);
+    const [networkOpsAvailable, setNetworkOpsAvailable] = useState(false);
+    useEffect(() => {
+        if (!canRequestNetworkOps) {
+            setNetworkOpsAvailable(false);
+            return;
+        }
+        let cancelled = false;
+        api.get('/api/network-ops/access')
+            .then(() => { if (!cancelled) setNetworkOpsAvailable(true); })
+            .catch(() => { if (!cancelled) setNetworkOpsAvailable(false); });
+        return () => { cancelled = true; };
+    }, [canRequestNetworkOps]);
     const christmas = isChristmasThemeActive();
     const worldCup = !christmas && isWorldCupThemeActive();
 
@@ -76,7 +95,7 @@ const Layout: React.FC = () => {
                         {isModuleEnabled('monitoring') && hasPermission(user, P.MONITORING_REALTIME) && (
                             <li><NavLink to="/admin/monitoreo" className={getLinkClassName}><Activity className={iconClass} />Monitoreo en Tiempo Real</NavLink></li>
                         )}
-                        {isModuleEnabled('monitoring') && hasPermission(user, P.MONITORING_NETWORK_OPS) && (
+                        {networkOpsAvailable && (
                             <li><NavLink to="/admin/red" className={getLinkClassName}><Radio className={iconClass} />Operaciones de Red</NavLink></li>
                         )}
                         {isModuleEnabled('locations') && hasPermission(user, P.LOCATIONS_MANAGE) && (
@@ -120,7 +139,7 @@ const Layout: React.FC = () => {
                         {isModuleEnabled('monitoring') && hasPermission(user, P.MONITORING_REALTIME) && (
                             <li><NavLink to="/agent/monitoreo" className={getLinkClassName}><Activity className={iconClass} />Monitoreo en Tiempo Real</NavLink></li>
                         )}
-                        {isModuleEnabled('monitoring') && hasPermission(user, P.MONITORING_NETWORK_OPS) && (
+                        {networkOpsAvailable && (
                             <li><NavLink to="/agent/red" className={getLinkClassName}><Radio className={iconClass} />Operaciones de Red</NavLink></li>
                         )}
                         {isModuleEnabled('reports') && hasPermission(user, P.REPORTS_VIEW) && (

@@ -185,6 +185,7 @@ const NetworkOpsPage: React.FC = () => {
     const [data, setData] = useState<unknown>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [notFound, setNotFound] = useState(false);
 
     const loadAccess = useCallback(async () => {
         const response = await api.get('/api/network-ops/access');
@@ -210,7 +211,13 @@ const NetworkOpsPage: React.FC = () => {
             }
             await loadResource(recurso);
         } catch (err) {
-            setError(extractErrorMessage(err));
+            const status = (err as { response?: { status?: number } })?.response?.status;
+            if (status === 404) {
+                // Fuera de la red interna/VPN el módulo no existe.
+                setNotFound(true);
+            } else {
+                setError(extractErrorMessage(err));
+            }
             setData(null);
         } finally {
             setIsLoading(false);
@@ -218,10 +225,20 @@ const NetworkOpsPage: React.FC = () => {
     }, [loadAccess, loadResource, recurso]);
 
     useEffect(() => {
+        if (notFound) return undefined;
         refresh();
         const interval = setInterval(refresh, POLL_INTERVAL_MS);
         return () => clearInterval(interval);
-    }, [refresh]);
+    }, [refresh, notFound]);
+
+    if (notFound) {
+        return (
+            <div className="container mx-auto p-8 text-center text-slate-600">
+                <h1 className="text-2xl font-bold text-slate-900">Página no encontrada</h1>
+                <p className="mt-2">La página que buscás no existe.</p>
+            </div>
+        );
+    }
 
     const blockedExternal = access && !access.allowed;
 

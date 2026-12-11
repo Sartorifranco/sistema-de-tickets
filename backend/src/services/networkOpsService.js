@@ -13,8 +13,9 @@ function getBaseUrl() {
     ).trim();
 }
 
+/** VICTOR_BRAVO_API_TOKEN (nombre nuevo) o N8N_NETWORK_OPS_API_TOKEN (anterior). */
 function getApiToken() {
-    return (process.env.N8N_NETWORK_OPS_API_TOKEN || '').trim();
+    return (process.env.VICTOR_BRAVO_API_TOKEN || process.env.N8N_NETWORK_OPS_API_TOKEN || '').trim();
 }
 
 function getTimeoutMs() {
@@ -41,7 +42,7 @@ async function fetchNetworkOpsResource(recurso, usuarioLabel) {
     const token = getApiToken();
     if (!token) {
         const err = new Error(
-            'Falta N8N_NETWORK_OPS_API_TOKEN en el .env del backend (token de tickets para Victor Bravo).'
+            'Falta VICTOR_BRAVO_API_TOKEN en el .env del backend (token de tickets para Victor Bravo).'
         );
         err.code = 'TOKEN_MISSING';
         err.statusCode = 503;
