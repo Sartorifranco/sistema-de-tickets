@@ -6,6 +6,7 @@ import { Home, User, Users, Building, MapPin, AlertTriangle, Ticket, BarChart3, 
 import NotificationBell from '../NotificationBell/NotificationBell';
 import FcmTokenHandler from '../FcmTokenHandler/FcmTokenHandler';
 import PushNotificationButton from '../PushNotificationButton/PushNotificationButton';
+import AlertSetupWizard from '../Setup/AlertSetupWizard';
 import { canAccessPurchasingModule } from '../../config/purchasingFeatureFlag';
 import { PERMISSION_KEYS as P } from '../../constants/permissions';
 import { hasPermission } from '../../utils/permissions';
@@ -188,6 +189,7 @@ const Layout: React.FC = () => {
     return (
         <>
             <FcmTokenHandler />
+            <AlertSetupWizard />
         <div className={`flex h-screen overflow-hidden bg-slate-50 font-sans antialiased ${christmas ? 'xmas-layout-festive xmas-root' : worldCup ? 'wc-layout-festive wc-argentina-root' : ''}`}>
             <aside className={`fixed inset-y-0 left-0 z-40 w-64 h-full bg-white border-r border-gray-100 text-gray-800 flex flex-col shadow-sm 
                                 transform transition-transform duration-300 ease-in-out 
