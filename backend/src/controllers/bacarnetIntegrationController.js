@@ -573,7 +573,7 @@ const updateBacarnetTicketEstado = asyncHandler(async (req, res) => {
     if (newStatus === 'closed') {
         await pool.execute('UPDATE tickets SET status = ?, closed_at = NOW() WHERE id = ?', [newStatus, ticket.id]);
     } else {
-        await pool.execute('UPDATE tickets SET status = ? WHERE id = ?', [newStatus, ticket.id]);
+        await pool.execute('UPDATE tickets SET status = ?, closed_at = NULL WHERE id = ?', [newStatus, ticket.id]);
     }
 
     if (req.io && typeof req.io.to === 'function') {

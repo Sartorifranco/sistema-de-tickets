@@ -70,6 +70,9 @@ node scripts/run-treasury-machines-migration.js
 # Multi-agentes en tickets + ticket automático de mantenimiento depositarios
 node scripts/run-ticket-assignees-migration.js
 
+# Tiempos de asignación y primera respuesta (assigned_at / first_response_at)
+node scripts/run-ticket-response-times-migration.js
+
 # Problemáticas: orden, ocultar sin borrar y prioridad sugerida (idempotente)
 node scripts/run-problems-customization-migration.js
 

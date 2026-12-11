@@ -166,8 +166,9 @@ const createTicket = asyncHandler(async (req, res) => {
             subcategoria, es_tarea_interna, horas_estimadas, horas_reales,
             telefono_contacto,
             github_repo,
-            assigned_to_user_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            assigned_to_user_id,
+            assigned_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${finalAssignedTo ? 'NOW()' : 'NULL'})`,
         [
             finalUserId,
             title,
@@ -669,6 +670,9 @@ const updateTicketStatus = asyncHandler(async (req, res) => {
     let updateQuery = 'UPDATE tickets SET status = ? WHERE id = ?';
     if (newStatus === 'resolved' || newStatus === 'closed') {
         updateQuery = 'UPDATE tickets SET status = ?, closed_at = NOW() WHERE id = ?';
+    } else {
+        // Reabierto o vuelto a trabajar: deja de contar como cerrado en los reportes.
+        updateQuery = 'UPDATE tickets SET status = ?, closed_at = NULL WHERE id = ?';
     }
     await pool.execute(updateQuery, [newStatus, ticketId]);
 
@@ -716,7 +720,10 @@ const assignTicketToSelf = asyncHandler(async (req, res) => {
     const { id: agentId, first_name, last_name, username } = req.user;
     const agentName = (first_name && last_name) ? `${first_name} ${last_name}` : username;
 
-    const [result] = await pool.execute("UPDATE tickets SET assigned_to_user_id = ?, status = 'in-progress' WHERE id = ? AND status = 'open'", [agentId, ticketId]);
+    const [result] = await pool.execute(
+        "UPDATE tickets SET assigned_to_user_id = ?, assigned_at = NOW(), status = 'in-progress' WHERE id = ? AND status = 'open'",
+        [agentId, ticketId]
+    );
     
     if (result.affectedRows > 0) {
         try {
@@ -760,7 +767,10 @@ const reassignTicket = asyncHandler(async (req, res) => {
         nextAssignees = [parseInt(newAgentId, 10), ...others];
         await syncTicketAssignees(ticketId, nextAssignees);
     } catch (err) {
-        await pool.execute('UPDATE tickets SET assigned_to_user_id = ? WHERE id = ?', [newAgentId, ticketId]);
+        await pool.execute(
+            'UPDATE tickets SET assigned_to_user_id = ?, assigned_at = NOW() WHERE id = ?',
+            [newAgentId, ticketId]
+        );
         console.warn('No se pudo sincronizar ticket_assignees en reassign:', err.message);
     }
 
@@ -821,6 +831,18 @@ const addCommentToTicket = asyncHandler(async (req, res) => {
     const finalIsInternal = !['client', 'boss', 'purchasing'].includes(commenterRole) && (is_internal === true || is_internal === 'true' || is_internal === 1);
 
     await pool.execute('INSERT INTO comments (ticket_id, user_id, comment_text, is_internal) VALUES (?, ?, ?, ?)', [ticketId, commenterId, safeHtml, finalIsInternal]);
+
+    const ticketCreatorId = accessRows[0].user_id;
+    const isStaffFirstResponse =
+        !finalIsInternal &&
+        ['admin', 'agent'].includes(commenterRole) &&
+        commenterId !== ticketCreatorId;
+    if (isStaffFirstResponse) {
+        await pool.execute(
+            'UPDATE tickets SET first_response_at = COALESCE(first_response_at, NOW()) WHERE id = ?',
+            [ticketId]
+        );
+    }
 
     if (!finalIsInternal) {
         const [ticketRows] = await pool.execute(
