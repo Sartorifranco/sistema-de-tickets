@@ -14,8 +14,34 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
     return outputArray;
 }
 
+export function isPushSupported(): boolean {
+    return typeof window !== 'undefined'
+        && 'serviceWorker' in navigator
+        && 'PushManager' in window
+        && typeof Notification !== 'undefined';
+}
+
+export function getNotificationPermission(): NotificationPermission | 'unsupported' {
+    if (typeof Notification === 'undefined') return 'unsupported';
+    return Notification.permission;
+}
+
+/** true si este navegador ya tiene una PushSubscription local. */
+export async function hasLocalPushSubscription(): Promise<boolean> {
+    if (!isPushSupported()) return false;
+    try {
+        const registration = await navigator.serviceWorker.getRegistration('/sw.js')
+            || await navigator.serviceWorker.getRegistration();
+        if (!registration) return false;
+        const subscription = await registration.pushManager.getSubscription();
+        return Boolean(subscription);
+    } catch {
+        return false;
+    }
+}
+
 export const subscribeUserToPush = async () => {
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    if (!isPushSupported()) {
         throw new Error('El navegador no soporta notificaciones Push.');
     }
 

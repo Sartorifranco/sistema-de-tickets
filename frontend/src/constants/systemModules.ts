@@ -35,7 +35,8 @@ export const SYSTEM_MODULES: SystemModuleDef[] = [
     {
         key: 'monitoring',
         label: 'Monitoreo',
-        description: 'Monitoreo de equipos HWAgente y monitoreo en tiempo real.',
+        description:
+            'Monitoreo de equipos HWAgente, tiempo real y operaciones de red IT (Victor Bravo).',
     },
     {
         key: 'locations',

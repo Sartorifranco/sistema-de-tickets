@@ -3,6 +3,7 @@ const pool = require('../config/db');
 const {
     BACAR_COMPANY_ID,
     BACAR_TICKET_DEPARTMENT_ID_LIST,
+    CIBERSEGURIDAD_DEPARTMENT_NAME,
     ALLOWED_PRIORITIES,
     CATALOG_CACHE_TTL_MS,
     BACARNET_INTEGRATION_SOURCE,
@@ -22,6 +23,13 @@ const {
     closeBacarnetTicketComplete,
     loadUserById,
 } = require('../services/bacarnetWorkflowService');
+const { sendPushToUsers } = require('../services/pushNotificationService');
+const { sendWebPushToUsers } = require('../services/webPushService');
+const {
+    getNewTicketRecipients,
+    getReplyRecipients,
+} = require('../utils/alertRecipients');
+const { sendNewTicketEmail, sendTicketReplyEmail } = require('../services/ticketEmailService');
 
 async function ownedTicket(res, ticketId, requesterEmail) {
     try {
@@ -56,6 +64,28 @@ let catalogCache = { expiresAt: 0, data: null };
 function isAllowedDepartmentId(value) {
     const id = parseInt(value, 10);
     return BACAR_TICKET_DEPARTMENT_ID_LIST.includes(id);
+}
+
+let ciberSeguridadDeptCache = { expiresAt: 0, id: null };
+
+/** ID del departamento "Ciber Seguridad" de Bacar, o null si la migración no se corrió. */
+async function getCiberSeguridadDepartmentId() {
+    if (ciberSeguridadDeptCache.expiresAt > Date.now()) return ciberSeguridadDeptCache.id;
+    const [[row]] = await pool.execute(
+        `SELECT id FROM departments
+         WHERE UPPER(TRIM(name)) = ? AND company_id = ?
+         ORDER BY id LIMIT 1`,
+        [CIBERSEGURIDAD_DEPARTMENT_NAME, BACAR_COMPANY_ID]
+    );
+    ciberSeguridadDeptCache = { expiresAt: Date.now() + CATALOG_CACHE_TTL_MS, id: row ? row.id : null };
+    return ciberSeguridadDeptCache.id;
+}
+
+/** Áreas válidas para dar de alta: las del catálogo más "Ciber Seguridad" (solo alertas). */
+async function isAllowedCreateDepartmentId(departmentId) {
+    if (isAllowedDepartmentId(departmentId)) return true;
+    const ciberId = await getCiberSeguridadDepartmentId();
+    return ciberId !== null && ciberId === departmentId;
 }
 
 async function loadCatalog() {
@@ -158,7 +188,7 @@ const createBacarnetTicket = asyncHandler(async (req, res) => {
         res.status(400);
         throw new Error('title y description son obligatorios.');
     }
-    if (!isAllowedDepartmentId(departmentId)) {
+    if (Number.isNaN(departmentId) || !(await isAllowedCreateDepartmentId(departmentId))) {
         res.status(400);
         throw new Error('department_id no pertenece a las áreas operativas de Bacar.');
     }
@@ -224,6 +254,54 @@ const createBacarnetTicket = asyncHandler(async (req, res) => {
             message: `Nuevo ticket creado #${stTicketId} (Bacarnet)`,
         });
     }
+
+    const creatorLabel = nombre || user.username || emailNorm;
+    const message = `Nuevo ticket #${stTicketId} creado por ${creatorLabel}: "${ticketTitle}"`;
+    const { users: alertUsers } = await getNewTicketRecipients(
+        { id: stTicketId, department_id: departmentId },
+        user.id
+    );
+
+    for (const alertUser of alertUsers) {
+        const [notificationResult] = await pool.execute(
+            'INSERT INTO notifications (user_id, message, type, related_id, related_type) VALUES (?, ?, ?, ?, ?)',
+            [alertUser.id, message, 'ticket_created', stTicketId, 'ticket']
+        );
+        const [[newNotification]] = await pool.execute(
+            'SELECT * FROM notifications WHERE id = ?',
+            [notificationResult.insertId]
+        );
+        if (newNotification && req.io && typeof req.io.to === 'function') {
+            req.io.to(`user-${alertUser.id}`).emit('new_notification', newNotification);
+        }
+    }
+
+    const pushUserIds = alertUsers
+        .filter((u) => u.push_enabled !== 0 && u.push_enabled !== false)
+        .map((u) => u.id);
+    if (pushUserIds.length > 0) {
+        sendPushToUsers(pushUserIds, 'Nuevo Ticket Creado', `Nuevo Ticket Creado: ${ticketTitle}`, {
+            ticketId: String(stTicketId),
+            kind: 'ticket',
+        }).catch(() => {});
+        sendWebPushToUsers(pushUserIds, 'Nuevo Ticket Creado', `Nuevo Ticket Creado: ${ticketTitle}`, {
+            ticketId: String(stTicketId),
+            kind: 'ticket',
+        }).catch(() => {});
+    }
+
+    sendNewTicketEmail(
+        {
+            id: stTicketId,
+            title: ticketTitle,
+            description: ticketDescription,
+            priority: finalPriority,
+            department_id: departmentId,
+            category_id: categoryId,
+            created_by: creatorLabel,
+        },
+        { authorId: user.id }
+    ).catch((err) => console.error('[TicketEmail] Bacarnet nuevo ticket:', err.message));
 
     return res.status(201).json({
         stTicketId,
@@ -298,6 +376,48 @@ const addBacarnetComment = asyncHandler(async (req, res) => {
             message: `Nuevo comentario en ticket #${ticket.id} (Bacarnet)`,
         });
     }
+
+    const authorRole = created.role || user.role || 'client';
+    const authorName =
+        created.first_name && created.last_name
+            ? `${created.first_name} ${created.last_name}`
+            : created.username || user.username || 'Usuario';
+    const message = `Nuevo comentario del cliente en el ticket #${ticket.id}: "${ticket.title}"`;
+    const { users: alertUsers } = await getReplyRecipients(ticket, user.id, authorRole);
+
+    for (const alertUser of alertUsers) {
+        const [notifResult] = await pool.execute(
+            'INSERT INTO notifications (user_id, message, type, related_id, related_type) VALUES (?, ?, ?, ?, ?)',
+            [alertUser.id, message, 'comment', ticket.id, 'ticket']
+        );
+        const [[newNotification]] = await pool.execute(
+            'SELECT * FROM notifications WHERE id = ?',
+            [notifResult.insertId]
+        );
+        if (newNotification && req.io && typeof req.io.to === 'function') {
+            req.io.to(`user-${alertUser.id}`).emit('new_notification', newNotification);
+        }
+    }
+
+    const pushUserIds = alertUsers
+        .filter((u) => u.push_enabled !== 0 && u.push_enabled !== false)
+        .map((u) => u.id);
+    if (pushUserIds.length > 0) {
+        sendPushToUsers(pushUserIds, 'Actualización en Ticket', `Actualización en Ticket #${ticket.id}`, {
+            ticketId: String(ticket.id),
+            kind: 'ticket',
+        }).catch(() => {});
+        sendWebPushToUsers(pushUserIds, 'Actualización en Ticket', `Actualización en Ticket #${ticket.id}`, {
+            ticketId: String(ticket.id),
+            kind: 'ticket',
+        }).catch(() => {});
+    }
+
+    sendTicketReplyEmail(
+        ticket,
+        { text: texto, authorName },
+        { authorId: user.id, authorRole }
+    ).catch((err) => console.error('[TicketEmail] Bacarnet respuesta:', err.message));
 
     return res.status(201).json({
         success: true,
@@ -476,7 +596,7 @@ const updateBacarnetTicketEstado = asyncHandler(async (req, res) => {
     if (newStatus === 'closed') {
         await pool.execute('UPDATE tickets SET status = ?, closed_at = NOW() WHERE id = ?', [newStatus, ticket.id]);
     } else {
-        await pool.execute('UPDATE tickets SET status = ? WHERE id = ?', [newStatus, ticket.id]);
+        await pool.execute('UPDATE tickets SET status = ?, closed_at = NULL WHERE id = ?', [newStatus, ticket.id]);
     }
 
     if (req.io && typeof req.io.to === 'function') {

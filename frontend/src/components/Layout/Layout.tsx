@@ -1,22 +1,31 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'react-toastify';
-import { Home, User, Users, Building, MapPin, AlertTriangle, Ticket, BarChart3, Landmark, Monitor, Activity, ShoppingCart, FileText, CheckCircle, PlusCircle, ClipboardList, Banknote, Settings } from 'lucide-react';
+import { Home, User, Users, Building, MapPin, AlertTriangle, Ticket, BarChart3, Landmark, Monitor, Activity, ShoppingCart, FileText, CheckCircle, PlusCircle, ClipboardList, Banknote, Settings, Radio } from 'lucide-react';
 import NotificationBell from '../NotificationBell/NotificationBell';
 import FcmTokenHandler from '../FcmTokenHandler/FcmTokenHandler';
 import PushNotificationButton from '../PushNotificationButton/PushNotificationButton';
+import AlertSetupWizard from '../Setup/AlertSetupWizard';
 import { canAccessPurchasingModule } from '../../config/purchasingFeatureFlag';
 import { PERMISSION_KEYS as P } from '../../constants/permissions';
 import { hasPermission } from '../../utils/permissions';
 import { useSystemModules } from '../../context/SystemModulesContext';
+import api from '../../config/axiosConfig';
 import { isWorldCupThemeActive } from '../../config/worldCupTheme';
+import { isChristmasThemeActive } from '../../config/christmasTheme';
 import {
     WorldCupAppConfetti,
     WorldCupAppCornerFlags,
     WorldCupHeaderRibbon,
     WorldCupSidebarFestive,
 } from '../Common/WorldCupArgentinaTheme';
+import {
+    ChristmasAppSnow,
+    ChristmasAppCorners,
+    ChristmasHeaderRibbon,
+    ChristmasSidebarFestive,
+} from '../Common/ChristmasTheme';
 
 const iconClass = 'w-5 h-5 flex-shrink-0';
 
@@ -24,7 +33,26 @@ const Layout: React.FC = () => {
     const { user, logout } = useAuth();
     const { isModuleEnabled } = useSystemModules();
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-    const worldCup = isWorldCupThemeActive();
+    // Operaciones de Red: además del permiso, el backend tiene que confirmar que la
+    // conexión viene de la red interna/VPN (desde afuera responde 404 y no se muestra).
+    const canRequestNetworkOps =
+        (user?.role === 'admin' || user?.role === 'agent') &&
+        isModuleEnabled('monitoring') &&
+        hasPermission(user, P.MONITORING_NETWORK_OPS);
+    const [networkOpsAvailable, setNetworkOpsAvailable] = useState(false);
+    useEffect(() => {
+        if (!canRequestNetworkOps) {
+            setNetworkOpsAvailable(false);
+            return;
+        }
+        let cancelled = false;
+        api.get('/api/network-ops/access')
+            .then(() => { if (!cancelled) setNetworkOpsAvailable(true); })
+            .catch(() => { if (!cancelled) setNetworkOpsAvailable(false); });
+        return () => { cancelled = true; };
+    }, [canRequestNetworkOps]);
+    const christmas = isChristmasThemeActive();
+    const worldCup = !christmas && isWorldCupThemeActive();
 
     const handleLogout = () => {
         logout();
@@ -67,6 +95,9 @@ const Layout: React.FC = () => {
                         {isModuleEnabled('monitoring') && hasPermission(user, P.MONITORING_REALTIME) && (
                             <li><NavLink to="/admin/monitoreo" className={getLinkClassName}><Activity className={iconClass} />Monitoreo en Tiempo Real</NavLink></li>
                         )}
+                        {networkOpsAvailable && (
+                            <li><NavLink to="/admin/red" className={getLinkClassName}><Radio className={iconClass} />Operaciones de Red</NavLink></li>
+                        )}
                         {isModuleEnabled('locations') && hasPermission(user, P.LOCATIONS_MANAGE) && (
                             <li><NavLink to="/admin/ubicaciones" className={getLinkClassName}><MapPin className={iconClass} />Ubicaciones</NavLink></li>
                         )}
@@ -107,6 +138,9 @@ const Layout: React.FC = () => {
                         )}
                         {isModuleEnabled('monitoring') && hasPermission(user, P.MONITORING_REALTIME) && (
                             <li><NavLink to="/agent/monitoreo" className={getLinkClassName}><Activity className={iconClass} />Monitoreo en Tiempo Real</NavLink></li>
+                        )}
+                        {networkOpsAvailable && (
+                            <li><NavLink to="/agent/red" className={getLinkClassName}><Radio className={iconClass} />Operaciones de Red</NavLink></li>
                         )}
                         {isModuleEnabled('reports') && hasPermission(user, P.REPORTS_VIEW) && (
                             <li><NavLink to="/reports" className={getLinkClassName}><BarChart3 className={iconClass} />Reportes</NavLink></li>
@@ -180,12 +214,14 @@ const Layout: React.FC = () => {
     return (
         <>
             <FcmTokenHandler />
-        <div className={`flex h-screen overflow-hidden bg-slate-50 font-sans antialiased ${worldCup ? 'wc-layout-festive wc-argentina-root' : ''}`}>
+            <AlertSetupWizard />
+        <div className={`flex h-screen overflow-hidden bg-slate-50 font-sans antialiased ${christmas ? 'xmas-layout-festive xmas-root' : worldCup ? 'wc-layout-festive wc-argentina-root' : ''}`}>
             <aside className={`fixed inset-y-0 left-0 z-40 w-64 h-full bg-white border-r border-gray-100 text-gray-800 flex flex-col shadow-sm 
                                 transform transition-transform duration-300 ease-in-out 
                                 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} 
                                 md:relative md:translate-x-0`}>
                 <div className="flex-shrink-0 p-4 flex flex-col justify-center items-center border-b border-gray-100 min-h-[5rem] bg-white">
+                    {christmas && <ChristmasSidebarFestive />}
                     {worldCup && <WorldCupSidebarFestive />}
                     <img src="/images/logo-b-sola.png" alt="BACAR Logo" className="h-12 w-auto" />
                 </div>
@@ -209,6 +245,7 @@ const Layout: React.FC = () => {
                         </svg>
                     </button>
 
+                    {christmas && <ChristmasHeaderRibbon userName={user?.username} />}
                     {worldCup && <WorldCupHeaderRibbon userName={user?.username} />}
 
                     <div className="flex items-center gap-3 ml-auto flex-shrink-0">
@@ -221,6 +258,12 @@ const Layout: React.FC = () => {
                 </header>
                 
                 <main className="relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden bg-slate-50 p-4 md:p-6">
+                    {christmas && (
+                        <>
+                            <ChristmasAppSnow />
+                            <ChristmasAppCorners />
+                        </>
+                    )}
                     {worldCup && (
                         <>
                             <WorldCupAppConfetti />

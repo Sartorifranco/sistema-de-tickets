@@ -13,6 +13,8 @@ const jwt = require('jsonwebtoken');
 dotenv.config();
 
 const app = express();
+// Necesario para leer IP real detrás de Caddy/Nginx (x-forwarded-for) en chequeos de red interna/VPN
+app.set('trust proxy', 1);
 const server = http.createServer(app);
 
 // --- 2. CONFIGURACIÓN ROBUSTA DE CORS ---
@@ -102,12 +104,14 @@ app.use('/api/companies', companyRoutes);
 app.use('/api/depositarios', depositarioRoutes);
 app.use('/api/treasury-machines', require('./routes/treasuryMachineRoutes'));
 app.use('/api/monitoring', require('./routes/monitoringRoutes'));
+app.use('/api/network-ops', require('./routes/networkOpsRoutes'));
 app.use('/api/ai', aiRoutes);
 app.use('/api/developer', require('./routes/developerRoutes'));
 app.use('/api/purchases', require('./routes/purchaseRoutes'));
 app.use('/api/suppliers', require('./routes/supplierRoutes'));
 app.use('/api/system-modules', require('./routes/systemModuleRoutes'));
 app.use('/api/authorizations', require('./routes/ticketAuthorizationRoutes'));
+app.use('/api/alert-setup', require('./routes/alertSetupRoutes'));
 
 // ✅ RUTAS PÚBLICAS (Para registro sin token)
 app.use('/api/integrations/bacarnet', require('./routes/bacarnetIntegrationRoutes'));

@@ -21,6 +21,7 @@ const PERMISSION_KEYS = {
     DEPOSITARIOS_MANAGE: 'depositarios.manage',
     MONITORING_EQUIPOS: 'monitoring.equipos',
     MONITORING_REALTIME: 'monitoring.realtime',
+    MONITORING_NETWORK_OPS: 'monitoring.network_ops',
     LOCATIONS_MANAGE: 'locations.manage',
     PROBLEMS_MANAGE: 'problems.manage',
     REPORTS_VIEW: 'reports.view',
@@ -93,6 +94,10 @@ const PERMISSION_GROUPS = [
         permissions: [
             { key: PERMISSION_KEYS.MONITORING_EQUIPOS, label: 'Monitoreo de equipos' },
             { key: PERMISSION_KEYS.MONITORING_REALTIME, label: 'Monitoreo en tiempo real' },
+            {
+                key: PERMISSION_KEYS.MONITORING_NETWORK_OPS,
+                label: 'Operaciones de red (IT / Victor Bravo)',
+            },
         ],
     },
     {

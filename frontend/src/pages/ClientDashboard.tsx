@@ -8,6 +8,7 @@ import { clCard, priorityPillClass } from '../utils/cleanLightUi';
 import { ticketPriorityTranslations } from '../utils/traslations';
 import { formatLocalDate } from '../utils/dateFormatter';
 import { WorldCupDashboardBanner } from '../components/Common/WorldCupArgentinaTheme';
+import { ChristmasDashboardBanner } from '../components/Common/ChristmasTheme';
 import { ArrowRight, CheckCircle2, Clock, Hourglass, Ticket } from 'lucide-react';
 
 interface ClientWork {
@@ -79,6 +80,7 @@ const ClientDashboard: React.FC = () => {
 
     return (
         <div className="container mx-auto p-4 sm:p-6 lg:p-8 min-w-0">
+            <ChristmasDashboardBanner pageTitle="Tu panel de tickets" userName={user?.username} />
             <WorldCupDashboardBanner pageTitle="Tu panel de tickets" userName={user?.username} />
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
                 <div className="min-w-0">

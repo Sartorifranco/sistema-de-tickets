@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const pool = require('../config/db');
 const { isEmailConfigured, sendMailWithRetry } = require('../config/mailTransport');
+const { renderEmail, escapeHtml, fromAddress } = require('../utils/emailLayout');
 
 const AUTHORIZERS_KEY = 'equipment_authorizers';
 const DEPARTMENT_AUTHORIZERS_KEY = 'equipment_authorizers_by_department';
@@ -47,15 +48,6 @@ function hashToken(token) {
 
 function frontendUrl() {
     return String(process.env.FRONTEND_URL || 'http://bacarsa.dyndns.org:8001').replace(/\/+$/, '');
-}
-
-function escapeHtml(value) {
-    return String(value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
 }
 
 function clean(value, max) {
@@ -288,48 +280,23 @@ function buildEmail({ ticket, request, approverName, reviewUrl }) {
             : [['Se asigna a', request.assigned_to]]),
         ['Prioridad', PRIORITY_LABEL[ticket.priority] || ticket.priority || '—'],
     ];
-    const rowsHtml = rows
-        .map(
-            ([k, v]) => `
-            <tr>
-                <td style="padding:8px 12px;color:#6b7280;font-size:13px;width:38%;vertical-align:top;border-bottom:1px solid #f3f4f6;">${escapeHtml(k)}</td>
-                <td style="padding:8px 12px;color:#111827;font-size:14px;vertical-align:top;border-bottom:1px solid #f3f4f6;white-space:pre-wrap;">${escapeHtml(v)}</td>
-            </tr>`
-        )
-        .join('');
-    const greeting = approverName ? `Hola ${escapeHtml(approverName)},` : 'Hola,';
 
-    const html = `
-    <div style="background:#f3f4f6;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;">
-      <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e5e7eb;">
-        <div style="background:#dc2626;padding:18px 24px;color:#ffffff;">
-          <div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;opacity:.9;">Sistema de Tickets · Grupo Bacar</div>
-          <div style="font-size:20px;font-weight:bold;margin-top:4px;">Solicitud de nuevo equipamiento</div>
-        </div>
-        <div style="padding:24px;">
-          <p style="margin:0 0 12px;color:#111827;font-size:15px;">${greeting}</p>
-          <p style="margin:0 0 18px;color:#374151;font-size:14px;line-height:1.5;">
-            <strong>${escapeHtml(ticket.requester_name)}</strong> pidió un equipo nuevo en el ticket
-            <strong>#${ticket.id}</strong>. Necesitamos tu autorización para comprarlo o asignarlo.
-          </p>
-          <table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;border:1px solid #f3f4f6;border-radius:10px;">
-            ${rowsHtml}
-          </table>
-          <div style="text-align:center;margin:26px 0 8px;">
-            <a href="${reviewUrl}&d=approve" style="background:#16a34a;color:#ffffff;text-decoration:none;font-weight:bold;padding:13px 26px;border-radius:10px;display:inline-block;margin:4px;">Autorizar</a>
-            <a href="${reviewUrl}&d=reject" style="background:#ffffff;color:#b91c1c;text-decoration:none;font-weight:bold;padding:12px 25px;border-radius:10px;display:inline-block;margin:4px;border:1px solid #fca5a5;">No autorizo</a>
-          </div>
-          <p style="margin:14px 0 0;color:#6b7280;font-size:12px;line-height:1.5;text-align:center;">
-            Al tocar un botón se abre una página para confirmar tu decisión. El enlace vence en ${TOKEN_TTL_DAYS} días.<br>
-            Si el botón no funciona, copiá este enlace: <a href="${reviewUrl}" style="color:#dc2626;">${reviewUrl}</a>
-          </p>
-        </div>
-      </div>
-    </div>`;
+    const { html, text, attachments } = renderEmail({
+        title: 'Solicitud de nuevo equipamiento',
+        intro: `${approverName ? `Hola ${approverName},` : 'Hola,'}\n\n${ticket.requester_name || 'Un usuario'} pidió un equipo nuevo en el ticket #${ticket.id}. Necesitamos tu autorización para comprarlo o asignarlo.`,
+        rows,
+        buttons: [
+            { label: 'Autorizar', url: `${reviewUrl}&d=approve`, color: 'green' },
+            { label: 'No autorizo', url: `${reviewUrl}&d=reject` },
+        ],
+        footerNote: `Al tocar un botón se abre una página para confirmar tu decisión. El enlace vence en ${TOKEN_TTL_DAYS} días.`,
+    });
 
     return {
         subject: `Autorización requerida: ${equipmentLabel(request)} para ${request.assigned_to} (ticket #${ticket.id})`,
         html,
+        text,
+        attachments,
     };
 }
 
@@ -341,12 +308,19 @@ async function sendAuthorizationEmail(rowId, token, ticket, request) {
         return { ok: false, error: 'Correo no configurado en el servidor.' };
     }
     const reviewUrl = `${frontendUrl()}/autorizar?t=${token}`;
-    const { subject, html } = buildEmail({ ticket, request, approverName: row.approver_name, reviewUrl });
+    const { subject, html, text, attachments } = buildEmail({
+        ticket,
+        request,
+        approverName: row.approver_name,
+        reviewUrl,
+    });
     const result = await sendMailWithRetry({
-        from: `"Sistema de Tickets BACAR" <${process.env.EMAIL_USER}>`,
+        from: fromAddress('Sistema de Tickets BACAR'),
         to: row.approver_email,
         subject,
         html,
+        text,
+        attachments,
     });
     if (result.ok) {
         await pool.execute('UPDATE ticket_authorizations SET email_sent_at = NOW(), email_error = NULL WHERE id = ?', [rowId]);

@@ -74,7 +74,12 @@ async function syncTicketAssignees(ticketId, userIds, db = pool) {
             [ticketId, unique[i], i === 0 ? 1 : 0]
         );
     }
-    await db.execute('UPDATE tickets SET assigned_to_user_id = ? WHERE id = ?', [primaryId, ticketId]);
+    // assigned_at solo cambia si cambia el responsable principal (sumar co-asignados no lo toca).
+    // MySQL evalúa el SET de izquierda a derecha: assigned_at va primero para comparar con el valor anterior.
+    await db.execute(
+        'UPDATE tickets SET assigned_at = IF(assigned_to_user_id <=> ?, assigned_at, NOW()), assigned_to_user_id = ? WHERE id = ?',
+        [primaryId, primaryId, ticketId]
+    );
     return { primaryId, assigneeIds: unique };
 }
 

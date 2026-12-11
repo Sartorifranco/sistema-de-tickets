@@ -22,6 +22,11 @@ const {
     isDesarrolloDepartmentName,
     realHoursBlockReason,
 } = require('../utils/ticketClosureRules');
+const {
+    getNewTicketRecipients,
+    getReplyRecipients,
+} = require('../utils/alertRecipients');
+const { sendNewTicketEmail, sendTicketReplyEmail } = require('../services/ticketEmailService');
 
 function parseOptionalDecimal(value) {
     if (value === undefined || value === null || value === '') return null;
@@ -161,8 +166,9 @@ const createTicket = asyncHandler(async (req, res) => {
             subcategoria, es_tarea_interna, horas_estimadas, horas_reales,
             telefono_contacto,
             github_repo,
-            assigned_to_user_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            assigned_to_user_id,
+            assigned_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${finalAssignedTo ? 'NOW()' : 'NULL'})`,
         [
             finalUserId,
             title,
@@ -201,16 +207,13 @@ const createTicket = asyncHandler(async (req, res) => {
     req.io.to('admin').to('agent').emit('dashboard_update', { message: `Nuevo ticket creado #${newTicketId}` });
 
     const message = `Nuevo ticket #${newTicketId} creado por ${creatorName}: "${title}"`;
-    const [adminsAndAgents] = await pool.execute("SELECT id FROM users WHERE role IN ('admin', 'agent') AND is_active != 0");
+    const { users: alertUsers } = await getNewTicketRecipients(
+        { department_id, id: newTicketId },
+        loggedInUser.id,
+        { equipmentRequest: !!equipmentRequest }
+    );
 
-    const adminAgentIds = adminsAndAgents.map(u => u.id).filter(id => id !== loggedInUser.id);
-    if (adminAgentIds.length > 0) {
-        sendPushToUsers(adminAgentIds, 'Nuevo Ticket Creado', `Nuevo Ticket Creado: ${title}`, { ticketId: String(newTicketId) }).catch(() => {});
-        sendWebPushToUsers(adminAgentIds, 'Nuevo Ticket Creado', `Nuevo Ticket Creado: ${title}`, { ticketId: String(newTicketId) }).catch(() => {});
-    }
-
-    for (const user of adminsAndAgents) {
-        if (user.id === loggedInUser.id) continue;
+    for (const user of alertUsers) {
         const [notificationResult] = await pool.execute(
             'INSERT INTO notifications (user_id, message, type, related_id, related_type) VALUES (?, ?, ?, ?, ?)',
             [user.id, message, 'ticket_created', newTicketId, 'ticket']
@@ -220,6 +223,34 @@ const createTicket = asyncHandler(async (req, res) => {
             req.io.to(`user-${user.id}`).emit('new_notification', newNotification);
         }
     }
+
+    const pushUserIds = alertUsers
+        .filter((u) => u.push_enabled !== 0 && u.push_enabled !== false)
+        .map((u) => u.id);
+    if (pushUserIds.length > 0) {
+        sendPushToUsers(pushUserIds, 'Nuevo Ticket Creado', `Nuevo Ticket Creado: ${title}`, {
+            ticketId: String(newTicketId),
+            kind: 'ticket',
+        }).catch(() => {});
+        sendWebPushToUsers(pushUserIds, 'Nuevo Ticket Creado', `Nuevo Ticket Creado: ${title}`, {
+            ticketId: String(newTicketId),
+            kind: 'ticket',
+        }).catch(() => {});
+    }
+
+    sendNewTicketEmail(
+        {
+            id: newTicketId,
+            title,
+            description,
+            priority,
+            department_id,
+            department_name: deptRow?.name || null,
+            category_id: finalCategoryId,
+            created_by: creatorName,
+        },
+        { authorId: loggedInUser.id, equipmentRequest: !!equipmentRequest }
+    ).catch((err) => console.error('[TicketEmail] Nuevo ticket:', err.message));
 
     let authorization = null;
     if (equipmentRequest) {
@@ -639,6 +670,9 @@ const updateTicketStatus = asyncHandler(async (req, res) => {
     let updateQuery = 'UPDATE tickets SET status = ? WHERE id = ?';
     if (newStatus === 'resolved' || newStatus === 'closed') {
         updateQuery = 'UPDATE tickets SET status = ?, closed_at = NOW() WHERE id = ?';
+    } else {
+        // Reabierto o vuelto a trabajar: deja de contar como cerrado en los reportes.
+        updateQuery = 'UPDATE tickets SET status = ?, closed_at = NULL WHERE id = ?';
     }
     await pool.execute(updateQuery, [newStatus, ticketId]);
 
@@ -686,7 +720,10 @@ const assignTicketToSelf = asyncHandler(async (req, res) => {
     const { id: agentId, first_name, last_name, username } = req.user;
     const agentName = (first_name && last_name) ? `${first_name} ${last_name}` : username;
 
-    const [result] = await pool.execute("UPDATE tickets SET assigned_to_user_id = ?, status = 'in-progress' WHERE id = ? AND status = 'open'", [agentId, ticketId]);
+    const [result] = await pool.execute(
+        "UPDATE tickets SET assigned_to_user_id = ?, assigned_at = NOW(), status = 'in-progress' WHERE id = ? AND status = 'open'",
+        [agentId, ticketId]
+    );
     
     if (result.affectedRows > 0) {
         try {
@@ -730,7 +767,10 @@ const reassignTicket = asyncHandler(async (req, res) => {
         nextAssignees = [parseInt(newAgentId, 10), ...others];
         await syncTicketAssignees(ticketId, nextAssignees);
     } catch (err) {
-        await pool.execute('UPDATE tickets SET assigned_to_user_id = ? WHERE id = ?', [newAgentId, ticketId]);
+        await pool.execute(
+            'UPDATE tickets SET assigned_to_user_id = ?, assigned_at = NOW() WHERE id = ?',
+            [newAgentId, ticketId]
+        );
         console.warn('No se pudo sincronizar ticket_assignees en reassign:', err.message);
     }
 
@@ -763,7 +803,16 @@ const { sanitizeCommentHtml } = require('../utils/sanitizeCommentHtml');
 const addCommentToTicket = asyncHandler(async (req, res) => {
     const { id: ticketId } = req.params;
     const { comment_text, is_internal } = req.body;
-    const { id: commenterId, role: commenterRole } = req.user;
+    const { id: commenterId, role: commenterRole, first_name, last_name, username } = req.user;
+    const commenterName =
+        first_name && last_name ? `${first_name} ${last_name}` : username || 'Usuario';
+
+    const [accessRows] = await pool.execute('SELECT user_id FROM tickets WHERE id = ?', [ticketId]);
+    if (accessRows.length === 0) { res.status(404); throw new Error('Ticket no encontrado'); }
+    if (['client', 'boss', 'purchasing'].includes(commenterRole) && accessRows[0].user_id !== commenterId) {
+        res.status(403);
+        throw new Error('No tienes permiso para comentar en este ticket.');
+    }
 
     let safeHtml = sanitizeCommentHtml(comment_text || '');
     const uploadedImages = Array.isArray(req.files) ? req.files : [];
@@ -783,38 +832,61 @@ const addCommentToTicket = asyncHandler(async (req, res) => {
 
     await pool.execute('INSERT INTO comments (ticket_id, user_id, comment_text, is_internal) VALUES (?, ?, ?, ?)', [ticketId, commenterId, safeHtml, finalIsInternal]);
 
+    const ticketCreatorId = accessRows[0].user_id;
+    const isStaffFirstResponse =
+        !finalIsInternal &&
+        ['admin', 'agent'].includes(commenterRole) &&
+        commenterId !== ticketCreatorId;
+    if (isStaffFirstResponse) {
+        await pool.execute(
+            'UPDATE tickets SET first_response_at = COALESCE(first_response_at, NOW()) WHERE id = ?',
+            [ticketId]
+        );
+    }
+
     if (!finalIsInternal) {
-        const [ticketRows] = await pool.execute('SELECT user_id, assigned_to_user_id, title FROM tickets WHERE id = ?', [ticketId]);
+        const [ticketRows] = await pool.execute(
+            'SELECT id, user_id, assigned_to_user_id, department_id, title FROM tickets WHERE id = ?',
+            [ticketId]
+        );
         const ticket = ticketRows[0];
-        let targetUserId, message;
-        const pushUserIds = [];
+        const isClientSide = ['client', 'boss', 'purchasing'].includes(commenterRole);
+        const message = isClientSide
+            ? `Nuevo comentario del cliente en el ticket #${ticketId}: "${ticket.title}"`
+            : `Un agente ha respondido a tu ticket #${ticketId}: "${ticket.title}"`;
 
-        if (['client', 'boss', 'purchasing'].includes(commenterRole) && ticket.assigned_to_user_id) {
-            targetUserId = ticket.assigned_to_user_id;
-            message = `Nuevo comentario del cliente en el ticket #${ticketId}: "${ticket.title}"`;
-            pushUserIds.push(ticket.assigned_to_user_id);
-            const [adminAgentIds] = await pool.execute("SELECT id FROM users WHERE role IN ('admin', 'agent') AND is_active != 0");
-            adminAgentIds.forEach(u => { if (u.id !== commenterId && !pushUserIds.includes(u.id)) pushUserIds.push(u.id); });
-        } else if (!['client', 'boss', 'purchasing'].includes(commenterRole) && ticket.user_id !== commenterId) {
-            targetUserId = ticket.user_id;
-            message = `Un agente ha respondido a tu ticket #${ticketId}: "${ticket.title}"`;
-            pushUserIds.push(ticket.user_id);
-            if (ticket.assigned_to_user_id && ticket.assigned_to_user_id !== commenterId && !pushUserIds.includes(ticket.assigned_to_user_id)) pushUserIds.push(ticket.assigned_to_user_id);
-            const [adminAgentIds] = await pool.execute("SELECT id FROM users WHERE role IN ('admin', 'agent') AND is_active != 0");
-            adminAgentIds.forEach(u => { if (u.id !== commenterId && !pushUserIds.includes(u.id)) pushUserIds.push(u.id); });
-        }
+        const { users: alertUsers } = await getReplyRecipients(ticket, commenterId, commenterRole);
 
-        if (targetUserId) {
-            const [result] = await pool.execute('INSERT INTO notifications (user_id, message, type, related_id, related_type) VALUES (?, ?, ?, ?, ?)', [targetUserId, message, 'comment', ticketId, 'ticket']);
+        for (const user of alertUsers) {
+            const [result] = await pool.execute(
+                'INSERT INTO notifications (user_id, message, type, related_id, related_type) VALUES (?, ?, ?, ?, ?)',
+                [user.id, message, 'comment', ticketId, 'ticket']
+            );
             const [[newNotification]] = await pool.execute('SELECT * FROM notifications WHERE id = ?', [result.insertId]);
             if (newNotification) {
-                req.io.to(`user-${targetUserId}`).emit('new_notification', newNotification);
+                req.io.to(`user-${user.id}`).emit('new_notification', newNotification);
             }
         }
+
+        const pushUserIds = alertUsers
+            .filter((u) => u.push_enabled !== 0 && u.push_enabled !== false)
+            .map((u) => u.id);
         if (pushUserIds.length > 0) {
-            sendPushToUsers(pushUserIds, 'Actualización en Ticket', `Actualización en Ticket #${ticketId}`, { ticketId }).catch(() => {});
-            sendWebPushToUsers(pushUserIds, 'Actualización en Ticket', `Actualización en Ticket #${ticketId}`, { ticketId }).catch(() => {});
+            sendPushToUsers(pushUserIds, 'Actualización en Ticket', `Actualización en Ticket #${ticketId}`, {
+                ticketId: String(ticketId),
+                kind: 'ticket',
+            }).catch(() => {});
+            sendWebPushToUsers(pushUserIds, 'Actualización en Ticket', `Actualización en Ticket #${ticketId}`, {
+                ticketId: String(ticketId),
+                kind: 'ticket',
+            }).catch(() => {});
         }
+
+        sendTicketReplyEmail(
+            ticket,
+            { text: safeHtml, authorName: commenterName },
+            { authorId: commenterId, authorRole: commenterRole }
+        ).catch((err) => console.error('[TicketEmail] Respuesta:', err.message));
     }
     
     req.io.to('admin').to('agent').emit('dashboard_update', { message: `Nuevo comentario en ticket #${ticketId}` });

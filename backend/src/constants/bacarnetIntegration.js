@@ -16,6 +16,12 @@ const BACAR_TICKET_DEPARTMENT_ID_LIST = Object.freeze(
     Object.values(BACAR_TICKET_DEPARTMENT_IDS)
 );
 
+/**
+ * Sección "Ciber Seguridad": solo para altas de alertas automáticas (no está en el catálogo).
+ * Se busca por nombre porque el ID depende de la migración add_ciberseguridad_department.sql.
+ */
+const CIBERSEGURIDAD_DEPARTMENT_NAME = 'CIBER SEGURIDAD';
+
 const ALLOWED_PRIORITIES = Object.freeze(['low', 'medium', 'high', 'urgent']);
 
 const CATALOG_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -36,6 +42,7 @@ module.exports = {
     BACAR_COMPANY_ID,
     BACAR_TICKET_DEPARTMENT_IDS,
     BACAR_TICKET_DEPARTMENT_ID_LIST,
+    CIBERSEGURIDAD_DEPARTMENT_NAME,
     ALLOWED_PRIORITIES,
     CATALOG_CACHE_TTL_MS,
     BACARNET_INTEGRATION_SOURCE,
