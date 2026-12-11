@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'react-toastify';
-import { Home, User, Users, Building, MapPin, AlertTriangle, Ticket, BarChart3, Landmark, Monitor, Activity, ShoppingCart, FileText, CheckCircle, PlusCircle, ClipboardList, Banknote, Settings } from 'lucide-react';
+import { Home, User, Users, Building, MapPin, AlertTriangle, Ticket, BarChart3, Landmark, Monitor, Activity, ShoppingCart, FileText, CheckCircle, PlusCircle, ClipboardList, Banknote, Settings, Radio } from 'lucide-react';
 import NotificationBell from '../NotificationBell/NotificationBell';
 import FcmTokenHandler from '../FcmTokenHandler/FcmTokenHandler';
 import PushNotificationButton from '../PushNotificationButton/PushNotificationButton';
@@ -76,6 +76,9 @@ const Layout: React.FC = () => {
                         {isModuleEnabled('monitoring') && hasPermission(user, P.MONITORING_REALTIME) && (
                             <li><NavLink to="/admin/monitoreo" className={getLinkClassName}><Activity className={iconClass} />Monitoreo en Tiempo Real</NavLink></li>
                         )}
+                        {isModuleEnabled('monitoring') && hasPermission(user, P.MONITORING_NETWORK_OPS) && (
+                            <li><NavLink to="/admin/red" className={getLinkClassName}><Radio className={iconClass} />Operaciones de Red</NavLink></li>
+                        )}
                         {isModuleEnabled('locations') && hasPermission(user, P.LOCATIONS_MANAGE) && (
                             <li><NavLink to="/admin/ubicaciones" className={getLinkClassName}><MapPin className={iconClass} />Ubicaciones</NavLink></li>
                         )}
@@ -116,6 +119,9 @@ const Layout: React.FC = () => {
                         )}
                         {isModuleEnabled('monitoring') && hasPermission(user, P.MONITORING_REALTIME) && (
                             <li><NavLink to="/agent/monitoreo" className={getLinkClassName}><Activity className={iconClass} />Monitoreo en Tiempo Real</NavLink></li>
+                        )}
+                        {isModuleEnabled('monitoring') && hasPermission(user, P.MONITORING_NETWORK_OPS) && (
+                            <li><NavLink to="/agent/red" className={getLinkClassName}><Radio className={iconClass} />Operaciones de Red</NavLink></li>
                         )}
                         {isModuleEnabled('reports') && hasPermission(user, P.REPORTS_VIEW) && (
                             <li><NavLink to="/reports" className={getLinkClassName}><BarChart3 className={iconClass} />Reportes</NavLink></li>
