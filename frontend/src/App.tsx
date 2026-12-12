@@ -50,7 +50,6 @@ import PurchasingMetricsPage from './pages/PurchasingMetricsPage';
 import PurchaseDetailPage from './pages/PurchaseDetailPage';
 import InvoicesPage from './pages/InvoicesPage';
 import SuccessApprovalPage from './pages/SuccessApprovalPage';
-import MockEmailPage from './pages/MockEmailPage';
 import AuthorizeEquipmentPage from './pages/AuthorizeEquipmentPage';
 import FieldAppPage from './pages/FieldAppPage';
 
@@ -103,7 +102,6 @@ const App: React.FC = () => {
                         <Route path="/activate-account" element={<ActivateAccountPage />} />
                         <Route path="/set-password/:token" element={<SetPasswordPage />} />
                         <Route path="/success-approval" element={<SuccessApprovalPage />} />
-                        <Route path="/mock-email" element={<MockEmailPage />} />
                         <Route path="/autorizar" element={<AuthorizeEquipmentPage />} />
                         <Route path="/depositarios" element={<Navigate to="/mobile" replace />} />
                         <Route path="/mobile" element={<FieldAppPage />} />

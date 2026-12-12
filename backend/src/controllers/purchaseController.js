@@ -1620,44 +1620,6 @@ const setItemWinners = asyncHandler(async (req, res) => {
 // ==================== APROBACIÓN MÁGICA (1-CLIC SIN LOGIN) ====================
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3020';
-const API_URL = process.env.API_URL || `http://localhost:${process.env.PORT || 5040}`;
-
-// @desc    [E2E] Obtener URL de aprobación mágica para mock-email (solo cuando E2E_ENABLED=true)
-// @route   GET /api/purchases/:purchaseId/e2e-get-approve-url
-// @access  Public (solo E2E)
-const e2eGetApproveUrl = asyncHandler(async (req, res) => {
-    if (process.env.E2E_ENABLED !== 'true') {
-        return res.status(403).json({ success: false, message: 'Solo disponible en modo E2E.' });
-    }
-    const { purchaseId } = req.params;
-    if (!purchaseId || !db) {
-        return res.status(400).json({ success: false, message: 'Parámetros inválidos.' });
-    }
-    const doc = await db.collection('purchase_requests').doc(purchaseId).get();
-    if (!doc.exists) {
-        return res.status(404).json({ success: false, message: 'Solicitud no encontrada.' });
-    }
-    const data = doc.data();
-    const departmentId = data.departmentId || 0;
-    const [[bossRow]] = await pool.execute(
-        "SELECT id FROM users WHERE role = 'boss' AND department_id = ? LIMIT 1",
-        [departmentId]
-    );
-    if (!bossRow) {
-        return res.status(404).json({ success: false, message: 'No hay jefe para este departamento.' });
-    }
-    const token = jwt.sign(
-        { purchaseId, bossId: bossRow.id, action: 'approve' },
-        process.env.JWT_SECRET || 'secret',
-        { expiresIn: '7d' }
-    );
-    const origin = req.get('Origin') || (() => { try { const r = req.get('Referer'); return r ? new URL(r).origin : ''; } catch { return ''; } })();
-    const nextUrl = (origin && (origin.includes('localhost') || origin.includes('127.0.0.1')))
-        ? `${origin}/success-approval`
-        : `${FRONTEND_URL}/success-approval`;
-    const approveUrl = `${API_URL}/api/purchases/magic-approve/${token}?next=${encodeURIComponent(nextUrl)}`;
-    res.status(200).json({ success: true, data: { approveUrl, productOrService: data.productOrService, description: data.description } });
-});
 
 // @desc    Aprobar solicitud por Magic Link (público, sin autenticación)
 // @route   GET /api/purchases/magic-approve/:token
@@ -1866,7 +1828,6 @@ const markPurchaseConforme = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
-    e2eGetApproveUrl,
     magicApprove,
     magicReject,
     getPurchaseMetrics,
