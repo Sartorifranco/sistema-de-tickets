@@ -3,10 +3,9 @@
  *
  * Requiere:
  * - Frontend y Backend corriendo
- * - E2E_ENABLED=true en backend .env para mock-email
  * - Usuarios de prueba en la BD (empleado, jefe, compras, proveedor)
  *
- * Pasos: Empleado crea → Jefe aprueba desde mock-email → Compras solicita cotización →
+ * Pasos: Empleado crea → Jefe aprueba desde su bandeja → Compras solicita cotización →
  *        Proveedor cotiza (con métodos de pago complejos) → Compras selecciona ganador →
  *        Proveedor marca enviado y sube factura → Empleado califica entrega
  *
@@ -20,10 +19,13 @@ import { PurchaseRequestPage } from './pages/PurchaseRequestPage';
 import { PurchasingDashboardPage } from './pages/PurchasingDashboardPage';
 import { PurchaseDetailPage } from './pages/PurchaseDetailPage';
 import { SupplierQuotesPage } from './pages/SupplierQuotesPage';
+import { BossApprovalPage } from './pages/BossApprovalPage';
 import { QuoteComparisonPage } from './pages/QuoteComparisonPage';
 
 const EMPLOYEE_EMAIL = process.env.E2E_EMPLOYEE_EMAIL || 'empleado@bacar.com.ar';
 const EMPLOYEE_PASSWORD = process.env.E2E_EMPLOYEE_PASSWORD || 'password123';
+const BOSS_EMAIL = process.env.E2E_BOSS_EMAIL || 'jefe@bacar.com.ar';
+const BOSS_PASSWORD = process.env.E2E_BOSS_PASSWORD || 'password123';
 const PURCHASING_EMAIL = process.env.E2E_PURCHASING_EMAIL || 'compras@bacar.com.ar';
 const PURCHASING_PASSWORD = process.env.E2E_PURCHASING_PASSWORD || 'password123';
 const SUPPLIER_EMAIL = process.env.E2E_SUPPLIER_EMAIL || 'proveedor@test.com';
@@ -124,13 +126,14 @@ async function showCaption(
 }
 
 test.describe('Flujo de Compras E2E (Happy Path - Video Directorio)', () => {
-    test('Circuito completo con transiciones, mock-email y calificación', async ({ page }) => {
+    test('Circuito completo con transiciones, aprobación del jefe y calificación', async ({ page }) => {
         const loginPage = new LoginPage(page);
         const purchaseRequestPage = new PurchaseRequestPage(page);
         const purchasingDashboard = new PurchasingDashboardPage(page);
         const purchaseDetail = new PurchaseDetailPage(page);
         const supplierQuotes = new SupplierQuotesPage(page);
         const quoteComparison = new QuoteComparisonPage(page);
+        const bossApproval = new BossApprovalPage(page);
 
         // ── TÍTULO ÚNICO DE ESTE RUN: accesible por TODOS los pasos ──────────────
         // Sirve como discriminador para aislar elementos de ESTA solicitud frente
@@ -194,23 +197,20 @@ test.describe('Flujo de Compras E2E (Happy Path - Video Directorio)', () => {
         await expect(page).toHaveURL(/\/login/);
 
         // ======================================================================
-        // b) Jefe: Aprobar desde mock-email (simulación de correo)
+        // b) Jefe: Aprobar desde su bandeja de aprobaciones
         // ======================================================================
         await showRoleTransition(page, 'Jefe');
-        await showCaption(page, 'Paso 2: El Jefe recibe el correo y aprueba con un clic, sin necesidad de iniciar sesión.');
+        await showCaption(page, 'Paso 2: El Jefe ingresa al sistema y aprueba la solicitud de su área.');
+        await loginPage.goto();
+        await loginPage.login(BOSS_EMAIL, BOSS_PASSWORD);
+        await loginPage.expectLoginSuccess();
 
-        // purchaseId identifica ESTA solicitud exactamente — sin ambigüedad
-        await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
-        await page.goto(`${BASE_URL}/mock-email?purchaseId=${purchaseId}`);
-        await page.waitForLoadState('networkidle');
-
-        await expect(page.getByText(/Requiere su Aprobación/i).first()).toBeVisible({ timeout: 12000 });
-        await page.getByRole('button', { name: /✅ APROBAR/i }).click();
-
-        await page.waitForURL(/success-approval/, { timeout: 15000 });
-        await expect(page.getByText(/Solicitud aprobada/i)).toBeVisible({ timeout: 5000 });
+        await bossApproval.goto();
+        await bossApproval.approveRequest(title);
+        await bossApproval.expectApprovalSuccess();
         await page.waitForTimeout(2000);
 
+        await logout(page);
         await page.context().clearCookies();
 
         // ======================================================================

@@ -22,6 +22,12 @@ export class BossApprovalPage {
         await this.page.getByRole('button', { name: /^Aprobar$/ }).first().click();
     }
 
+    async approveRequest(productName: string) {
+        const row = this.page.locator('tr').filter({ hasText: productName }).first();
+        await row.waitFor({ state: 'visible', timeout: 10000 });
+        await row.getByRole('button', { name: /^Aprobar$/ }).click();
+    }
+
     async expectApprovalSuccess() {
         await this.page.locator('.Toastify__toast--success').filter({ hasText: /aprobada/i }).waitFor({ state: 'visible', timeout: 8000 });
     }
