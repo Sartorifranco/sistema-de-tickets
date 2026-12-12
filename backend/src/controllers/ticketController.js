@@ -1,3 +1,4 @@
+const fs = require('fs');
 const asyncHandler = require('express-async-handler');
 const pool = require('../config/db');
 const { sendPushToUsers } = require('../services/pushNotificationService');
@@ -154,35 +155,54 @@ const createTicket = asyncHandler(async (req, res) => {
 
     const initialStatus = finalAssignedTo ? 'in-progress' : 'open';
 
-    const [result] = await pool.execute(
-        `INSERT INTO tickets (
+    const insertColumns = `INSERT INTO tickets (
             user_id, title, description, priority, category_id, department_id, status,
             location_id, depositario_id,
             subcategoria, es_tarea_interna, horas_estimadas, horas_reales,
             telefono_contacto,
             github_repo,
             assigned_to_user_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-            finalUserId,
-            title,
-            description,
-            priority,
-            finalCategoryId,
-            department_id,
-            initialStatus,
-            finalLocationId,
-            finalDepositarioId,
-            finalSubcategoria,
-            finalEsTareaInterna,
-            finalHorasEstimadas,
-            finalHorasReales,
-            finalTelefonoContacto,
-            finalGithubRepo,
-            finalAssignedTo,
-        ]
-    );
-    
+        )`;
+    const valuesBeforeDepartment = [finalUserId, title, description, priority, finalCategoryId];
+    const valuesAfterDepartment = [
+        initialStatus,
+        finalLocationId,
+        finalDepositarioId,
+        finalSubcategoria,
+        finalEsTareaInterna,
+        finalHorasEstimadas,
+        finalHorasReales,
+        finalTelefonoContacto,
+        finalGithubRepo,
+        finalAssignedTo,
+    ];
+
+    let result;
+    if (loggedInUser.role === 'admin' || loggedInUser.role === 'agent') {
+        [result] = await pool.execute(
+            `${insertColumns} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [...valuesBeforeDepartment, department_id, ...valuesAfterDepartment]
+        );
+    } else {
+        // The company check and the write must be one statement: the department row is
+        // only inserted if, at write time, it belongs to the caller's company.
+        [result] = await pool.execute(
+            `${insertColumns}
+             SELECT ?, ?, ?, ?, ?, d.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+             FROM departments d
+             JOIN users u ON u.id = ? AND u.company_id = d.company_id
+             WHERE d.id = ?`,
+            [...valuesBeforeDepartment, ...valuesAfterDepartment, finalUserId, department_id]
+        );
+        if (!result.affectedRows) {
+            if (req.files && req.files.length > 0) {
+                await Promise.all(req.files.map((file) => fs.promises.unlink(file.path).catch(() => {})));
+            }
+            res.status(403);
+            throw new Error('El departamento seleccionado no pertenece a tu empresa.');
+        }
+    }
+
     const newTicketId = result.insertId;
 
     if (assigneeIds.length > 0) {
