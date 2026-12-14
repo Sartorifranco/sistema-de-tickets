@@ -4,6 +4,7 @@ const {
     BACAR_COMPANY_ID,
     BACAR_TICKET_DEPARTMENT_ID_LIST,
     CIBERSEGURIDAD_DEPARTMENT_NAME,
+    CIBERSEGURIDAD_INTEGRATION_SOURCE,
     ALLOWED_PRIORITIES,
     CATALOG_CACHE_TTL_MS,
     BACARNET_INTEGRATION_SOURCE,
@@ -239,11 +240,16 @@ const createBacarnetTicket = asyncHandler(async (req, res) => {
         departmentId,
     });
 
+    const integrationSource =
+        departmentId === (await getCiberSeguridadDepartmentId())
+            ? CIBERSEGURIDAD_INTEGRATION_SOURCE
+            : BACARNET_INTEGRATION_SOURCE;
+
     const [result] = await pool.execute(
         `INSERT INTO tickets (
             user_id, title, description, priority, category_id, department_id, status, integration_source
         ) VALUES (?, ?, ?, ?, ?, ?, 'open', ?)`,
-        [user.id, ticketTitle, ticketDescription, finalPriority, categoryId, departmentId, BACARNET_INTEGRATION_SOURCE]
+        [user.id, ticketTitle, ticketDescription, finalPriority, categoryId, departmentId, integrationSource]
     );
 
     const stTicketId = result.insertId;

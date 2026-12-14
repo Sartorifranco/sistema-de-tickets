@@ -22,6 +22,9 @@ const BACAR_TICKET_DEPARTMENT_ID_LIST = Object.freeze(
  */
 const CIBERSEGURIDAD_DEPARTMENT_NAME = 'CIBER SEGURIDAD';
 
+/** tickets.integration_source de las alertas: no son de Bacarnet ni se le avisan. */
+const CIBERSEGURIDAD_INTEGRATION_SOURCE = 'ciberseguridad';
+
 const ALLOWED_PRIORITIES = Object.freeze(['low', 'medium', 'high', 'urgent']);
 
 const CATALOG_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -43,6 +46,7 @@ module.exports = {
     BACAR_TICKET_DEPARTMENT_IDS,
     BACAR_TICKET_DEPARTMENT_ID_LIST,
     CIBERSEGURIDAD_DEPARTMENT_NAME,
+    CIBERSEGURIDAD_INTEGRATION_SOURCE,
     ALLOWED_PRIORITIES,
     CATALOG_CACHE_TTL_MS,
     BACARNET_INTEGRATION_SOURCE,
