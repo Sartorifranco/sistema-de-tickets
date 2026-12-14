@@ -62,7 +62,7 @@ const NetworkOpsPage: React.FC = () => {
     const goTab = useCallback((next: NetworkOpsTab) => {
         setTab(next);
         try {
-            history.replaceState(null, '', `#${next}`);
+            window.history.replaceState(null, '', `#${next}`);
             window.dispatchEvent(new HashChangeEvent('hashchange'));
         } catch {
             window.location.hash = next;
@@ -75,7 +75,7 @@ const NetworkOpsPage: React.FC = () => {
         window.addEventListener('hashchange', onHash);
         if (!window.location.hash) {
             try {
-                history.replaceState(null, '', '#inicio');
+                window.history.replaceState(null, '', '#inicio');
             } catch {
                 /* ignore */
             }
