@@ -19,7 +19,23 @@ function needsSeguridad(tab: NetworkOpsTab): boolean {
     return tab === 'seguridad';
 }
 
-export function useNetworkOpsData(tab: NetworkOpsTab) {
+function extractErrorCode(err: unknown): string | undefined {
+    if (err && typeof err === 'object' && 'response' in err) {
+        return (err as { response?: { data?: { code?: string }; status?: number } }).response?.data?.code;
+    }
+    return undefined;
+}
+
+export function useNetworkOpsData(
+    tab: NetworkOpsTab,
+    opts?: {
+        enabled?: boolean;
+        onMfaBlock?: (code: 'MFA_REQUIRED' | 'MFA_SETUP_REQUIRED') => void;
+    }
+) {
+    const enabled = opts?.enabled !== false;
+    const onMfaBlock = opts?.onMfaBlock;
+
     const [resumen, setResumen] = useState<ResumenData | null>(null);
     const [wifi, setWifi] = useState<WifiData | null>(null);
     const [seguridad, setSeguridad] = useState<SeguridadData | null>(null);
@@ -29,20 +45,35 @@ export function useNetworkOpsData(tab: NetworkOpsTab) {
 
     const tabRef = useRef(tab);
     tabRef.current = tab;
+    const enabledRef = useRef(enabled);
+    enabledRef.current = enabled;
+    const onMfaBlockRef = useRef(onMfaBlock);
+    onMfaBlockRef.current = onMfaBlock;
     const refreshingRef = useRef(false);
     const hasDataRef = useRef(false);
 
-    const fetchAll = useCallback(async (opts?: { silent?: boolean }) => {
+    const handleMaybeMfa = useCallback((err: unknown): boolean => {
+        const code = extractErrorCode(err);
+        if (code === 'MFA_REQUIRED' || code === 'MFA_SETUP_REQUIRED') {
+            onMfaBlockRef.current?.(code);
+            return true;
+        }
+        return false;
+    }, []);
+
+    const fetchAll = useCallback(async (fetchOpts?: { silent?: boolean }) => {
+        if (!enabledRef.current) return;
         if (refreshingRef.current) return;
         if (typeof document !== 'undefined' && document.hidden) return;
 
         refreshingRef.current = true;
-        const silent = opts?.silent ?? false;
+        const silent = fetchOpts?.silent ?? false;
         if (!silent) setIsLoading(true);
 
         const currentTab = tabRef.current;
         const errors: string[] = [];
         let gotSomething = false;
+        let mfaBlocked = false;
 
         try {
             const resumenRes = await api.get<ApiEnvelope<ResumenData>>('/api/network-ops/resumen');
@@ -52,10 +83,11 @@ export function useNetworkOpsData(tab: NetworkOpsTab) {
                 gotSomething = true;
             }
         } catch (err) {
-            errors.push(extractErrorMessage(err));
+            if (handleMaybeMfa(err)) mfaBlocked = true;
+            else errors.push(extractErrorMessage(err));
         }
 
-        if (needsWifi(currentTab)) {
+        if (!mfaBlocked && needsWifi(currentTab)) {
             try {
                 const wifiRes = await api.get<ApiEnvelope<WifiData>>('/api/network-ops/wifi');
                 const wifiData = wifiRes.data?.data ?? (wifiRes.data as unknown as WifiData);
@@ -64,11 +96,12 @@ export function useNetworkOpsData(tab: NetworkOpsTab) {
                     gotSomething = true;
                 }
             } catch (err) {
-                errors.push(`Wi-Fi: ${extractErrorMessage(err)}`);
+                if (handleMaybeMfa(err)) mfaBlocked = true;
+                else errors.push(`Wi-Fi: ${extractErrorMessage(err)}`);
             }
         }
 
-        if (needsSeguridad(currentTab)) {
+        if (!mfaBlocked && needsSeguridad(currentTab)) {
             try {
                 const segRes = await api.get<ApiEnvelope<SeguridadData>>('/api/network-ops/seguridad');
                 const segData = segRes.data?.data ?? (segRes.data as unknown as SeguridadData);
@@ -77,7 +110,8 @@ export function useNetworkOpsData(tab: NetworkOpsTab) {
                     gotSomething = true;
                 }
             } catch (err) {
-                errors.push(`Seguridad: ${extractErrorMessage(err)}`);
+                if (handleMaybeMfa(err)) mfaBlocked = true;
+                else errors.push(`Seguridad: ${extractErrorMessage(err)}`);
             }
         }
 
@@ -86,7 +120,9 @@ export function useNetworkOpsData(tab: NetworkOpsTab) {
             setActualizadoA(new Date());
         }
 
-        if (errors.length === 0) {
+        if (mfaBlocked) {
+            setError(null);
+        } else if (errors.length === 0) {
             setError(null);
         } else {
             setError(errors.join(' · '));
@@ -94,17 +130,22 @@ export function useNetworkOpsData(tab: NetworkOpsTab) {
 
         setIsLoading(false);
         refreshingRef.current = false;
-    }, []);
+    }, [handleMaybeMfa]);
 
     const actualizar = useCallback(() => fetchAll({ silent: false }), [fetchAll]);
 
     // Carga al montar / cambiar pestaña (wifi y seguridad bajo demanda)
     useEffect(() => {
+        if (!enabled) {
+            setIsLoading(false);
+            return;
+        }
         fetchAll({ silent: hasDataRef.current });
-    }, [tab, fetchAll]);
+    }, [tab, fetchAll, enabled]);
 
     // Polling 30s + al volver a la pestaña del navegador
     useEffect(() => {
+        if (!enabled) return;
         const tick = () => {
             if (!document.hidden) fetchAll({ silent: true });
         };
@@ -117,7 +158,7 @@ export function useNetworkOpsData(tab: NetworkOpsTab) {
             window.clearInterval(id);
             document.removeEventListener('visibilitychange', onVis);
         };
-    }, [fetchAll]);
+    }, [fetchAll, enabled]);
 
     return {
         resumen,

@@ -3,7 +3,17 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const asyncHandler = require('express-async-handler');
 const { sendWelcomeEmail } = require('../services/emailService');
-const { buildAuthUserPayload } = require('../services/userPermissionsService');
+const { buildAuthUserPayload, loadUserAuthExtras } = require('../services/userPermissionsService');
+const {
+    userRequiresMfa,
+    isUserMfaEnabled,
+} = require('../services/mfaService');
+const {
+    signAccessToken,
+    signRefreshToken,
+    signMfaPendingToken,
+    mfaFromRefreshDecoded,
+} = require('../utils/authTokens');
 
 // ✅ --- registerUser (VERSIÓN MEJORADA) ---
 // Ahora genera el username automáticamente en formato camelCase y asegura que sea único.
@@ -127,18 +137,27 @@ const loginUser = asyncHandler(async (req, res) => {
         }
         throw new Error('Tu cuenta está desactivada. Contactá al administrador.');
     }
-    // Access token: 7 días (para llamadas a la API)
-    const token = jwt.sign(
-        { id: user.id, role: user.role, company_id: user.company_id, department_id: user.department_id },
-        process.env.JWT_SECRET,
-        { expiresIn: '7d' }
-    );
-    // Refresh token: 30 días (para renovar sin volver a loguearse)
-    const refreshToken = jwt.sign(
-        { id: user.id, type: 'refresh' },
-        process.env.JWT_SECRET,
-        { expiresIn: '30d' }
-    );
+
+    const extras = await loadUserAuthExtras(user.id);
+    const authUser = {
+        ...user,
+        is_super_admin: extras.is_super_admin,
+        permissions: extras.permissions,
+    };
+
+    // Cliente con soporte MFA + usuario con Operaciones de Red ya activado → pedir código.
+    // Sin mfaCapable (p. ej. app móvil) el login sigue igual; la sesión no entra a network-ops.
+    const mfaCapable = req.body && req.body.mfaCapable === true;
+    if (mfaCapable && userRequiresMfa(authUser) && (await isUserMfaEnabled(user.id))) {
+        return res.status(200).json({
+            success: true,
+            mfaRequired: true,
+            mfaToken: signMfaPendingToken(user.id),
+        });
+    }
+
+    const token = signAccessToken(user, false);
+    const refreshToken = signRefreshToken(user, false);
 
     const [companyRow] = user.company_id
         ? await pool.execute('SELECT name FROM companies WHERE id = ?', [user.company_id])
@@ -272,11 +291,8 @@ const refreshTokenHandler = asyncHandler(async (req, res) => {
     }
 
     const user = rows[0];
-    const newAccessToken = jwt.sign(
-        { id: user.id, role: user.role, company_id: user.company_id, department_id: user.department_id },
-        process.env.JWT_SECRET,
-        { expiresIn: '7d' }
-    );
+    const mfaVerified = mfaFromRefreshDecoded(decoded);
+    const newAccessToken = signAccessToken(user, mfaVerified);
 
     const userPayload = await buildAuthUserPayload(user);
     res.status(200).json({

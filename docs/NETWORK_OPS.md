@@ -34,6 +34,7 @@ VICTOR_BRAVO_API_TOKEN=  # valor del archivo "API Victor Bravo - token tickets.t
 - Permiso: `monitoring.network_ops` (asignable a admin/agente IT).
 - Menú: **Operaciones de Red** (`/admin/red` o `/agent/red`), módulo `monitoring` habilitado.
 - Super admin tiene acceso automático; al resto hay que otorgar el permiso.
+- Quien tiene el permiso necesita sesión con doble factor (`mfa: true` en el JWT) para listar/consultar recursos. `GET /access` no lo exige e informa el estado MFA. Ver `docs/DOBLE_FACTOR.md`.
 - Desde fuera de la red interna/VPN **todo** `/api/network-ops/*` responde `404` (igual que una ruta inexistente), el módulo no aparece en el menú y `/admin/red` muestra "Página no encontrada".
 - IP del cliente: `X-Forwarded-For` solo se tiene en cuenta si el pedido llega desde un proxy de confianza (loopback o una IP de este servidor, donde corre Caddy) y se lee de derecha a izquierda. Un cliente que mande su propio `X-Forwarded-For` no puede hacerse pasar por la red interna.
 

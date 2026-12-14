@@ -47,7 +47,8 @@ const api = axios.create({
 api.interceptors.request.use(
     (config: InternalAxiosRequestConfig) => {
         const url = config.url ?? '';
-        const isPublicRequest = url.includes('/login') || url.includes('/refresh');
+        const isPublicRequest =
+            url.includes('/login') || url.includes('/refresh') || url.includes('/mfa/verify');
         if (!isPublicRequest) {
             const token = localStorage.getItem('token');
             if (token) config.headers.Authorization = `Bearer ${token}`;
@@ -136,7 +137,7 @@ api.interceptors.response.use(
         const status = error.response?.status;
         const url = (error.config?.url ?? '') as string;
         const hasAuthHeader = !!error.config?.headers?.Authorization;
-        const isLoginEndpoint = url.includes('/login');
+        const isLoginEndpoint = url.includes('/login') || url.includes('/mfa/verify');
 
         if (status === 401 && hasAuthHeader && !isLoginEndpoint) {
             const code = (error.response?.data as { code?: string })?.code ?? '';
