@@ -1,14 +1,15 @@
 # Operaciones de red IT (Victor Bravo / n8n etapa 1)
 
-Módulo de **solo lectura** para el área IT. El frontend nunca habla con n8n: el backend en `192.168.0.9` hace de proxy.
+Módulo para el área IT. El frontend nunca habla con n8n: el backend en `192.168.0.9` hace de proxy (lectura y acciones).
 
 ## Flujo
 
 ```
 [Usuario IT en red interna/VPN]
-        │  JWT + permiso monitoring.network_ops
+        │  JWT + permiso monitoring.network_ops (+ MFA en recursos/acciones)
         ▼
 [Backend tickets :5040]  ──x-api-token + x-usuario──►  [n8n 192.168.0.8:5678/webhook/api/v1?recurso=…]
+                                                     └─ POST …/api/v1/accion
 ```
 
 ## Endpoints del backend
@@ -18,12 +19,14 @@ Módulo de **solo lectura** para el área IT. El frontend nunca habla con n8n: e
 | GET | `/api/network-ops/access` | no (informa) | ¿Puede ver el módulo? Devuelve IP y CIDR |
 | GET | `/api/network-ops` | sí | Lista recursos |
 | GET | `/api/network-ops/:recurso` | sí | `resumen` \| `red` \| `wifi` \| `seguridad` |
+| POST | `/api/network-ops/acciones/wifi-codigo` | sí | Generar código Wi-Fi (`codigo_nuevo`) |
 
 ## Variables de entorno (`backend/.env`)
 
 ```env
 N8N_NETWORK_OPS_BASE_URL=http://192.168.0.8:5678/webhook/api/v1
 VICTOR_BRAVO_API_TOKEN=  # valor del archivo "API Victor Bravo - token tickets.txt" (también se acepta N8N_NETWORK_OPS_API_TOKEN)
+# N8N_NETWORK_OPS_ACCION_URL=http://192.168.0.8:5678/webhook/api/v1/accion
 # N8N_NETWORK_OPS_TIMEOUT_MS=12000
 # NETWORK_OPS_ALLOWED_CIDRS=192.168.0.0/16,10.0.0.0/8,10.8.0.0/24,172.16.0.0/12
 # NETWORK_OPS_TRUSTED_PROXIES=   # solo si Caddy corre en otra máquina
@@ -39,7 +42,38 @@ VICTOR_BRAVO_API_TOKEN=  # valor del archivo "API Victor Bravo - token tickets.t
 - Desde fuera de la red interna/VPN **todo** `/api/network-ops/*` responde `404` (igual que una ruta inexistente), el módulo no aparece en el menú y `/admin/red` muestra "Página no encontrada".
 - IP del cliente: `X-Forwarded-For` solo se tiene en cuenta si el pedido llega desde un proxy de confianza (loopback o una IP de este servidor, donde corre Caddy) y se lee de derecha a izquierda. Un cliente que mande su propio `X-Forwarded-For` no puede hacerse pasar por la red interna.
 
+## Acciones
+
+Primera acción hacia Victor Bravo: **generar código de Wi-Fi**.
+
+| | |
+|--|--|
+| Backend | `POST /api/network-ops/acciones/wifi-codigo` con body `{ ssid }` |
+| n8n | `POST {N8N_NETWORK_OPS_BASE_URL}/accion` (override: `N8N_NETWORK_OPS_ACCION_URL`) |
+| Headers a n8n | `x-api-token` (mismo `getApiToken()`), `x-usuario` (obligatorio, máx. 60, solo `[A-Za-z0-9.@_-]`), `Content-Type: application/json` |
+| Cuerpo a n8n | `{ op: "codigo_nuevo", ssid }` |
+
+**SSID:** el backend no valida contra una lista fija; envía el valor tal cual (1–64 caracteres, sin controles). Hoy las redes que usan códigos son Prueba_IT y Bacar sa; si n8n rechaza, se muestra su `msg`.
+
+**Respuesta al navegador (éxito):** solo `{ ok, msg, codigo, ssid, vence }`. Nunca se reenvía la vista Wi-Fi ni headers de n8n. El código no se loguea ni se guarda en storage del navegador (solo estado del modal).
+
+**Errores al navegador:** `{ ok: false, error, message }`
+
+| n8n | Backend → navegador |
+|-----|---------------------|
+| 400 | 400 con el `msg` de n8n |
+| 401 / 403 | 502 «El panel rechazó la acción (configuración).» |
+| 429 | 429 «Ya se generaron 3 códigos en este minuto. Esperá un momento.» |
+| 503 | 503 «Las acciones están deshabilitadas en el panel.» |
+
+**Límite propio:** máx. 3 generadas por minuto por usuario (Map en memoria) → 429 antes de llamar a n8n.
+
+**Auditoría:** `activityLog` con acción `network_ops_wifi_codigo`, usuario, ssid y resultado (`ok` / código de error), **sin** el código.
+
+El código sirve una vez y vence a los 15 minutos (según el panel).
+
 ## Avisos que abren tickets (etapa 2)
+
 
 Pendiente del lado n8n. El contrato de alta ya existe:
 
