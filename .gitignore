@@ -34,3 +34,6 @@ node_modules/
 /playwright/.auth/
 e2e-tests/test-results/
 e2e-tests/playwright-report/
+
+# Material interno de referencia (diseño del panel Victor Bravo)
+docs/privado/
