@@ -5,6 +5,15 @@ import RedServicioCard from './RedServicioCard';
 import RedWifiView from './RedWifiView';
 import type { ResumenData, WifiData } from './types';
 import {
+    AttentionRow,
+    emptyBox,
+    muted,
+    noteFooter,
+    sectionTitle,
+    SubCab,
+    TileButton,
+} from './ui';
+import {
     ACTIONS_FOOTER,
     formatMbps,
     redSubviewFromHash,
@@ -115,12 +124,7 @@ const RedTab: React.FC<Props> = ({
         const sinEnlace = wans.filter((w) => w.estado === 'sin enlace');
         return (
             <div>
-                <div className="vb-rvcab">
-                    <button type="button" className="vb-btn vb-btn-s" onClick={() => goSub('')}>
-                        ← Red
-                    </button>
-                    <h2>Internet</h2>
-                </div>
+                <SubCab title="Internet" onBack={() => goSub('')} />
                 {wv.map((e) => (
                     <RedServicioCard
                         key={e.clave || e.nombre}
@@ -130,14 +134,14 @@ const RedTab: React.FC<Props> = ({
                     />
                 ))}
                 {sinEnlace.length ? (
-                    <p className="vb-f">
+                    <p className={muted}>
                         Puertos WAN sin cable: {sinEnlace.map((w) => w.nombre).join(', ')}.
                     </p>
                 ) : null}
-                <p className="vb-f">
+                <p className={muted}>
                     Se revisa cada 5 minutos. Avisa si una salida a internet se cae.
                 </p>
-                <p className="vb-actions-note">{ACTIONS_FOOTER}</p>
+                <p className={noteFooter}>{ACTIONS_FOOTER}</p>
             </div>
         );
     }
@@ -145,12 +149,7 @@ const RedTab: React.FC<Props> = ({
     if (sub === 'servicios') {
         return (
             <div>
-                <div className="vb-rvcab">
-                    <button type="button" className="vb-btn vb-btn-s" onClick={() => goSub('')}>
-                        ← Red
-                    </button>
-                    <h2>Servicios</h2>
-                </div>
+                <SubCab title="Servicios" onBack={() => goSub('')} />
                 {svs.map((e) => (
                     <RedServicioCard
                         key={e.clave || e.nombre}
@@ -159,11 +158,11 @@ const RedTab: React.FC<Props> = ({
                         onToggle={(o) => onToggleOpen(`serv:${e.clave || e.nombre}`, o)}
                     />
                 ))}
-                <p className="vb-f">
+                <p className={muted}>
                     Los puertos que no son web (escritorio remoto, bases de datos) los revisa la
                     sonda instalada en SIS3.
                 </p>
-                <p className="vb-actions-note">{ACTIONS_FOOTER}</p>
+                <p className={noteFooter}>{ACTIONS_FOOTER}</p>
             </div>
         );
     }
@@ -194,111 +193,72 @@ const RedTab: React.FC<Props> = ({
 
     return (
         <div>
-            <div className="vb-tiles">
-                <button
-                    type="button"
-                    className="vb-tile"
+            <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <TileButton
                     onClick={() => goSub('internet')}
-                >
-                    <Globe className="vb-tile-ico" />
-                    <div className="vb-tt">Internet</div>
-                    <div
-                        className="vb-tv"
-                        style={{
-                            color: wok === wv.length ? 'var(--vb-ok)' : 'var(--vb-da)',
-                        }}
-                    >
-                        {wok} de {wv.length}
-                    </div>
-                    <div className="vb-ts">
-                        {wok === wv.length
+                    icon={<Globe className="h-5 w-5" />}
+                    title="Internet"
+                    value={`${wok} de ${wv.length}`}
+                    valueClassName={wok === wv.length ? 'text-emerald-600' : 'text-red-600'}
+                    subtitle={
+                        wok === wv.length
                             ? 'todas las salidas funcionan'
-                            : 'hay salidas con problemas'}
-                    </div>
-                </button>
-                <button
-                    type="button"
-                    className="vb-tile"
+                            : 'hay salidas con problemas'
+                    }
+                />
+                <TileButton
                     onClick={() => goSub('servicios')}
-                >
-                    <Server className="vb-tile-ico" />
-                    <div className="vb-tt">Servicios</div>
-                    <div
-                        className="vb-tv"
-                        style={{
-                            color: scai.length ? 'var(--vb-da)' : 'var(--vb-ok)',
-                        }}
-                    >
-                        {sok} de {svs.length}
-                    </div>
-                    <div className="vb-ts">
-                        {scai.length ? `${scai.length} caído(s)` : 'todos funcionan'}
-                    </div>
-                </button>
-                <button type="button" className="vb-tile" onClick={() => goSub('cable')}>
-                    <Cable className="vb-tile-ico" />
-                    <div className="vb-tt">Cable</div>
-                    <div
-                        className="vb-tv"
-                        style={{
-                            color: vigiladosCaidos.length ? 'var(--vb-da)' : 'var(--vb-tx)',
-                        }}
-                    >
-                        {cab} equipos
-                    </div>
-                    <div className="vb-ts">
-                        {vigiladosCaidos.length
+                    icon={<Server className="h-5 w-5" />}
+                    title="Servicios"
+                    value={`${sok} de ${svs.length}`}
+                    valueClassName={scai.length ? 'text-red-600' : 'text-emerald-600'}
+                    subtitle={scai.length ? `${scai.length} caído(s)` : 'todos funcionan'}
+                />
+                <TileButton
+                    onClick={() => goSub('cable')}
+                    icon={<Cable className="h-5 w-5" />}
+                    title="Cable"
+                    value={`${cab} equipos`}
+                    valueClassName={vigiladosCaidos.length ? 'text-red-600' : 'text-gray-900'}
+                    subtitle={
+                        vigiladosCaidos.length
                             ? `${vigiladosCaidos.length} vigilado(s) sin conexión`
-                            : 'switches, VLAN y puertos'}
-                    </div>
-                </button>
-                <button type="button" className="vb-tile" onClick={() => goSub('wifi')}>
-                    <Radio className="vb-tile-ico" />
-                    <div className="vb-tt">Wi-Fi</div>
-                    <div
-                        className="vb-tv"
-                        style={{ color: sinA ? 'var(--vb-wa)' : 'var(--vb-tx)' }}
-                    >
-                        {wcl == null || wifiLoading ? '…' : `${wcl} equipos`}
-                    </div>
-                    <div className="vb-ts">
-                        {wmb == null || wifiLoading
+                            : 'switches, VLAN y puertos'
+                    }
+                />
+                <TileButton
+                    onClick={() => goSub('wifi')}
+                    icon={<Radio className="h-5 w-5" />}
+                    title="Wi-Fi"
+                    value={wcl == null || wifiLoading ? '…' : `${wcl} equipos`}
+                    valueClassName={sinA ? 'text-amber-600' : 'text-gray-900'}
+                    subtitle={
+                        wmb == null || wifiLoading
                             ? 'consumo y autorizados'
-                            : `${formatMbps(wmb)} ahora${sinA ? ` · ${sinA} sin autorizar` : ''}`}
-                    </div>
-                </button>
+                            : `${formatMbps(wmb)} ahora${sinA ? ` · ${sinA} sin autorizar` : ''}`
+                    }
+                />
             </div>
 
             {atencion.length > 0 ? (
                 <>
-                    <h3>Requiere atención</h3>
+                    <h3 className={sectionTitle}>Requiere atención</h3>
                     {atencion.map((p) => (
-                        <div
+                        <AttentionRow
                             key={`${p.sub}-${p.nombre}-${p.estado}`}
-                            className="vb-wfit"
-                            style={{ cursor: 'pointer' }}
+                            name={p.nombre}
+                            estado={p.estado}
                             onClick={() => goSub(p.sub)}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') goSub(p.sub);
-                            }}
-                            role="button"
-                            tabIndex={0}
-                        >
-                            <div>
-                                <span className="vb-dot off" />
-                                <b>{p.nombre}</b>
-                            </div>
-                            <div className="vb-f">{p.estado} ›</div>
-                        </div>
+                        />
                     ))}
                 </>
             ) : (
-                <div className="vb-vacio" style={{ marginTop: 14 }}>
+                <div className={`${emptyBox} mt-3.5`}>
                     Todo funciona. Se revisa cada 5 minutos desde Omada.
                 </div>
             )}
 
-            <p className="vb-actions-note">{ACTIONS_FOOTER}</p>
+            <p className={noteFooter}>{ACTIONS_FOOTER}</p>
         </div>
     );
 };

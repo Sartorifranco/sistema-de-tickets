@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { ResumenData } from './types';
+import { clInput, muted, Table, TableWrap, Td, Th, Thead, Tr } from './ui';
 import { formatFecha } from './utils';
 
 interface Props {
@@ -22,47 +23,50 @@ const HistorialTab: React.FC<Props> = ({ resumen }) => {
 
     return (
         <div>
-            <div className="vb-buscador">
+            <div className="mb-4">
                 <input
                     placeholder="Buscar en historial…"
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
+                    className={`${clInput} max-w-md`}
                 />
             </div>
-            <div className="vb-table-wrap">
-                <table className="vb-m">
-                    <thead>
+            <TableWrap>
+                <Table>
+                    <Thead>
                         <tr>
-                            <th>Fecha</th>
-                            <th>Usuario</th>
-                            <th>Acción</th>
-                            <th>Sobre qué</th>
-                            <th>Detalle</th>
+                            <Th>Fecha</Th>
+                            <Th>Usuario</Th>
+                            <Th>Acción</Th>
+                            <Th>Sobre qué</Th>
+                            <Th>Detalle</Th>
                         </tr>
-                    </thead>
-                    <tbody>
+                    </Thead>
+                    <tbody className="md:divide-y md:divide-gray-100">
                         {filas.length ? (
                             filas.map((x) => (
-                                <tr key={x.id}>
-                                    <td data-l="Fecha" className="vb-f">
+                                <Tr key={x.id}>
+                                    <Td label="Fecha" className={muted}>
                                         {formatFecha(x.fecha)}
-                                    </td>
-                                    <td data-l="Usuario">{x.usuario}</td>
-                                    <td data-l="Acción">{x.accion}</td>
-                                    <td data-l="Sobre qué">{x.objeto}</td>
-                                    <td data-l="Detalle" className="vb-f">
+                                    </Td>
+                                    <Td label="Usuario">{x.usuario}</Td>
+                                    <Td label="Acción">{x.accion}</Td>
+                                    <Td label="Sobre qué">{x.objeto}</Td>
+                                    <Td label="Detalle" className={muted}>
                                         {x.detalle}
-                                    </td>
-                                </tr>
+                                    </Td>
+                                </Tr>
                             ))
                         ) : (
-                            <tr>
-                                <td colSpan={5}>Sin movimientos.</td>
-                            </tr>
+                            <Tr>
+                                <td colSpan={5} className="block px-3 py-4 text-sm text-gray-500 md:table-cell">
+                                    Sin movimientos.
+                                </td>
+                            </Tr>
                         )}
                     </tbody>
-                </table>
-            </div>
+                </Table>
+            </TableWrap>
         </div>
     );
 };

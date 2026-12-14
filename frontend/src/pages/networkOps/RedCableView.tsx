@@ -1,6 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import RedEquipoCard from './RedEquipoCard';
 import type { InventarioItem } from './types';
+import {
+    CollapsibleSection,
+    emptyBox,
+    FiltersRow,
+    muted,
+    noteFooter,
+    sectionTitle,
+    SubCab,
+} from './ui';
 import { ACTIONS_FOOTER, TIPOS, VLANN } from './utils';
 
 interface Props {
@@ -72,29 +81,20 @@ const RedCableView: React.FC<Props> = ({
 
     return (
         <div>
-            <div className="vb-rvcab">
-                <button type="button" className="vb-btn vb-btn-s" onClick={onBack}>
-                    ← Red
-                </button>
-                <h2>Cable</h2>
-            </div>
+            <SubCab title="Cable" onBack={onBack} />
 
             {switches.length ? (
-                <details
-                    className="vb-sec"
+                <CollapsibleSection
                     open={openIds['sec:switches'] ?? false}
-                    onToggle={(e) => {
-                        if (e.target !== e.currentTarget) return;
-                        onToggleOpen(
-                            'sec:switches',
-                            (e.currentTarget as HTMLDetailsElement).open
-                        );
-                    }}
+                    onToggle={(o) => onToggleOpen('sec:switches', o)}
+                    guardNested
+                    title={
+                        <>
+                            Switches ({switches.filter((e) => e.estado === 'en línea').length} de{' '}
+                            {switches.length} en línea)
+                        </>
+                    }
                 >
-                    <summary>
-                        Switches ({switches.filter((e) => e.estado === 'en línea').length} de{' '}
-                        {switches.length} en línea)
-                    </summary>
                     {switches.map((e) => (
                         <RedEquipoCard
                             key={eqKey(e)}
@@ -104,12 +104,12 @@ const RedCableView: React.FC<Props> = ({
                             onToggle={(o) => onToggleOpen(eqKey(e), o)}
                         />
                     ))}
-                </details>
+                </CollapsibleSection>
             ) : null}
 
             {vigiladosCaidos.length ? (
                 <>
-                    <h3>Vigilados sin conexión</h3>
+                    <h3 className={sectionTitle}>Vigilados sin conexión</h3>
                     {vigiladosCaidos.map((e) => (
                         <RedEquipoCard
                             key={`vig:${eqKey(e)}`}
@@ -122,8 +122,8 @@ const RedCableView: React.FC<Props> = ({
                 </>
             ) : null}
 
-            <h3>Equipos por VLAN</h3>
-            <div className="vb-filtros">
+            <h3 className={sectionTitle}>Equipos por VLAN</h3>
+            <FiltersRow>
                 <select value={vlan} onChange={(e) => setVlan(e.target.value)}>
                     <option value="">Todas las VLAN</option>
                     {vlans.map((v) => (
@@ -146,7 +146,7 @@ const RedCableView: React.FC<Props> = ({
                     <option value="off">Sin conexión</option>
                     <option value="vig">Vigilados</option>
                 </select>
-            </div>
+            </FiltersRow>
 
             {grupos.map((v) => {
                 const g = filtrados
@@ -160,18 +160,17 @@ const RedCableView: React.FC<Props> = ({
                 const secId = `vlan:${v}`;
                 const enLinea = g.filter((e) => e.estado === 'en línea').length;
                 return (
-                    <details
+                    <CollapsibleSection
                         key={secId}
-                        className="vb-sec"
                         open={openIds[secId] ?? grupos.length === 1}
-                        onToggle={(e) => {
-                            if (e.target !== e.currentTarget) return;
-                            onToggleOpen(secId, (e.currentTarget as HTMLDetailsElement).open);
-                        }}
+                        onToggle={(o) => onToggleOpen(secId, o)}
+                        guardNested
+                        title={
+                            <>
+                                VLAN {v} · {VLANN[v] || ''} ({enLinea} en línea de {g.length})
+                            </>
+                        }
                     >
-                        <summary>
-                            VLAN {v} · {VLANN[v] || ''} ({enLinea} en línea de {g.length})
-                        </summary>
                         {g.map((e) => (
                             <RedEquipoCard
                                 key={eqKey(e)}
@@ -181,21 +180,21 @@ const RedCableView: React.FC<Props> = ({
                                 onToggle={(o) => onToggleOpen(eqKey(e), o)}
                             />
                         ))}
-                    </details>
+                    </CollapsibleSection>
                 );
             })}
 
             {!grupos.some((v) => filtrados.some((e) => Number(e.vlan) === v)) ? (
-                <div className="vb-vacio">Ningún equipo con ese filtro.</div>
+                <div className={emptyBox}>Ningún equipo con ese filtro.</div>
             ) : null}
 
-            <p className="vb-f" style={{ marginTop: 14 }}>
+            <p className={`${muted} mt-3.5`}>
                 Avisan si se caen: routers, switches, access points, NVR, servidores y todo equipo
                 vigilado. Los teléfonos avisan si caen 3 o más juntos en horario laboral (lunes a
                 viernes de 8 a 18). Un equipo nuevo en la red cableada avisa; uno que no es teléfono
                 en la VLAN de telefonía avisa como Alta.
             </p>
-            <p className="vb-actions-note">{ACTIONS_FOOTER}</p>
+            <p className={noteFooter}>{ACTIONS_FOOTER}</p>
         </div>
     );
 };

@@ -17,10 +17,19 @@ import BloqueosTab from './BloqueosTab';
 import HistorialTab from './HistorialTab';
 import InicioTab from './InicioTab';
 import MfaSetup from './MfaSetup';
-import './networkOps.css';
 import RedTab from './RedTab';
 import SeguridadTab from './SeguridadTab';
 import type { NetworkOpsTab } from './types';
+import {
+    btnPrimary,
+    btnSecondary,
+    emptyBox,
+    errorBox,
+    pageInner,
+    pageShell,
+    pageSubtitle,
+    pageTitle,
+} from './ui';
 import { useNetworkOpsData } from './useNetworkOpsData';
 import { alertaAbierta } from './utils';
 import VpnTab from './VpnTab';
@@ -139,9 +148,9 @@ const NetworkOpsPage: React.FC = () => {
 
     if (mfaGate === 'loading') {
         return (
-            <div className="vb-ops">
-                <div className="vb-vacio" style={{ margin: 24 }}>
-                    Verificando doble factor…
+            <div className={pageShell}>
+                <div className={pageInner}>
+                    <div className={emptyBox}>Verificando doble factor…</div>
                 </div>
             </div>
         );
@@ -149,10 +158,10 @@ const NetworkOpsPage: React.FC = () => {
 
     if (mfaGate === 'error') {
         return (
-            <div className="vb-ops">
-                <div className="vb-error">{accessError || 'Error de acceso.'}</div>
-                <div style={{ padding: 24 }}>
-                    <button type="button" className="vb-btn vb-btn-s" onClick={() => void refreshAccess()}>
+            <div className={pageShell}>
+                <div className={pageInner}>
+                    <div className={errorBox}>{accessError || 'Error de acceso.'}</div>
+                    <button type="button" className={btnSecondary} onClick={() => void refreshAccess()}>
                         Reintentar
                     </button>
                 </div>
@@ -172,21 +181,20 @@ const NetworkOpsPage: React.FC = () => {
 
     if (mfaGate === 'session') {
         return (
-            <div className="vb-ops">
-                <header className="vb-header">
-                    <h1>Victor Bravo · Operaciones de Red</h1>
-                </header>
-                <main className="vb-main" style={{ maxWidth: 520, margin: '0 auto', padding: '40px 24px' }}>
-                    <div className="vb-card" style={{ padding: 24, textAlign: 'center' }}>
-                        <p style={{ margin: '0 0 20px', color: 'var(--vb-tx)', lineHeight: 1.5 }}>
+            <div className={pageShell}>
+                <div className={`${pageInner} max-w-lg`}>
+                    <h1 className={pageTitle}>Operaciones de Red</h1>
+                    <p className={pageSubtitle}>Victor Bravo · solo red interna</p>
+                    <div className="mt-8 rounded-2xl border border-gray-100 bg-white p-6 text-center shadow-sm">
+                        <p className="mb-5 text-sm leading-relaxed text-gray-700">
                             Tu sesión no está verificada con doble factor. Cerrá sesión y volvé a entrar para usar
                             Operaciones de Red.
                         </p>
-                        <button type="button" className="vb-btn" onClick={handleLogoutForMfa}>
+                        <button type="button" className={btnPrimary} onClick={handleLogoutForMfa}>
                             Cerrar sesión
                         </button>
                     </div>
-                </main>
+                </div>
             </div>
         );
     }
@@ -196,103 +204,117 @@ const NetworkOpsPage: React.FC = () => {
         '—';
 
     return (
-        <div className="vb-ops">
-            <header className="vb-header">
-                <h1>Victor Bravo · Operaciones de Red</h1>
-                <small>Actualizado {hora}</small>
-                <div className="vb-header-actions">
+        <div className={pageShell}>
+            <div className={pageInner}>
+                <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                        <h1 className={pageTitle}>Operaciones de Red</h1>
+                        <p className={pageSubtitle}>
+                            Victor Bravo · solo red interna
+                            {hora !== '—' ? ` · Actualizado ${hora}` : ''}
+                        </p>
+                    </div>
                     <button
                         type="button"
-                        className="vb-btn vb-btn-s"
+                        className={`${btnSecondary} self-start`}
                         onClick={() => actualizar()}
                         disabled={isLoading}
                     >
-                        <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+                        <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
                         Actualizar
                     </button>
                 </div>
-            </header>
 
-            <nav className="vb-nav">
-                {TABS.map((t) => {
-                    const on = t.id === tab;
-                    return (
-                        <button
-                            key={t.id}
-                            type="button"
-                            className={on ? 'on' : ''}
-                            onClick={() => goTab(t.id)}
-                        >
-                            <span className="vb-nav-ico">{t.icon}</span>
-                            {t.label}
-                            {t.id === 'alertas' && resumen ? (
-                                <>
-                                    <span className="vb-nav-count"> ({alertasAbiertas})</span>
-                                    {alertasAbiertas > 0 ? (
-                                        <span className="vb-nav-badge">{alertasAbiertas}</span>
-                                    ) : null}
-                                </>
-                            ) : null}
-                        </button>
-                    );
-                })}
-            </nav>
+                <div className="mb-4 flex gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
+                    {TABS.map((t) => {
+                        const on = t.id === tab;
+                        return (
+                            <button
+                                key={t.id}
+                                type="button"
+                                onClick={() => goTab(t.id)}
+                                className={`inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors sm:flex-none sm:px-4 ${
+                                    on ? 'bg-gray-900 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'
+                                }`}
+                            >
+                                {t.icon}
+                                {t.label}
+                                {t.id === 'alertas' && resumen ? (
+                                    <span
+                                        className={`rounded-full px-2 py-0.5 text-xs ${
+                                            on
+                                                ? alertasAbiertas > 0
+                                                    ? 'bg-red-500 text-white'
+                                                    : 'bg-white/20 text-white'
+                                                : alertasAbiertas > 0
+                                                  ? 'bg-red-100 text-red-700'
+                                                  : 'bg-gray-100 text-gray-600'
+                                        }`}
+                                    >
+                                        {alertasAbiertas}
+                                    </span>
+                                ) : null}
+                            </button>
+                        );
+                    })}
+                </div>
 
-            {error ? <div className="vb-error">{error}</div> : null}
+                {error ? <div className={errorBox}>{error}</div> : null}
 
-            <main className="vb-main">
-                {isLoading && !resumen ? (
-                    <div className="vb-vacio">Cargando…</div>
-                ) : !resumen && error ? null : !resumen ? (
-                    <div className="vb-vacio">Sin datos para mostrar.</div>
-                ) : (
-                    <>
-                        {tab === 'inicio' && (
-                            <InicioTab
-                                resumen={resumen}
-                                wifi={wifi}
-                                wifiLoading={isLoading && !wifi}
-                                openIds={openIds}
-                                onToggleOpen={onToggleOpen}
-                                onGoTab={goTab}
-                                ticketBasePath={ticketBasePath}
-                            />
-                        )}
-                        {tab === 'alertas' && (
-                            <AlertasTab
-                                resumen={resumen}
-                                openIds={openIds}
-                                onToggleOpen={onToggleOpen}
-                                ticketBasePath={ticketBasePath}
-                            />
-                        )}
-                        {tab === 'red' && (
-                            <RedTab
-                                resumen={resumen}
-                                wifi={wifi}
-                                wifiLoading={isLoading && !wifi}
-                                openIds={openIds}
-                                onToggleOpen={onToggleOpen}
-                            />
-                        )}
-                        {tab === 'seguridad' && (
-                            <SeguridadTab
-                                seguridad={seguridad}
-                                isLoading={isLoading && !seguridad}
-                            />
-                        )}
-                        {tab === 'bloqueos' && (
-                            <BloqueosTab
-                                resumen={resumen}
-                                openIds={openIds}
-                                onToggleOpen={onToggleOpen}
-                            />
-                        )}
-                        {tab === 'vpn' && <VpnTab resumen={resumen} />}
-                        {tab === 'historial' && <HistorialTab resumen={resumen} />}
-                    </>
-                )}
-            </main>
+                <main>
+                    {isLoading && !resumen ? (
+                        <div className={emptyBox}>Cargando…</div>
+                    ) : !resumen && error ? null : !resumen ? (
+                        <div className={emptyBox}>Sin datos para mostrar.</div>
+                    ) : (
+                        <>
+                            {tab === 'inicio' && (
+                                <InicioTab
+                                    resumen={resumen}
+                                    wifi={wifi}
+                                    wifiLoading={isLoading && !wifi}
+                                    openIds={openIds}
+                                    onToggleOpen={onToggleOpen}
+                                    onGoTab={goTab}
+                                    ticketBasePath={ticketBasePath}
+                                />
+                            )}
+                            {tab === 'alertas' && (
+                                <AlertasTab
+                                    resumen={resumen}
+                                    openIds={openIds}
+                                    onToggleOpen={onToggleOpen}
+                                    ticketBasePath={ticketBasePath}
+                                />
+                            )}
+                            {tab === 'red' && (
+                                <RedTab
+                                    resumen={resumen}
+                                    wifi={wifi}
+                                    wifiLoading={isLoading && !wifi}
+                                    openIds={openIds}
+                                    onToggleOpen={onToggleOpen}
+                                />
+                            )}
+                            {tab === 'seguridad' && (
+                                <SeguridadTab
+                                    seguridad={seguridad}
+                                    isLoading={isLoading && !seguridad}
+                                />
+                            )}
+                            {tab === 'bloqueos' && (
+                                <BloqueosTab
+                                    resumen={resumen}
+                                    openIds={openIds}
+                                    onToggleOpen={onToggleOpen}
+                                />
+                            )}
+                            {tab === 'vpn' && <VpnTab resumen={resumen} />}
+                            {tab === 'historial' && <HistorialTab resumen={resumen} />}
+                        </>
+                    )}
+                </main>
+            </div>
         </div>
     );
 };

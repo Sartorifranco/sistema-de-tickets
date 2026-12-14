@@ -1,5 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import type { SeguridadData } from './types';
+import {
+    emptyBox,
+    FiltersRow,
+    KpiCard,
+    muted,
+    noteFooter,
+    pillBase,
+    Table,
+    TableWrap,
+    Td,
+    Th,
+    Thead,
+    Tr,
+} from './ui';
 import { ACTIONS_FOOTER, formatFecha } from './utils';
 
 interface Props {
@@ -20,112 +34,113 @@ const SeguridadTab: React.FC<Props> = ({ seguridad, isLoading }) => {
     }, [seguridad, filtro]);
 
     if (isLoading && !seguridad) {
-        return <div className="vb-vacio">Consultando Omada y Wazuh…</div>;
+        return <div className={emptyBox}>Consultando Omada y Wazuh…</div>;
     }
     if (!seguridad) {
-        return <div className="vb-vacio">Sin datos de seguridad.</div>;
+        return <div className={emptyBox}>Sin datos de seguridad.</div>;
     }
 
     const R = seguridad.resumen;
 
     return (
         <div>
-            <div className="vb-cards">
+            <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {[
-                    { t: 'Equipos en la red', v: R.total, c: 'var(--vb-tx)' },
-                    { t: 'Con Wazuh', v: R.con_wazuh, c: 'var(--vb-ok)' },
-                    { t: 'Sin Wazuh', v: R.total - R.con_wazuh, c: 'var(--vb-wa)' },
-                    { t: 'Sin nombre', v: R.sin_nombre, c: 'var(--vb-da)' },
+                    { t: 'Equipos en la red', v: R.total, c: 'text-gray-900' },
+                    { t: 'Con Wazuh', v: R.con_wazuh, c: 'text-emerald-600' },
+                    { t: 'Sin Wazuh', v: R.total - R.con_wazuh, c: 'text-amber-600' },
+                    { t: 'Sin nombre', v: R.sin_nombre, c: 'text-red-600' },
                 ].map((x) => (
-                    <div key={x.t} className="vb-card">
-                        <div className="vb-v" style={{ color: x.c }}>
-                            {x.v}
-                        </div>
-                        <div className="vb-t">{x.t}</div>
-                    </div>
+                    <KpiCard key={x.t} label={x.t} value={x.v} valueClassName={x.c} />
                 ))}
             </div>
 
-            <div className="vb-filtros" style={{ marginTop: 14 }}>
+            <FiltersRow className="mt-3.5">
                 <select value={filtro} onChange={(e) => setFiltro(e.target.value)}>
                     <option value="">Todos</option>
                     <option value="sin">Sin Wazuh</option>
                     <option value="nom">Sin nombre</option>
                     <option value="off">Wazuh desconectado</option>
                 </select>
-            </div>
+            </FiltersRow>
 
-            <div className="vb-table-wrap">
-                <table className="vb-m">
-                    <thead>
+            <TableWrap>
+                <Table>
+                    <Thead>
                         <tr>
-                            <th>IP</th>
-                            <th>Nombre</th>
-                            <th>MAC</th>
-                            <th>Conectado</th>
-                            <th>Wazuh</th>
-                            <th>Tráfico</th>
+                            <Th>IP</Th>
+                            <Th>Nombre</Th>
+                            <Th>MAC</Th>
+                            <Th>Conectado</Th>
+                            <Th>Wazuh</Th>
+                            <Th>Tráfico</Th>
                         </tr>
-                    </thead>
-                    <tbody>
+                    </Thead>
+                    <tbody className="md:divide-y md:divide-gray-100">
                         {lista.map((e) => (
-                            <tr key={e.mac || e.ip}>
-                                <td data-l="IP">{e.ip}</td>
-                                <td data-l="Nombre">
+                            <Tr key={e.mac || e.ip}>
+                                <Td label="IP">{e.ip}</Td>
+                                <Td label="Nombre">
                                     {e.nombre ? (
                                         e.nombre
                                     ) : (
-                                        <span className="vb-f">sin nombre</span>
+                                        <span className={muted}>sin nombre</span>
                                     )}
                                     {e.sugerido ? (
-                                        <div className="vb-f">se puede cargar en Omada</div>
+                                        <div className={muted}>se puede cargar en Omada</div>
                                     ) : null}
-                                </td>
-                                <td data-l="MAC" className="vb-f">
+                                </Td>
+                                <Td label="MAC" className={muted}>
                                     {e.mac || '—'}
-                                </td>
-                                <td data-l="Conectado">
+                                </Td>
+                                <Td label="Conectado">
                                     {e.conectado ? (
-                                        <span className="vb-pill vb-e-Resuelta">conectado</span>
+                                        <span className={`${pillBase} bg-emerald-100 text-emerald-700`}>
+                                            conectado
+                                        </span>
                                     ) : (
-                                        <span className="vb-pill vb-e-Falso">sin actividad</span>
+                                        <span className={`${pillBase} bg-gray-100 text-gray-600`}>
+                                            sin actividad
+                                        </span>
                                     )}
-                                </td>
-                                <td data-l="Wazuh">
+                                </Td>
+                                <Td label="Wazuh">
                                     {e.wazuh ? (
                                         <>
                                             <span
                                                 className={
                                                     e.wazuh.estado === 'active'
-                                                        ? 'vb-pill vb-e-Resuelta'
-                                                        : 'vb-pill vb-e-Nueva'
+                                                        ? `${pillBase} bg-emerald-100 text-emerald-700`
+                                                        : `${pillBase} bg-red-100 text-red-700`
                                                 }
                                             >
                                                 {e.wazuh.estado === 'active'
                                                     ? 'activo'
                                                     : e.wazuh.estado}
                                             </span>
-                                            <div className="vb-f">{e.wazuh.so}</div>
-                                            <div className="vb-f">
+                                            <div className={muted}>{e.wazuh.so}</div>
+                                            <div className={muted}>
                                                 última conexión {formatFecha(e.wazuh.ultimo)}
                                             </div>
                                         </>
                                     ) : (
-                                        <span className="vb-pill vb-e-En">sin agente</span>
+                                        <span className={`${pillBase} bg-amber-100 text-amber-700`}>
+                                            sin agente
+                                        </span>
                                     )}
-                                </td>
-                                <td data-l="Tráfico" className="vb-f">
+                                </Td>
+                                <Td label="Tráfico" className={muted}>
                                     {e.trafico_mb
                                         ? `${e.trafico_mb.toLocaleString('es-AR')} MB`
                                         : '—'}
-                                </td>
-                            </tr>
+                                </Td>
+                            </Tr>
                         ))}
                     </tbody>
-                </table>
-            </div>
+                </Table>
+            </TableWrap>
 
-            <p className="vb-actions-note">{ACTIONS_FOOTER}</p>
+            <p className={noteFooter}>{ACTIONS_FOOTER}</p>
         </div>
     );
 };

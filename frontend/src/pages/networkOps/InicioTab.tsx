@@ -3,6 +3,21 @@ import { Cable, Globe, Radio, Server } from 'lucide-react';
 import AlertaCard from './AlertaCard';
 import type { NetworkOpsTab, ResumenData, WifiData } from './types';
 import {
+    AttentionRow,
+    CollapsibleSection,
+    emptyBox,
+    KpiCard,
+    muted,
+    sectionTitle,
+    Table,
+    TableWrap,
+    Td,
+    Th,
+    Thead,
+    TileButton,
+    Tr,
+} from './ui';
+import {
     alertaAbierta,
     formatFecha,
     formatMbps,
@@ -63,31 +78,31 @@ const InicioTab: React.FC<Props> = ({
     const sinA = wifi?.redes ? wifi.redes.reduce((t, r) => t + r.sin_autorizar.length, 0) : 0;
 
     const cards: { t: string; v: string | number; col: string }[] = [
-        { t: 'Alertas abiertas', v: abiertas.length, col: 'var(--vb-tx)' },
+        { t: 'Alertas abiertas', v: abiertas.length, col: 'text-gray-900' },
         {
             t: 'Críticas / Altas',
             v: countG('CRÍTICA') + countG('ALTA'),
-            col: 'var(--vb-da)',
+            col: 'text-red-600',
         },
-        { t: 'Medias', v: countG('MEDIA'), col: 'var(--vb-wa)' },
-        { t: 'Bajas', v: countG('BAJA'), col: '#93c5fd' },
-        { t: 'Bloqueos activos', v: bloqueosActivos, col: 'var(--vb-or)' },
-        { t: 'Usuarios VPN activos', v: vpnActivos.length, col: 'var(--vb-ok)' },
-        { t: 'VPN vencen en 7 días', v: vpnPronto.length, col: 'var(--vb-wa)' },
+        { t: 'Medias', v: countG('MEDIA'), col: 'text-amber-600' },
+        { t: 'Bajas', v: countG('BAJA'), col: 'text-blue-500' },
+        { t: 'Bloqueos activos', v: bloqueosActivos, col: 'text-orange-600' },
+        { t: 'Usuarios VPN activos', v: vpnActivos.length, col: 'text-emerald-600' },
+        { t: 'VPN vencen en 7 días', v: vpnPronto.length, col: 'text-amber-600' },
         {
             t: 'Red: vigilados caídos',
             v: vigiladosCaidos.length,
-            col: vigiladosCaidos.length ? 'var(--vb-da)' : 'var(--vb-ok)',
+            col: vigiladosCaidos.length ? 'text-red-600' : 'text-emerald-600',
         },
         {
             t: 'Servicios caídos',
             v: serviciosCaidos.length,
-            col: serviciosCaidos.length ? 'var(--vb-da)' : 'var(--vb-ok)',
+            col: serviciosCaidos.length ? 'text-red-600' : 'text-emerald-600',
         },
         {
             t: 'Internet',
             v: internetFalla ? 'con fallas' : 'OK',
-            col: internetFalla ? 'var(--vb-da)' : 'var(--vb-ok)',
+            col: internetFalla ? 'text-red-600' : 'text-emerald-600',
         },
     ];
 
@@ -102,108 +117,76 @@ const InicioTab: React.FC<Props> = ({
 
     return (
         <div>
-            <div className="vb-cards">
+            <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
                 {cards.map((c) => (
-                    <div key={c.t} className="vb-card">
-                        <div className="vb-v" style={{ color: c.col }}>
-                            {c.v}
-                        </div>
-                        <div className="vb-t">{c.t}</div>
-                    </div>
+                    <KpiCard key={c.t} label={c.t} value={c.v} valueClassName={c.col} />
                 ))}
             </div>
 
-            <div className="vb-tiles">
-                <button type="button" className="vb-tile" onClick={() => onGoTab('red')}>
-                    <Globe className="vb-tile-ico" />
-                    <div className="vb-tt">Internet</div>
-                    <div
-                        className="vb-tv"
-                        style={{ color: wok === wv.length ? 'var(--vb-ok)' : 'var(--vb-da)' }}
-                    >
-                        {wok} de {wv.length}
-                    </div>
-                    <div className="vb-ts">
-                        {wok === wv.length ? 'todas las salidas funcionan' : 'hay salidas con problemas'}
-                    </div>
-                </button>
-                <button type="button" className="vb-tile" onClick={() => onGoTab('red')}>
-                    <Server className="vb-tile-ico" />
-                    <div className="vb-tt">Servicios</div>
-                    <div
-                        className="vb-tv"
-                        style={{ color: scai.length ? 'var(--vb-da)' : 'var(--vb-ok)' }}
-                    >
-                        {sok} de {svs.length}
-                    </div>
-                    <div className="vb-ts">
-                        {scai.length ? `${scai.length} caído(s)` : 'todos funcionan'}
-                    </div>
-                </button>
-                <button type="button" className="vb-tile" onClick={() => onGoTab('red')}>
-                    <Cable className="vb-tile-ico" />
-                    <div className="vb-tt">Cable</div>
-                    <div
-                        className="vb-tv"
-                        style={{
-                            color: vigiladosCaidos.length ? 'var(--vb-da)' : 'var(--vb-tx)',
-                        }}
-                    >
-                        {cab} equipos
-                    </div>
-                    <div className="vb-ts">
-                        {vigiladosCaidos.length
+            <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <TileButton
+                    onClick={() => onGoTab('red')}
+                    icon={<Globe className="h-5 w-5" />}
+                    title="Internet"
+                    value={`${wok} de ${wv.length}`}
+                    valueClassName={wok === wv.length ? 'text-emerald-600' : 'text-red-600'}
+                    subtitle={
+                        wok === wv.length ? 'todas las salidas funcionan' : 'hay salidas con problemas'
+                    }
+                />
+                <TileButton
+                    onClick={() => onGoTab('red')}
+                    icon={<Server className="h-5 w-5" />}
+                    title="Servicios"
+                    value={`${sok} de ${svs.length}`}
+                    valueClassName={scai.length ? 'text-red-600' : 'text-emerald-600'}
+                    subtitle={scai.length ? `${scai.length} caído(s)` : 'todos funcionan'}
+                />
+                <TileButton
+                    onClick={() => onGoTab('red')}
+                    icon={<Cable className="h-5 w-5" />}
+                    title="Cable"
+                    value={`${cab} equipos`}
+                    valueClassName={vigiladosCaidos.length ? 'text-red-600' : 'text-gray-900'}
+                    subtitle={
+                        vigiladosCaidos.length
                             ? `${vigiladosCaidos.length} vigilado(s) sin conexión`
-                            : 'switches, VLAN y puertos'}
-                    </div>
-                </button>
-                <button type="button" className="vb-tile" onClick={() => onGoTab('red')}>
-                    <Radio className="vb-tile-ico" />
-                    <div className="vb-tt">Wi-Fi</div>
-                    <div
-                        className="vb-tv"
-                        style={{ color: sinA ? 'var(--vb-wa)' : 'var(--vb-tx)' }}
-                    >
-                        {wcl == null || wifiLoading ? '…' : `${wcl} equipos`}
-                    </div>
-                    <div className="vb-ts">
-                        {wmb == null || wifiLoading
+                            : 'switches, VLAN y puertos'
+                    }
+                />
+                <TileButton
+                    onClick={() => onGoTab('red')}
+                    icon={<Radio className="h-5 w-5" />}
+                    title="Wi-Fi"
+                    value={wcl == null || wifiLoading ? '…' : `${wcl} equipos`}
+                    valueClassName={sinA ? 'text-amber-600' : 'text-gray-900'}
+                    subtitle={
+                        wmb == null || wifiLoading
                             ? 'consumo y autorizados'
-                            : `${formatMbps(wmb)} ahora${sinA ? ` · ${sinA} sin autorizar` : ''}`}
-                    </div>
-                </button>
+                            : `${formatMbps(wmb)} ahora${sinA ? ` · ${sinA} sin autorizar` : ''}`
+                    }
+                />
             </div>
 
             {atencion.length > 0 ? (
                 <>
-                    <h3>Requiere atención</h3>
+                    <h3 className={sectionTitle}>Requiere atención</h3>
                     {atencion.map((p) => (
-                        <div
+                        <AttentionRow
                             key={`${p.nombre}-${p.estado}`}
-                            className="vb-wfit"
-                            style={{ cursor: 'pointer' }}
+                            name={p.nombre}
+                            estado={p.estado}
                             onClick={() => onGoTab('red')}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === ' ') onGoTab('red');
-                            }}
-                            role="button"
-                            tabIndex={0}
-                        >
-                            <div>
-                                <span className="vb-dot off" />
-                                <b>{p.nombre}</b>
-                            </div>
-                            <div className="vb-f">{p.estado} ›</div>
-                        </div>
+                        />
                     ))}
                 </>
             ) : (
-                <div className="vb-vacio" style={{ marginTop: 14 }}>
+                <div className={`${emptyBox} mt-3.5`}>
                     Todo funciona. Se revisa cada 5 minutos desde Omada.
                 </div>
             )}
 
-            <h3>Últimas alertas abiertas</h3>
+            <h3 className={sectionTitle}>Últimas alertas abiertas</h3>
             {abiertas.slice(0, 8).length ? (
                 abiertas.slice(0, 8).map((a) => (
                     <AlertaCard
@@ -215,54 +198,51 @@ const InicioTab: React.FC<Props> = ({
                     />
                 ))
             ) : (
-                <div className="vb-vacio">No hay alertas abiertas.</div>
+                <div className={emptyBox}>No hay alertas abiertas.</div>
             )}
 
-            <details
-                className="vb-sec"
+            <CollapsibleSection
                 open={histOpen}
-                onToggle={(e) =>
-                    onToggleOpen('sec:ultimos-movimientos', (e.target as HTMLDetailsElement).open)
-                }
+                onToggle={(o) => onToggleOpen('sec:ultimos-movimientos', o)}
+                title={`Últimos movimientos (${resumen.historial?.length || 0})`}
             >
-                <summary>Últimos movimientos ({resumen.historial?.length || 0})</summary>
-                <div className="vb-hs">
-                    <div className="vb-table-wrap">
-                        <table className="vb-m">
-                            <thead>
-                                <tr>
-                                    <th>Fecha</th>
-                                    <th>Usuario</th>
-                                    <th>Acción</th>
-                                    <th>Sobre</th>
-                                    <th>Detalle</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {hist.length ? (
-                                    hist.map((x) => (
-                                        <tr key={x.id}>
-                                            <td data-l="Fecha" className="vb-f">
-                                                {formatFecha(x.fecha)}
-                                            </td>
-                                            <td data-l="Usuario">{x.usuario}</td>
-                                            <td data-l="Acción">{x.accion}</td>
-                                            <td data-l="Sobre">{x.objeto}</td>
-                                            <td data-l="Detalle" className="vb-f">
-                                                {x.detalle}
-                                            </td>
-                                        </tr>
-                                    ))
-                                ) : (
-                                    <tr>
-                                        <td colSpan={5}>Sin movimientos.</td>
-                                    </tr>
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </details>
+                <TableWrap>
+                    <Table>
+                        <Thead>
+                            <tr>
+                                <Th>Fecha</Th>
+                                <Th>Usuario</Th>
+                                <Th>Acción</Th>
+                                <Th>Sobre</Th>
+                                <Th>Detalle</Th>
+                            </tr>
+                        </Thead>
+                        <tbody className="md:divide-y md:divide-gray-100">
+                            {hist.length ? (
+                                hist.map((x) => (
+                                    <Tr key={x.id}>
+                                        <Td label="Fecha" className={muted}>
+                                            {formatFecha(x.fecha)}
+                                        </Td>
+                                        <Td label="Usuario">{x.usuario}</Td>
+                                        <Td label="Acción">{x.accion}</Td>
+                                        <Td label="Sobre">{x.objeto}</Td>
+                                        <Td label="Detalle" className={muted}>
+                                            {x.detalle}
+                                        </Td>
+                                    </Tr>
+                                ))
+                            ) : (
+                                <Tr>
+                                    <td colSpan={5} className="block px-3 py-4 text-sm text-gray-500 md:table-cell">
+                                        Sin movimientos.
+                                    </td>
+                                </Tr>
+                            )}
+                        </tbody>
+                    </Table>
+                </TableWrap>
+            </CollapsibleSection>
         </div>
     );
 };
