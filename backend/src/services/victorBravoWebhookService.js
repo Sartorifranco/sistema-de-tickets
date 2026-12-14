@@ -259,9 +259,17 @@ async function notifyVictorBravoTicketStatusChange(input) {
     const payload = buildStatusPayload(input);
 
     // Un estado nuevo del mismo ticket cancela reintentos del anterior
+    // (también si el cambio vino del panel: no hay que mandarle a n8n un estado viejo).
     cancelPendingRetry(payload.stTicketId);
     const seq = ++seqCounter;
     latestSeqByTicket.set(payload.stTicketId, seq);
+
+    // Evitar bucle: el cambio ya viene de n8n (endpoint entrante).
+    if (input && input.source === 'victor-bravo') {
+        latestSeqByTicket.delete(payload.stTicketId);
+        lastAttempt = { skipped: true, reason: 'from_victor_bravo', payload };
+        return lastAttempt;
+    }
 
     if (!(await isVictorBravoTicket(payload.stTicketId))) {
         lastAttempt = { skipped: true, reason: 'not_victor_bravo', payload };

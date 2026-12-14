@@ -11,6 +11,7 @@ const {
     enrichTicketsWithAssignees,
 } = require('../utils/ticketAssignees');
 const { notifyBacarnetTicketStatusChangeSafe } = require('../services/bacarnetWebhookService');
+const { applyTicketStatusChange } = require('../services/ticketStatusChangeService');
 const {
     parseEquipmentRequest,
     requestAuthorization,
@@ -667,49 +668,14 @@ const updateTicketStatus = asyncHandler(async (req, res) => {
         }
     }
 
-    let updateQuery = 'UPDATE tickets SET status = ? WHERE id = ?';
-    if (newStatus === 'resolved' || newStatus === 'closed') {
-        updateQuery = 'UPDATE tickets SET status = ?, closed_at = NOW() WHERE id = ?';
-    } else {
-        // Reabierto o vuelto a trabajar: deja de contar como cerrado en los reportes.
-        updateQuery = 'UPDATE tickets SET status = ?, closed_at = NULL WHERE id = ?';
-    }
-    await pool.execute(updateQuery, [newStatus, ticketId]);
-
-    const pushUserIds = [];
-    if (ticket.user_id && currentUserId !== ticket.user_id) {
-        pushUserIds.push(ticket.user_id);
-        const statusLabels = { open: 'abierto', 'in-progress': 'en progreso', resolved: 'resuelto', closed: 'cerrado', reopened: 'reabierto' };
-        const statusLabel = statusLabels[newStatus] || newStatus;
-        const message = `Tu ticket #${ticketId}: "${ticket.title}" cambió de estado a "${statusLabel}".`;
-        const [notificationResult] = await pool.execute('INSERT INTO notifications (user_id, message, type, related_id, related_type) VALUES (?, ?, ?, ?, ?)', [ticket.user_id, message, 'ticket_status_changed', ticketId, 'ticket']);
-        const [[newNotification]] = await pool.execute('SELECT * FROM notifications WHERE id = ?', [notificationResult.insertId]);
-        if (newNotification) {
-            req.io.to(`user-${ticket.user_id}`).emit('new_notification', newNotification);
-        }
-    }
-    const [adminsAgents] = await pool.execute("SELECT id FROM users WHERE role IN ('admin', 'agent') AND is_active != 0");
-    adminsAgents.forEach(u => { if (u.id !== currentUserId && !pushUserIds.includes(u.id)) pushUserIds.push(u.id); });
-    if (ticket.assigned_to_user_id && ticket.assigned_to_user_id !== currentUserId && !pushUserIds.includes(ticket.assigned_to_user_id)) {
-        pushUserIds.push(ticket.assigned_to_user_id);
-    }
-    if (pushUserIds.length > 0) {
-        sendPushToUsers(pushUserIds, 'Actualización en Ticket', `Actualización en Ticket #${ticketId}`, { ticketId }).catch(() => {});
-        sendWebPushToUsers(pushUserIds, 'Actualización en Ticket', `Actualización en Ticket #${ticketId}`, { ticketId }).catch(() => {});
-    }
-
-    req.io.to('admin').to('agent').emit('dashboard_update', { message: `Estado del ticket #${ticketId} actualizado` });
-
     const webhookSource = ['client', 'boss', 'purchasing'].includes(userRole) ? 'client' : 'agent';
-    notifyBacarnetTicketStatusChangeSafe({
-        stTicketId: ticketId,
-        status: newStatus,
-        previousStatus: ticket.status,
-        requesterEmail: ticket.requester_email || null,
-        title: ticket.title,
-        assignedToUserId: ticket.assigned_to_user_id,
-        changedAt: new Date().toISOString(),
-        source: webhookSource,
+    await applyTicketStatusChange({
+        ticketId,
+        newStatus,
+        ticket,
+        actorUserId: currentUserId,
+        io: req.io,
+        webhookSource,
     });
 
     res.status(200).json({ success: true, message: `El estado del ticket se actualizó a '${newStatus}'.` });
