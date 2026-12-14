@@ -42,3 +42,17 @@ VICTOR_BRAVO_API_TOKEN=  # valor del archivo "API Victor Bravo - token tickets.t
 Pendiente del lado n8n. El contrato de alta ya existe:
 
 `POST /api/integrations/bacarnet/tickets` con header `X-Api-Key` (ver mensaje de integración Bacarnet).
+
+## Aviso de cambio de estado a n8n
+
+Cuando un ticket creado por n8n (Victor Bravo) cambia de estado, el backend hace `POST` a `VICTOR_BRAVO_STATUS_WEBHOOK_URL` (por defecto `http://192.168.0.8:5678/webhook/api/v1/ticket-estado`). Si la variable existe y está vacía, el aviso queda desactivado.
+
+**Reconocimiento del ticket:** `tickets.integration_source = 'ciberseguridad'` **o** el email del solicitante está en `VICTOR_BRAVO_REQUESTER_EMAILS` (por defecto `aut.bacar@bacarsa.com.ar,avisos-n8n@bacarsa.com.ar`). Esos tickets **no** se avisan a Bacarnet.
+
+**Headers:** `Content-Type` / `Accept: application/json` y `x-api-token` (mismo token que la API de lectura, vía `getApiToken()`). No enviar `x-forwarded-for`, `x-real-ip` ni `via`.
+
+**Cuerpo:** `{ stTicketId, status, previousStatus, changedAt, title, source }` (sin email ni ids de usuario).
+
+**Reintentos:** si no hay 200 por red/timeout, 404, 408, 429 o 5xx; delays en `VICTOR_BRAVO_STATUS_RETRY_DELAYS_MS` (por defecto `30000,120000,600000,1800000`). 400/401/403 no se reintentan. Un estado nuevo del mismo ticket cancela el reintento pendiente del anterior.
+
+Enganche único: `notifyBacarnetTicketStatusChangeSafe` también dispara `notifyVictorBravoTicketStatusChangeSafe`.

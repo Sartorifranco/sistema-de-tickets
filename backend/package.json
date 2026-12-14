@@ -8,7 +8,8 @@
     "dev": "nodemon src/app.js",
     "seed": "node seeders/seed.js",
     "test:bacarnet": "node scripts/test-bacarnet-integration.js",
-    "test:bacarnet:workflow": "node scripts/test-bacarnet-workflow.js"
+    "test:bacarnet:workflow": "node scripts/test-bacarnet-workflow.js",
+    "test:victor-bravo-webhook": "node scripts/test-victor-bravo-webhook.js"
   },
   "keywords": [],
   "author": "",
