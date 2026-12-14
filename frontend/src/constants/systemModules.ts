@@ -36,7 +36,7 @@ export const SYSTEM_MODULES: SystemModuleDef[] = [
         key: 'monitoring',
         label: 'Monitoreo',
         description:
-            'Monitoreo en tiempo real y operaciones de red IT (Victor Bravo).',
+            'Operaciones de red IT (Victor Bravo).',
     },
     {
         key: 'locations',

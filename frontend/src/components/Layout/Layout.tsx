@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'react-toastify';
-import { Home, User, Users, Building, MapPin, AlertTriangle, Ticket, BarChart3, Landmark, Activity, ShoppingCart, FileText, CheckCircle, PlusCircle, ClipboardList, Banknote, Settings, Radio } from 'lucide-react';
+import { Home, User, Users, Building, MapPin, AlertTriangle, Ticket, BarChart3, Landmark, ShoppingCart, FileText, CheckCircle, PlusCircle, ClipboardList, Banknote, Settings, Radio } from 'lucide-react';
 import NotificationBell from '../NotificationBell/NotificationBell';
 import FcmTokenHandler from '../FcmTokenHandler/FcmTokenHandler';
 import PushNotificationButton from '../PushNotificationButton/PushNotificationButton';
@@ -89,9 +89,6 @@ const Layout: React.FC = () => {
                         {isModuleEnabled('treasury') && hasPermission(user, P.TREASURY_MACHINES_VIEW) && (
                             <li><NavLink to="/admin/tesoreria-maquinas" className={getLinkClassName}><Banknote className={iconClass} />Máquinas Tesorería</NavLink></li>
                         )}
-                        {isModuleEnabled('monitoring') && hasPermission(user, P.MONITORING_REALTIME) && (
-                            <li><NavLink to="/admin/monitoreo" className={getLinkClassName}><Activity className={iconClass} />Monitoreo en Tiempo Real</NavLink></li>
-                        )}
                         {networkOpsAvailable && (
                             <li><NavLink to="/admin/red" className={getLinkClassName}><Radio className={iconClass} />Operaciones de Red</NavLink></li>
                         )}
@@ -129,9 +126,6 @@ const Layout: React.FC = () => {
                         )}
                         {isModuleEnabled('treasury') && hasPermission(user, P.TREASURY_MACHINES_VIEW) && (
                             <li><NavLink to="/agent/tesoreria-maquinas" className={getLinkClassName}><Banknote className={iconClass} />Máquinas Tesorería</NavLink></li>
-                        )}
-                        {isModuleEnabled('monitoring') && hasPermission(user, P.MONITORING_REALTIME) && (
-                            <li><NavLink to="/agent/monitoreo" className={getLinkClassName}><Activity className={iconClass} />Monitoreo en Tiempo Real</NavLink></li>
                         )}
                         {networkOpsAvailable && (
                             <li><NavLink to="/agent/red" className={getLinkClassName}><Radio className={iconClass} />Operaciones de Red</NavLink></li>
