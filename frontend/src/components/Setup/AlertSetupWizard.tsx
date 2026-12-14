@@ -15,6 +15,8 @@ import { playAlertSound, unlockAudio } from '../../utils/alertSound';
 import {
     getNotificationPermission,
     hasLocalPushSubscription,
+    isBrowserPushUnavailable,
+    isIosDevice,
     isPushSupported,
     subscribeUserToPush,
 } from '../../utils/pushNotifications';
@@ -33,6 +35,8 @@ interface DeviceSetupState {
     permissionConfirmed: boolean;
     pushConfirmed: boolean;
     wizardCompleted: boolean;
+    /** El usuario eligió continuar sin Web Push en este dispositivo. */
+    pushSkipped: boolean;
 }
 
 type BrowserKind = 'chrome' | 'edge' | 'other';
@@ -43,15 +47,20 @@ function deviceStorageKey(userId: number): string {
     return `alertSetupDevice:${userId}`;
 }
 
+function deferredSessionKey(userId: number): string {
+    return `alertSetupDeferred:${userId}`;
+}
+
 function loadDeviceState(userId: number): DeviceSetupState {
     try {
-        const raw = localStorage.getItem(deviceStorageKey(userId));
+        const raw = window.localStorage.getItem(deviceStorageKey(userId));
         if (!raw) {
             return {
                 soundConfirmed: false,
                 permissionConfirmed: false,
                 pushConfirmed: false,
                 wizardCompleted: false,
+                pushSkipped: false,
             };
         }
         const parsed = JSON.parse(raw) as Partial<DeviceSetupState>;
@@ -60,6 +69,7 @@ function loadDeviceState(userId: number): DeviceSetupState {
             permissionConfirmed: Boolean(parsed.permissionConfirmed),
             pushConfirmed: Boolean(parsed.pushConfirmed),
             wizardCompleted: Boolean(parsed.wizardCompleted),
+            pushSkipped: Boolean(parsed.pushSkipped),
         };
     } catch {
         return {
@@ -67,19 +77,41 @@ function loadDeviceState(userId: number): DeviceSetupState {
             permissionConfirmed: false,
             pushConfirmed: false,
             wizardCompleted: false,
+            pushSkipped: false,
         };
     }
 }
 
 function saveDeviceState(userId: number, state: DeviceSetupState): void {
-    localStorage.setItem(deviceStorageKey(userId), JSON.stringify(state));
+    window.localStorage.setItem(deviceStorageKey(userId), JSON.stringify(state));
+}
+
+function isDeferredThisSession(userId: number): boolean {
+    try {
+        return window.sessionStorage.getItem(deferredSessionKey(userId)) === '1';
+    } catch {
+        return false;
+    }
+}
+
+function deferForThisSession(userId: number): void {
+    try {
+        window.sessionStorage.setItem(deferredSessionKey(userId), '1');
+    } catch {
+        // sessionStorage puede fallar en modo privado; igual cerramos la UI.
+    }
 }
 
 function detectBrowser(): BrowserKind {
-    const ua = navigator.userAgent;
+    const ua = window.navigator.userAgent;
     if (/Edg\//.test(ua)) return 'edge';
     if (/Chrome\//.test(ua) && !/Edg\//.test(ua) && !/OPR\//.test(ua)) return 'chrome';
     return 'other';
+}
+
+function isMobileViewport(): boolean {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia('(max-width: 640px)').matches || isIosDevice();
 }
 
 function apiErrorMessage(err: unknown, fallback: string): string {
@@ -91,14 +123,24 @@ function apiErrorMessage(err: unknown, fallback: string): string {
     return fallback;
 }
 
+/** pushSkipped cuenta como pasos 3–4 hechos, salvo que el permiso pase a granted. */
+function isPushEffectivelySkipped(
+    device: DeviceSetupState,
+    permission: NotificationPermission | 'unsupported'
+): boolean {
+    return Boolean(device.pushSkipped) && permission !== 'granted';
+}
+
 function resolveInitialStep(
     emailVerified: boolean,
     device: DeviceSetupState,
     permissionOk: boolean,
-    hasLocalSub: boolean
+    hasLocalSub: boolean,
+    permission: NotificationPermission | 'unsupported'
 ): WizardStep {
     if (!emailVerified) return 1;
     if (!device.soundConfirmed) return 2;
+    if (isPushEffectivelySkipped(device, permission)) return 5;
     if (!permissionOk || !device.permissionConfirmed) return 3;
     if (!hasLocalSub || !device.pushConfirmed) return 4;
     return 5;
@@ -115,6 +157,7 @@ const AlertSetupWizard: React.FC = () => {
         permissionConfirmed: false,
         pushConfirmed: false,
         wizardCompleted: false,
+        pushSkipped: false,
     });
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -129,6 +172,9 @@ const AlertSetupWizard: React.FC = () => {
 
     const [permission, setPermission] = useState(getNotificationPermission());
     const browser = detectBrowser();
+    const pushUnavailable = isBrowserPushUnavailable();
+    const mobile = isMobileViewport();
+    const pushSkippedActive = isPushEffectivelySkipped(device, permission);
 
     const [pushTried, setPushTried] = useState(false);
     const [showPushHelp, setShowPushHelp] = useState(false);
@@ -158,6 +204,12 @@ const AlertSetupWizard: React.FC = () => {
             return;
         }
 
+        if (isDeferredThisSession(user.id)) {
+            setVisible(false);
+            setChecking(false);
+            return;
+        }
+
         setChecking(true);
         setError(null);
 
@@ -178,16 +230,23 @@ const AlertSetupWizard: React.FC = () => {
             const hasLocalSub = await hasLocalPushSubscription();
 
             let nextDevice = { ...stored };
-            if (!permissionOk) {
+
+            // Si el permiso pasó a granted, pushSkipped deja de aplicar (lógica normal).
+            if (permissionOk) {
+                if (nextDevice.pushSkipped) {
+                    nextDevice = { ...nextDevice, pushSkipped: false };
+                }
+                if (!hasLocalSub) {
+                    nextDevice = {
+                        ...nextDevice,
+                        pushConfirmed: false,
+                        wizardCompleted: false,
+                    };
+                }
+            } else if (!nextDevice.pushSkipped) {
                 nextDevice = {
                     ...nextDevice,
                     permissionConfirmed: false,
-                    pushConfirmed: false,
-                    wizardCompleted: false,
-                };
-            } else if (!hasLocalSub) {
-                nextDevice = {
-                    ...nextDevice,
                     pushConfirmed: false,
                     wizardCompleted: false,
                 };
@@ -196,7 +255,8 @@ const AlertSetupWizard: React.FC = () => {
             if (
                 nextDevice.permissionConfirmed !== stored.permissionConfirmed ||
                 nextDevice.pushConfirmed !== stored.pushConfirmed ||
-                nextDevice.wizardCompleted !== stored.wizardCompleted
+                nextDevice.wizardCompleted !== stored.wizardCompleted ||
+                nextDevice.pushSkipped !== stored.pushSkipped
             ) {
                 saveDeviceState(user.id, nextDevice);
             }
@@ -204,14 +264,16 @@ const AlertSetupWizard: React.FC = () => {
             setDevice(nextDevice);
             setEmailVerified(Boolean(status.emailVerified));
 
+            const skipped = isPushEffectivelySkipped(nextDevice, perm);
             const allDone =
                 Boolean(status.emailVerified) &&
                 nextDevice.soundConfirmed &&
-                permissionOk &&
-                nextDevice.permissionConfirmed &&
-                hasLocalSub &&
-                nextDevice.pushConfirmed &&
-                nextDevice.wizardCompleted;
+                nextDevice.wizardCompleted &&
+                (skipped ||
+                    (permissionOk &&
+                        nextDevice.permissionConfirmed &&
+                        hasLocalSub &&
+                        nextDevice.pushConfirmed));
 
             if (allDone) {
                 setVisible(false);
@@ -221,7 +283,8 @@ const AlertSetupWizard: React.FC = () => {
                         Boolean(status.emailVerified),
                         nextDevice,
                         permissionOk,
-                        hasLocalSub
+                        hasLocalSub,
+                        perm
                     )
                 );
                 setVisible(true);
@@ -249,6 +312,24 @@ const AlertSetupWizard: React.FC = () => {
         document.addEventListener('keydown', onKeyDown, true);
         return () => document.removeEventListener('keydown', onKeyDown, true);
     }, [visible]);
+
+    const handleDeferLater = () => {
+        if (!user) return;
+        deferForThisSession(user.id);
+        setVisible(false);
+    };
+
+    const handleSkipPush = () => {
+        updateDevice({
+            pushSkipped: true,
+            permissionConfirmed: true,
+            pushConfirmed: true,
+        });
+        setError(null);
+        setInfo(null);
+        setShowPushHelp(false);
+        setStep(5);
+    };
 
     const handleSendCode = async () => {
         setBusy(true);
@@ -316,7 +397,10 @@ const AlertSetupWizard: React.FC = () => {
             const perm = getNotificationPermission();
             setPermission(perm);
             if (perm === 'granted') {
-                updateDevice({ permissionConfirmed: true });
+                updateDevice({
+                    permissionConfirmed: true,
+                    pushSkipped: false,
+                });
                 setInfo('Permiso concedido y dispositivo registrado.');
                 setStep(4);
             } else if (perm === 'denied') {
@@ -358,7 +442,7 @@ const AlertSetupWizard: React.FC = () => {
     };
 
     const confirmPushYes = () => {
-        updateDevice({ pushConfirmed: true });
+        updateDevice({ pushConfirmed: true, pushSkipped: false });
         setShowPushHelp(false);
         setStep(5);
     };
@@ -371,7 +455,9 @@ const AlertSetupWizard: React.FC = () => {
         setBusy(true);
         setError(null);
         try {
-            await api.put('/api/users/me/notification-preferences', { push_enabled: true });
+            if (!isPushEffectivelySkipped(device, permission)) {
+                await api.put('/api/users/me/notification-preferences', { push_enabled: true });
+            }
         } catch (err) {
             console.warn('[AlertSetupWizard] no se pudo activar push_enabled:', err);
         }
@@ -405,8 +491,10 @@ const AlertSetupWizard: React.FC = () => {
             iconColor: 'text-amber-600',
         },
         3: {
-            title: 'Permiso del navegador',
-            subtitle: 'Sin este permiso, Windows no puede mostrar notificaciones.',
+            title: pushUnavailable ? 'Notificaciones del navegador' : 'Permiso del navegador',
+            subtitle: pushUnavailable
+                ? 'En este dispositivo las alertas llegan por correo y dentro del sistema.'
+                : 'Sin este permiso, Windows no puede mostrar notificaciones.',
             Icon: Bell,
             iconBg: 'bg-blue-50',
             iconColor: 'text-blue-600',
@@ -420,7 +508,9 @@ const AlertSetupWizard: React.FC = () => {
         },
         5: {
             title: 'Listo',
-            subtitle: 'Tu cuenta y este navegador están preparados para recibir alertas.',
+            subtitle: pushSkippedActive
+                ? 'En este dispositivo las alertas llegan por correo y dentro del sistema.'
+                : 'Tu cuenta y este navegador están preparados para recibir alertas.',
             Icon: CheckCircle2,
             iconBg: 'bg-green-50',
             iconColor: 'text-green-600',
@@ -430,24 +520,48 @@ const AlertSetupWizard: React.FC = () => {
     const meta = stepMeta[step];
     const StepIcon = meta.Icon;
 
+    const deferLink = step !== 5 && (
+        <div className="mt-4 text-center">
+            <button
+                type="button"
+                onClick={handleDeferLater}
+                className="text-xs text-gray-400 hover:text-gray-600 underline underline-offset-2"
+            >
+                Configurar más tarde
+            </button>
+        </div>
+    );
+
+    const skipPushLink = (
+        <div className="text-center">
+            <button
+                type="button"
+                onClick={handleSkipPush}
+                className="text-xs text-gray-500 hover:text-gray-700 underline underline-offset-2"
+            >
+                Seguir sin notificaciones en esta computadora
+            </button>
+        </div>
+    );
+
     return (
         <div
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4"
+            className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/60 p-3 sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-labelledby="alert-setup-title"
             onMouseDown={(e) => e.stopPropagation()}
         >
             <div
-                className="bg-white rounded-xl shadow-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto"
+                className="bg-white rounded-xl shadow-2xl max-w-lg w-full max-h-[min(92vh,100dvh)] overflow-y-auto overscroll-contain"
                 onMouseDown={(e) => e.stopPropagation()}
             >
-                <div className="px-6 pt-5 pb-3 border-b border-gray-100">
-                    <div className="flex items-center justify-between mb-3">
+                <div className="px-4 sm:px-6 pt-5 pb-3 border-b border-gray-100 sticky top-0 bg-white z-10">
+                    <div className="flex items-center justify-between mb-3 gap-2">
                         <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
                             Paso {step} de {TOTAL_STEPS}
                         </p>
-                        <p className="text-xs text-gray-400">Configuración obligatoria</p>
+                        <p className="text-xs text-gray-400 shrink-0">Configuración obligatoria</p>
                     </div>
                     <div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden">
                         <div
@@ -457,7 +571,7 @@ const AlertSetupWizard: React.FC = () => {
                     </div>
                 </div>
 
-                <div className="px-6 py-6">
+                <div className="px-4 sm:px-6 py-5 sm:py-6">
                     <div
                         className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full ${meta.iconBg} ${meta.iconColor} mb-4`}
                     >
@@ -551,6 +665,7 @@ const AlertSetupWizard: React.FC = () => {
                                     Continuar
                                 </button>
                             )}
+                            {deferLink}
                         </div>
                     )}
 
@@ -568,18 +683,18 @@ const AlertSetupWizard: React.FC = () => {
                                     <p className="text-sm font-medium text-gray-800 text-center">
                                         ¿Lo escuchaste?
                                     </p>
-                                    <div className="flex gap-3">
+                                    <div className="flex flex-col sm:flex-row gap-3">
                                         <button
                                             type="button"
                                             onClick={confirmSoundYes}
-                                            className="flex-1 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold py-2 text-sm"
+                                            className="w-full sm:flex-1 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold py-2 text-sm"
                                         >
                                             Sí
                                         </button>
                                         <button
                                             type="button"
                                             onClick={confirmSoundNo}
-                                            className="flex-1 rounded-lg bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold py-2 text-sm"
+                                            className="w-full sm:flex-1 rounded-lg bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold py-2 text-sm"
                                         >
                                             No
                                         </button>
@@ -593,7 +708,7 @@ const AlertSetupWizard: React.FC = () => {
                                         <p className="font-semibold">No se escucha el sonido</p>
                                     </div>
                                     <ul className="list-disc pl-5 space-y-1 text-amber-800">
-                                        <li>Subí el volumen de Windows y desactivá el silencio.</li>
+                                        <li>Subí el volumen del dispositivo y desactivá el silencio.</li>
                                         <li>
                                             En el navegador, hacé clic en el candado de la barra de
                                             dirección → Configuración del sitio → Sonido → Permitir.
@@ -602,79 +717,119 @@ const AlertSetupWizard: React.FC = () => {
                                     </ul>
                                 </div>
                             )}
+                            {mobile && soundTried && (
+                                <button
+                                    type="button"
+                                    onClick={confirmSoundYes}
+                                    className="w-full rounded-lg border border-gray-300 text-gray-700 font-semibold py-2.5 text-sm hover:bg-gray-50"
+                                >
+                                    No escuché nada, seguir
+                                </button>
+                            )}
+                            {deferLink}
                         </div>
                     )}
 
                     {step === 3 && (
                         <div className="mt-6 space-y-4">
-                            {browser === 'other' && (
-                                <div className="rounded-lg bg-amber-50 border border-amber-100 px-4 py-3 text-sm text-amber-900">
-                                    Este navegador no está recomendado. Usá{' '}
-                                    <strong>Google Chrome</strong> o <strong>Microsoft Edge</strong>{' '}
-                                    para que las notificaciones de Windows funcionen bien.
-                                </div>
-                            )}
-                            <p className="text-sm text-gray-600 text-center">
-                                Estado actual:{' '}
-                                <span className="font-semibold">
-                                    {permission === 'granted'
-                                        ? 'Permitido'
-                                        : permission === 'denied'
-                                          ? 'Bloqueado'
-                                          : permission === 'unsupported'
-                                            ? 'No soportado'
-                                            : 'Sin decidir'}
-                                </span>
-                            </p>
-                            {permission !== 'denied' && (
-                                <button
-                                    type="button"
-                                    disabled={busy || browser === 'other' || permission === 'unsupported'}
-                                    onClick={handleAllowNotifications}
-                                    className="w-full rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-semibold py-2.5 text-sm transition"
-                                >
-                                    {busy ? 'Solicitando…' : 'Permitir notificaciones'}
-                                </button>
-                            )}
-                            {permission === 'denied' && (
-                                <div className="rounded-lg bg-red-50 border border-red-100 px-4 py-3 text-sm text-red-900 space-y-2">
-                                    <p className="font-semibold">El permiso quedó bloqueado</p>
-                                    <ol className="list-decimal pl-5 space-y-1">
-                                        <li>
-                                            Hacé clic en el candado (o el ícono de información) a la
-                                            izquierda de la barra de dirección.
-                                        </li>
-                                        <li>
-                                            Buscá <strong>Notificaciones</strong> y elegí{' '}
-                                            <strong>Permitir</strong>.
-                                        </li>
-                                        <li>Recargá esta página y volvé a intentar.</li>
-                                    </ol>
-                                    <p className="text-xs text-red-700 pt-1">
-                                        {browser === 'edge'
-                                            ? 'Instrucciones para Microsoft Edge.'
-                                            : browser === 'chrome'
-                                              ? 'Instrucciones para Google Chrome.'
-                                              : 'En Chrome o Edge el camino es el mismo: candado → Notificaciones → Permitir.'}
-                                    </p>
+                            {pushUnavailable ? (
+                                <>
+                                    <div className="rounded-lg bg-blue-50 border border-blue-100 px-4 py-3 text-sm text-blue-900 space-y-2">
+                                        <p>
+                                            Este dispositivo no permite notificaciones del navegador.
+                                            Las alertas te van a llegar por correo y dentro del sistema.
+                                        </p>
+                                        {permission === 'denied' && !mobile && (
+                                            <p className="text-blue-800">
+                                                Para habilitarlas en Chrome o Edge: candado de la barra
+                                                de direcciones → Notificaciones → Permitir. Después
+                                                recargá la página.
+                                            </p>
+                                        )}
+                                    </div>
                                     <button
                                         type="button"
-                                        onClick={() => window.location.reload()}
-                                        className="w-full mt-2 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-800 font-semibold py-2 text-sm"
+                                        onClick={handleSkipPush}
+                                        className="w-full rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold py-2.5 text-sm transition"
                                     >
-                                        Ya lo cambié — recargar
+                                        Continuar sin notificaciones
                                     </button>
-                                </div>
+                                </>
+                            ) : (
+                                <>
+                                    {browser === 'other' && (
+                                        <div className="rounded-lg bg-amber-50 border border-amber-100 px-4 py-3 text-sm text-amber-900">
+                                            Este navegador no está recomendado. Usá{' '}
+                                            <strong>Google Chrome</strong> o{' '}
+                                            <strong>Microsoft Edge</strong> para que las notificaciones
+                                            de Windows funcionen bien.
+                                        </div>
+                                    )}
+                                    <p className="text-sm text-gray-600 text-center">
+                                        Estado actual:{' '}
+                                        <span className="font-semibold">
+                                            {permission === 'granted'
+                                                ? 'Permitido'
+                                                : permission === 'denied'
+                                                  ? 'Bloqueado'
+                                                  : permission === 'unsupported'
+                                                    ? 'No soportado'
+                                                    : 'Sin decidir'}
+                                        </span>
+                                    </p>
+                                    {permission !== 'denied' && (
+                                        <button
+                                            type="button"
+                                            disabled={busy || browser === 'other' || permission === 'unsupported'}
+                                            onClick={handleAllowNotifications}
+                                            className="w-full rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-semibold py-2.5 text-sm transition"
+                                        >
+                                            {busy ? 'Solicitando…' : 'Permitir notificaciones'}
+                                        </button>
+                                    )}
+                                    {permission === 'denied' && (
+                                        <div className="rounded-lg bg-red-50 border border-red-100 px-4 py-3 text-sm text-red-900 space-y-2">
+                                            <p className="font-semibold">El permiso quedó bloqueado</p>
+                                            <ol className="list-decimal pl-5 space-y-1">
+                                                <li>
+                                                    Hacé clic en el candado (o el ícono de información) a
+                                                    la izquierda de la barra de dirección.
+                                                </li>
+                                                <li>
+                                                    Buscá <strong>Notificaciones</strong> y elegí{' '}
+                                                    <strong>Permitir</strong>.
+                                                </li>
+                                                <li>Recargá esta página y volvé a intentar.</li>
+                                            </ol>
+                                            <p className="text-xs text-red-700 pt-1">
+                                                {browser === 'edge'
+                                                    ? 'Instrucciones para Microsoft Edge.'
+                                                    : browser === 'chrome'
+                                                      ? 'Instrucciones para Google Chrome.'
+                                                      : 'En Chrome o Edge el camino es el mismo: candado → Notificaciones → Permitir.'}
+                                            </p>
+                                            <button
+                                                type="button"
+                                                onClick={() => window.location.reload()}
+                                                className="w-full mt-2 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-800 font-semibold py-2 text-sm"
+                                            >
+                                                Ya lo cambié — recargar
+                                            </button>
+                                        </div>
+                                    )}
+                                    {permission === 'granted' && device.permissionConfirmed && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setStep(4)}
+                                            className="w-full rounded-lg border border-gray-300 text-gray-700 font-semibold py-2.5 text-sm hover:bg-gray-50"
+                                        >
+                                            Continuar
+                                        </button>
+                                    )}
+                                    {!mobile && skipPushLink}
+                                </>
                             )}
-                            {permission === 'granted' && device.permissionConfirmed && (
-                                <button
-                                    type="button"
-                                    onClick={() => setStep(4)}
-                                    className="w-full rounded-lg border border-gray-300 text-gray-700 font-semibold py-2.5 text-sm hover:bg-gray-50"
-                                >
-                                    Continuar
-                                </button>
-                            )}
+                            {deferLink}
                         </div>
                     )}
 
@@ -693,18 +848,18 @@ const AlertSetupWizard: React.FC = () => {
                                     <p className="text-sm font-medium text-gray-800 text-center">
                                         ¿Te apareció abajo a la derecha?
                                     </p>
-                                    <div className="flex gap-3">
+                                    <div className="flex flex-col sm:flex-row gap-3">
                                         <button
                                             type="button"
                                             onClick={confirmPushYes}
-                                            className="flex-1 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold py-2 text-sm"
+                                            className="w-full sm:flex-1 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold py-2 text-sm"
                                         >
                                             Sí
                                         </button>
                                         <button
                                             type="button"
                                             onClick={confirmPushNo}
-                                            className="flex-1 rounded-lg bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold py-2 text-sm"
+                                            className="w-full sm:flex-1 rounded-lg bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold py-2 text-sm"
                                         >
                                             No
                                         </button>
@@ -726,7 +881,7 @@ const AlertSetupWizard: React.FC = () => {
                                         <li>Desactivá &quot;No molestar&quot; (o Modo de concentración).</li>
                                         <li>
                                             En el navegador, abrí{' '}
-                                            <code className="bg-amber-100 px-1 rounded text-xs">
+                                            <code className="bg-amber-100 px-1 rounded text-xs break-all">
                                                 {browser === 'edge'
                                                     ? 'edge://settings/system'
                                                     : 'chrome://settings/system'}
@@ -738,29 +893,38 @@ const AlertSetupWizard: React.FC = () => {
                                     </ol>
                                 </div>
                             )}
+                            {!mobile && skipPushLink}
+                            {deferLink}
                         </div>
                     )}
 
                     {step === 5 && (
                         <div className="mt-6 space-y-4">
-                            <ul className="space-y-2 text-sm text-gray-700">
-                                <li className="flex items-center gap-2">
-                                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                                    Correo verificado
-                                </li>
-                                <li className="flex items-center gap-2">
-                                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                                    Sonido de alertas confirmado
-                                </li>
-                                <li className="flex items-center gap-2">
-                                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                                    Permiso del navegador concedido
-                                </li>
-                                <li className="flex items-center gap-2">
-                                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                                    Notificación de Windows recibida
-                                </li>
-                            </ul>
+                            {pushSkippedActive ? (
+                                <p className="text-sm text-gray-600 text-center">
+                                    Listo. En este dispositivo las alertas llegan por correo y dentro
+                                    del sistema.
+                                </p>
+                            ) : (
+                                <ul className="space-y-2 text-sm text-gray-700">
+                                    <li className="flex items-center gap-2">
+                                        <CheckCircle2 className="h-4 w-4 text-green-600 shrink-0" />
+                                        Correo verificado
+                                    </li>
+                                    <li className="flex items-center gap-2">
+                                        <CheckCircle2 className="h-4 w-4 text-green-600 shrink-0" />
+                                        Sonido de alertas confirmado
+                                    </li>
+                                    <li className="flex items-center gap-2">
+                                        <CheckCircle2 className="h-4 w-4 text-green-600 shrink-0" />
+                                        Permiso del navegador concedido
+                                    </li>
+                                    <li className="flex items-center gap-2">
+                                        <CheckCircle2 className="h-4 w-4 text-green-600 shrink-0" />
+                                        Notificación de Windows recibida
+                                    </li>
+                                </ul>
+                            )}
                             <button
                                 type="button"
                                 disabled={busy}

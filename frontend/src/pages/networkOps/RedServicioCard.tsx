@@ -1,5 +1,7 @@
 import React from 'react';
+import { ChevronDown } from 'lucide-react';
 import type { EstadoRed } from './types';
+import { clCard, KvDd, KvDt, KvList, muted, StatusDot } from './ui';
 import { formatFecha, pillEstRed } from './utils';
 
 interface Props {
@@ -11,49 +13,53 @@ interface Props {
 const RedServicioCard: React.FC<Props> = ({ estado: e, open, onToggle }) => {
     const ok = e.estado === 'ok';
     const pill = pillEstRed(e.estado);
-    const dotClass = ok ? 'ok' : e.estado === 'caído' ? 'off' : 'gris';
+    const dotTone = ok ? 'ok' : e.estado === 'caído' ? 'off' : 'gris';
 
     return (
         <details
-            className="vb-alerta vb-eq"
+            className={`${clCard} mb-3 overflow-hidden`}
             open={open}
             onToggle={(ev) => {
                 if (ev.target !== ev.currentTarget) return;
                 onToggle((ev.currentTarget as HTMLDetailsElement).open);
             }}
         >
-            <summary>
-                <span className={`vb-dot ${dotClass}`} />
-                <span className="vb-tit">
+            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-4 py-3 [&::-webkit-details-marker]:hidden">
+                <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`}
+                    aria-hidden
+                />
+                <StatusDot tone={dotTone} />
+                <span className="min-w-0 flex-1 text-sm text-gray-900">
                     <b>{e.nombre}</b>
                 </span>
                 <span className={pill.className}>{pill.label}</span>
             </summary>
-            <div className="vb-alerta-cuerpo">
-                <dl className="vb-kv">
-                    <dt>Estado</dt>
-                    <dd>{pill.label}</dd>
-                    <dt>Detalle</dt>
-                    <dd>{e.detalle || '—'}</dd>
+            <div className="border-t border-gray-100 px-4 py-3">
+                <KvList>
+                    <KvDt>Estado</KvDt>
+                    <KvDd>{pill.label}</KvDd>
+                    <KvDt>Detalle</KvDt>
+                    <KvDd>{e.detalle || '—'}</KvDd>
                     {e.latencia && ok ? (
                         <>
-                            <dt>Tiempo de respuesta</dt>
-                            <dd>{e.latencia} ms</dd>
+                            <KvDt>Tiempo de respuesta</KvDt>
+                            <KvDd>{e.latencia} ms</KvDd>
                         </>
                     ) : null}
                     {e.ip ? (
                         <>
-                            <dt>Dirección</dt>
-                            <dd className="vb-pc">{e.ip}</dd>
+                            <KvDt>Dirección</KvDt>
+                            <KvDd className="font-mono text-red-700">{e.ip}</KvDd>
                         </>
                     ) : null}
-                    <dt>En este estado desde</dt>
-                    <dd>{formatFecha(e.desde)}</dd>
-                    <dt>Última revisión</dt>
-                    <dd>{formatFecha(e.actualizado)}</dd>
-                </dl>
+                    <KvDt>En este estado desde</KvDt>
+                    <KvDd>{formatFecha(e.desde)}</KvDd>
+                    <KvDt>Última revisión</KvDt>
+                    <KvDd>{formatFecha(e.actualizado)}</KvDd>
+                </KvList>
                 {e.estado === 'sin datos' && e.grupo === 'servicio' ? (
-                    <p className="vb-f">
+                    <p className={`${muted} mt-3`}>
                         Este servicio lo revisa la sonda instalada en SIS3. Si dice &quot;sin
                         datos&quot;, la sonda no está instalada o no reportó en los últimos 12
                         minutos.

@@ -15,7 +15,7 @@ const RedWifiSerie: React.FC<Props> = ({ serie }) => {
 
     return (
         <svg
-            className="vb-spark"
+            className="my-2 block h-10 w-full"
             viewBox={`0 0 ${width} 40`}
             preserveAspectRatio="none"
             aria-hidden
@@ -28,7 +28,7 @@ const RedWifiSerie: React.FC<Props> = ({ serie }) => {
                         y={38}
                         width={w}
                         height={2}
-                        fill="var(--vb-bd)"
+                        fill="#d1d5db"
                     />
                 ) : (
                     <rect
@@ -38,7 +38,7 @@ const RedWifiSerie: React.FC<Props> = ({ serie }) => {
                         width={w}
                         height={Math.max(2, (v / mx) * 40)}
                         rx={1}
-                        fill="var(--vb-ac)"
+                        fill="#dc2626"
                     />
                 )
             )}

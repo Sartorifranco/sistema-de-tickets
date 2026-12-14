@@ -16,7 +16,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 
 export function isPushSupported(): boolean {
     return typeof window !== 'undefined'
-        && 'serviceWorker' in navigator
+        && 'serviceWorker' in window.navigator
         && 'PushManager' in window
         && typeof Notification !== 'undefined';
 }
@@ -26,12 +26,38 @@ export function getNotificationPermission(): NotificationPermission | 'unsupport
     return Notification.permission;
 }
 
+/** iPhone / iPad / iPod (incl. iPadOS que se reporta como Mac). */
+export function isIosDevice(): boolean {
+    if (typeof window === 'undefined') return false;
+    const ua = window.navigator.userAgent;
+    if (/iphone|ipad|ipod/i.test(ua)) return true;
+    // iPadOS 13+ puede reportarse como Macintosh con touch
+    return /Macintosh/i.test(ua) && window.navigator.maxTouchPoints > 1;
+}
+
+/** App instalada (PWA / Add to Home Screen). */
+export function isStandaloneDisplay(): boolean {
+    if (typeof window === 'undefined') return false;
+    const nav = window.navigator as Navigator & { standalone?: boolean };
+    return window.matchMedia('(display-mode: standalone)').matches || nav.standalone === true;
+}
+
+/**
+ * true si este dispositivo no puede usar Web Push de forma fiable:
+ * sin soporte, iOS/iPadOS fuera de PWA, o permiso denegado.
+ */
+export function isBrowserPushUnavailable(): boolean {
+    if (!isPushSupported()) return true;
+    if (isIosDevice() && !isStandaloneDisplay()) return true;
+    return getNotificationPermission() === 'denied';
+}
+
 /** true si este navegador ya tiene una PushSubscription local. */
 export async function hasLocalPushSubscription(): Promise<boolean> {
     if (!isPushSupported()) return false;
     try {
-        const registration = await navigator.serviceWorker.getRegistration('/sw.js')
-            || await navigator.serviceWorker.getRegistration();
+        const registration = await window.navigator.serviceWorker.getRegistration('/sw.js')
+            || await window.navigator.serviceWorker.getRegistration();
         if (!registration) return false;
         const subscription = await registration.pushManager.getSubscription();
         return Boolean(subscription);
@@ -53,8 +79,8 @@ export const subscribeUserToPush = async () => {
         }
 
         // 2. Si dio permiso, registramos el Service Worker
-        const registration = await navigator.serviceWorker.register('/sw.js');
-        await navigator.serviceWorker.ready;
+        const registration = await window.navigator.serviceWorker.register('/sw.js');
+        await window.navigator.serviceWorker.ready;
 
         // 3. Obtener suscripción existente o crear una nueva
         let subscription = await registration.pushManager.getSubscription();

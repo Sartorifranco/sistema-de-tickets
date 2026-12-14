@@ -2,6 +2,19 @@ import React, { useMemo, useState } from 'react';
 import AlertaCard from './AlertaCard';
 import type { ResumenData } from './types';
 import {
+    emptyBox,
+    FiltersRow,
+    muted,
+    noteFooter,
+    sectionTitle,
+    Table,
+    TableWrap,
+    Td,
+    Th,
+    Thead,
+    Tr,
+} from './ui';
+import {
     ACTIONS_FOOTER,
     alertaAbierta,
     formatFecha,
@@ -38,7 +51,7 @@ const AlertasTab: React.FC<Props> = ({ resumen, openIds, onToggleOpen, ticketBas
 
     return (
         <div>
-            <div className="vb-filtros">
+            <FiltersRow>
                 <select value={estado} onChange={(e) => setEstado(e.target.value)}>
                     <option value="abiertas">Abiertas</option>
                     <option value="">Todas</option>
@@ -58,8 +71,9 @@ const AlertasTab: React.FC<Props> = ({ resumen, openIds, onToggleOpen, ticketBas
                     placeholder="Buscar equipo o texto…"
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
+                    className="sm:min-w-[16rem]"
                 />
-            </div>
+            </FiltersRow>
 
             {filtradas.length ? (
                 filtradas.map((a) => (
@@ -72,56 +86,56 @@ const AlertasTab: React.FC<Props> = ({ resumen, openIds, onToggleOpen, ticketBas
                     />
                 ))
             ) : (
-                <div className="vb-vacio">No hay alertas con ese filtro.</div>
+                <div className={emptyBox}>No hay alertas con ese filtro.</div>
             )}
 
-            <h3>Lo que el sistema aprendió ({conocimiento.length})</h3>
+            <h3 className={sectionTitle}>Lo que el sistema aprendió ({conocimiento.length})</h3>
             {conocimiento.length ? (
-                <div className="vb-table-wrap">
-                    <table className="vb-m">
-                        <thead>
+                <TableWrap>
+                    <Table>
+                        <Thead>
                             <tr>
-                                <th>Caso</th>
-                                <th>Equipo</th>
-                                <th>Qué es</th>
-                                <th>Cargado por</th>
-                                <th>Vence</th>
-                                <th>Silenció</th>
+                                <Th>Caso</Th>
+                                <Th>Equipo</Th>
+                                <Th>Qué es</Th>
+                                <Th>Cargado por</Th>
+                                <Th>Vence</Th>
+                                <Th>Silenció</Th>
                             </tr>
-                        </thead>
-                        <tbody>
+                        </Thead>
+                        <tbody className="md:divide-y md:divide-gray-100">
                             {conocimiento.map((k) => (
-                                <tr key={k.id}>
-                                    <td data-l="Caso">
+                                <Tr key={k.id}>
+                                    <Td label="Caso">
                                         <b>{k.descripcion || `Regla ${k.regla}`}</b>
-                                        <div className="vb-f">
+                                        <div className={muted}>
                                             regla {k.regla}
                                             {k.programa ? ` · ${k.programa}` : ''}
                                         </div>
-                                    </td>
-                                    <td data-l="Equipo">{k.equipo === '*' ? 'Todos' : k.equipo}</td>
-                                    <td data-l="Qué es">{k.motivo}</td>
-                                    <td data-l="Cargado por">
+                                    </Td>
+                                    <Td label="Equipo">{k.equipo === '*' ? 'Todos' : k.equipo}</Td>
+                                    <Td label="Qué es">{k.motivo}</Td>
+                                    <Td label="Cargado por">
                                         {k.creado_por}
-                                        <div className="vb-f">{formatFecha(k.fecha)}</div>
-                                    </td>
-                                    <td data-l="Vence" className="vb-f">
+                                        <div className={muted}>{formatFecha(k.fecha)}</div>
+                                    </Td>
+                                    <Td label="Vence" className={muted}>
                                         {String(k.vence || '').slice(0, 10)}
-                                    </td>
-                                    <td data-l="Silenció">{k.veces || 0} veces</td>
-                                </tr>
+                                    </Td>
+                                    <Td label="Silenció">{k.veces || 0} veces</Td>
+                                </Tr>
                             ))}
                         </tbody>
-                    </table>
-                </div>
+                    </Table>
+                </TableWrap>
             ) : (
-                <div className="vb-vacio">
+                <div className={emptyBox}>
                     Todavía no hay casos aprendidos. Cuando marques una alerta como Falso positivo,
                     tildá No volver a avisar y explicá qué es en Notas.
                 </div>
             )}
 
-            <p className="vb-actions-note">{ACTIONS_FOOTER}</p>
+            <p className={noteFooter}>{ACTIONS_FOOTER}</p>
         </div>
     );
 };

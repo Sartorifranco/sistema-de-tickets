@@ -4,6 +4,17 @@ import api from '../../config/axiosConfig';
 import { useAuth } from '../../context/AuthContext';
 import { ApiResponseError, User } from '../../types';
 import { isAxiosErrorTypeGuard } from '../../utils/typeGuards';
+import {
+    btnPrimary,
+    btnSecondary,
+    clCard,
+    clInput,
+    errorBox,
+    pageInner,
+    pageShell,
+    pageSubtitle,
+    pageTitle,
+} from './ui';
 
 type Step = 1 | 2 | 3;
 
@@ -177,27 +188,28 @@ const MfaSetup: React.FC<MfaSetupProps> = ({ onFinished }) => {
     };
 
     return (
-        <div className="vb-ops">
-            <header className="vb-header">
-                <h1>
-                    <Shield className="w-4 h-4" aria-hidden />
-                    Doble factor · Operaciones de Red
-                </h1>
-            </header>
+        <div className={pageShell}>
+            <div className={`${pageInner} max-w-xl`}>
+                <div className="mb-6">
+                    <h1 className={`${pageTitle} flex items-center gap-2`}>
+                        <Shield className="h-6 w-6 text-red-600" aria-hidden />
+                        Doble factor · Operaciones de Red
+                    </h1>
+                    <p className={pageSubtitle}>Victor Bravo · solo red interna</p>
+                </div>
 
-            <main className="vb-main" style={{ maxWidth: 560, margin: '0 auto', padding: '28px 24px' }}>
-                <div
-                    className="vb-card"
-                    style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}
-                >
+                <div className={`${clCard} flex flex-col gap-4 p-6`}>
                     {step === 1 && (
-                        <form onSubmit={handleSetup} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                            <p style={{ margin: 0, color: 'var(--vb-tx)', lineHeight: 1.5 }}>
+                        <form onSubmit={handleSetup} className="flex flex-col gap-4">
+                            <p className="m-0 text-sm leading-relaxed text-gray-700">
                                 Para usar Operaciones de Red necesitás activar el doble factor. Vas a necesitar el
                                 celular con Google Authenticator o Microsoft Authenticator.
                             </p>
                             <div>
-                                <label htmlFor="mfa-setup-password" style={{ display: 'block', marginBottom: 6, color: 'var(--vb-mu)', fontSize: 12 }}>
+                                <label
+                                    htmlFor="mfa-setup-password"
+                                    className="mb-1.5 block text-xs font-semibold text-gray-600"
+                                >
                                     Contraseña actual
                                 </label>
                                 <input
@@ -211,10 +223,11 @@ const MfaSetup: React.FC<MfaSetupProps> = ({ onFinished }) => {
                                     }}
                                     disabled={busy}
                                     required
+                                    className={clInput}
                                 />
                             </div>
-                            {error ? <div className="vb-error" style={{ margin: 0 }}>{error}</div> : null}
-                            <button type="submit" className="vb-btn" disabled={busy || !password}>
+                            {error ? <div className={`${errorBox} mb-0`}>{error}</div> : null}
+                            <button type="submit" className={btnPrimary} disabled={busy || !password}>
                                 {busy ? 'Validando…' : 'Continuar'}
                             </button>
                         </form>
@@ -226,51 +239,42 @@ const MfaSetup: React.FC<MfaSetupProps> = ({ onFinished }) => {
                                 e.preventDefault();
                                 void handleEnable(totpCode);
                             }}
-                            style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
+                            className="flex flex-col gap-4"
                         >
-                            <p style={{ margin: 0, color: 'var(--vb-mu)', fontSize: 13 }}>
+                            <p className="m-0 text-sm text-gray-500">
                                 Escaneá el código QR con tu app de autenticación, o ingresá la clave a mano.
                             </p>
-                            <div style={{ display: 'flex', justifyContent: 'center' }}>
+                            <div className="flex justify-center">
                                 <img
                                     src={qrDataUrl}
                                     alt="Código QR para configurar el autenticador"
-                                    style={{ width: 200, height: 200, borderRadius: 12, background: '#fff' }}
+                                    className="h-[200px] w-[200px] rounded-xl bg-white"
                                 />
                             </div>
                             <div>
-                                <label style={{ display: 'block', marginBottom: 6, color: 'var(--vb-mu)', fontSize: 12 }}>
+                                <label className="mb-1.5 block text-xs font-semibold text-gray-600">
                                     Clave manual
                                 </label>
-                                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                                    <code
-                                        style={{
-                                            flex: 1,
-                                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-                                            fontSize: 13,
-                                            letterSpacing: '0.06em',
-                                            padding: '10px 12px',
-                                            background: 'rgba(0,0,0,0.28)',
-                                            border: '1px solid var(--vb-bd)',
-                                            borderRadius: 10,
-                                            wordBreak: 'break-all',
-                                        }}
-                                    >
+                                <div className="flex items-center gap-2">
+                                    <code className="flex-1 break-all rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 font-mono text-sm tracking-wider text-gray-900">
                                         {formatSecretGroups(secret)}
                                     </code>
                                     <button
                                         type="button"
-                                        className="vb-btn vb-btn-s"
+                                        className={btnSecondary}
                                         onClick={() => void copyText(secret, 'Clave copiada.')}
                                     >
-                                        <Copy className="w-4 h-4" />
+                                        <Copy className="h-4 w-4" />
                                         Copiar
                                     </button>
                                 </div>
-                                <p id="mfa-copy-hint" style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--vb-ok)' }} />
+                                <p id="mfa-copy-hint" className="mt-1.5 mb-0 text-xs text-emerald-600" />
                             </div>
                             <div>
-                                <label htmlFor="mfa-enable-code" style={{ display: 'block', marginBottom: 6, color: 'var(--vb-mu)', fontSize: 12 }}>
+                                <label
+                                    htmlFor="mfa-enable-code"
+                                    className="mb-1.5 block text-xs font-semibold text-gray-600"
+                                >
                                     Código de 6 números
                                 </label>
                                 <input
@@ -285,83 +289,63 @@ const MfaSetup: React.FC<MfaSetupProps> = ({ onFinished }) => {
                                     onChange={(e) => onTotpChange(e.target.value)}
                                     disabled={busy}
                                     placeholder="000000"
-                                    style={{ letterSpacing: '0.35em', textAlign: 'center', fontSize: 18 }}
+                                    className={`${clInput} text-center text-lg tracking-[0.35em]`}
                                 />
                             </div>
-                            {error ? <div className="vb-error" style={{ margin: 0 }}>{error}</div> : null}
-                            <button type="submit" className="vb-btn" disabled={busy || totpCode.length !== 6}>
+                            {error ? <div className={`${errorBox} mb-0`}>{error}</div> : null}
+                            <button
+                                type="submit"
+                                className={btnPrimary}
+                                disabled={busy || totpCode.length !== 6}
+                            >
                                 {busy ? 'Activando…' : 'Activar'}
                             </button>
                         </form>
                     )}
 
                     {step === 3 && recoveryCodes && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                            <p style={{ margin: 0, color: 'var(--vb-wa)', fontWeight: 600 }}>
+                        <div className="flex flex-col gap-4">
+                            <p className="m-0 font-semibold text-amber-700">
                                 Guardalos en un lugar seguro. No se vuelven a mostrar.
                             </p>
-                            <div
-                                style={{
-                                    display: 'grid',
-                                    gridTemplateColumns: '1fr 1fr',
-                                    gap: 8,
-                                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-                                    fontSize: 13,
-                                }}
-                            >
+                            <div className="grid grid-cols-2 gap-2 font-mono text-sm">
                                 {recoveryCodes.map((c) => (
                                     <div
                                         key={c}
-                                        style={{
-                                            padding: '8px 10px',
-                                            background: 'rgba(0,0,0,0.28)',
-                                            border: '1px solid var(--vb-bd)',
-                                            borderRadius: 8,
-                                            textAlign: 'center',
-                                            letterSpacing: '0.04em',
-                                        }}
+                                        className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-center tracking-wide text-gray-900"
                                     >
                                         {c}
                                     </div>
                                 ))}
                             </div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                            <div className="flex flex-wrap gap-2">
                                 <button
                                     type="button"
-                                    className="vb-btn vb-btn-s"
+                                    className={btnSecondary}
                                     onClick={() =>
                                         void copyText(recoveryCodes.join('\n'), 'Códigos copiados.')
                                     }
                                 >
-                                    <Copy className="w-4 h-4" />
+                                    <Copy className="h-4 w-4" />
                                     Copiar
                                 </button>
-                                <button type="button" className="vb-btn vb-btn-s" onClick={downloadRecoveryTxt}>
-                                    <Download className="w-4 h-4" />
+                                <button type="button" className={btnSecondary} onClick={downloadRecoveryTxt}>
+                                    <Download className="h-4 w-4" />
                                     Descargar .txt
                                 </button>
                             </div>
-                            <label
-                                style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 10,
-                                    cursor: 'pointer',
-                                    color: 'var(--vb-tx)',
-                                    fontSize: 13,
-                                }}
-                            >
+                            <label className="flex cursor-pointer items-center gap-2.5 text-sm text-gray-700">
                                 <input
                                     type="checkbox"
                                     checked={savedConfirm}
                                     onChange={(e) => setSavedConfirm(e.target.checked)}
-                                    style={{ width: 'auto', maxWidth: 'none' }}
+                                    className="h-4 w-4 rounded border-gray-300 text-red-600 focus:ring-red-100"
                                 />
                                 Ya los guardé
                             </label>
                             <button
                                 type="button"
-                                className="vb-btn"
+                                className={btnPrimary}
                                 disabled={!savedConfirm}
                                 onClick={handleFinish}
                             >
@@ -370,7 +354,7 @@ const MfaSetup: React.FC<MfaSetupProps> = ({ onFinished }) => {
                         </div>
                     )}
                 </div>
-            </main>
+            </div>
         </div>
     );
 };

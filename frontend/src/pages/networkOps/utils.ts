@@ -30,23 +30,26 @@ export function ordenarAlertas(list: Alerta[]): Alerta[] {
     });
 }
 
+const PILL =
+    'inline-flex items-center text-[11px] font-semibold px-2 py-0.5 rounded-full';
+
 export function estadoPillClass(estado: string): string {
     const first = String(estado || '').split(' ')[0];
-    if (first === 'Nueva') return 'vb-pill vb-e-Nueva';
-    if (first === 'En') return 'vb-pill vb-e-En';
-    if (first === 'Resuelta') return 'vb-pill vb-e-Resuelta';
-    if (first === 'Falso') return 'vb-pill vb-e-Falso';
-    return 'vb-pill vb-e-Falso';
+    if (first === 'Nueva') return `${PILL} bg-red-100 text-red-700`;
+    if (first === 'En') return `${PILL} bg-amber-100 text-amber-700`;
+    if (first === 'Resuelta') return `${PILL} bg-emerald-100 text-emerald-700`;
+    if (first === 'Falso') return `${PILL} bg-gray-100 text-gray-600`;
+    return `${PILL} bg-gray-100 text-gray-600`;
 }
 
 export function gravedadPillClass(gravedad: string): string {
     const map: Record<string, string> = {
-        CRÍTICA: 'vb-pill vb-g-CRITICA',
-        ALTA: 'vb-pill vb-g-ALTA',
-        MEDIA: 'vb-pill vb-g-MEDIA',
-        BAJA: 'vb-pill vb-g-BAJA',
+        CRÍTICA: `${PILL} bg-red-100 text-red-700`,
+        ALTA: `${PILL} bg-orange-100 text-orange-700`,
+        MEDIA: `${PILL} bg-amber-100 text-amber-700`,
+        BAJA: `${PILL} bg-blue-100 text-blue-700`,
     };
-    return map[gravedad] || 'vb-pill';
+    return map[gravedad] || PILL;
 }
 
 export function formatMbps(v: number): string {
@@ -118,16 +121,16 @@ export const VLANN: Record<number, string> = {
 };
 
 export const EST_RED: Record<string, [string, string]> = {
-    ok: ['vb-e-Resuelta', 'funciona'],
-    caído: ['vb-e-Nueva', 'caído'],
-    'sin acceso': ['vb-e-Falso', 'sin acceso desde SIS3'],
-    'sin datos': ['vb-e-En', 'sin datos'],
-    'sin enlace': ['vb-e-Falso', 'sin enlace'],
+    ok: ['bg-emerald-100 text-emerald-700', 'funciona'],
+    caído: ['bg-red-100 text-red-700', 'caído'],
+    'sin acceso': ['bg-gray-100 text-gray-600', 'sin acceso desde SIS3'],
+    'sin datos': ['bg-amber-100 text-amber-700', 'sin datos'],
+    'sin enlace': ['bg-gray-100 text-gray-600', 'sin enlace'],
 };
 
 export function pillEstRed(estado: string): { className: string; label: string } {
-    const x = EST_RED[estado] || ['vb-e-Falso', estado];
-    return { className: `vb-pill ${x[0]}`, label: x[1] };
+    const x = EST_RED[estado] || ['bg-gray-100 text-gray-600', estado];
+    return { className: `${PILL} ${x[0]}`, label: x[1] };
 }
 
 export function limTxt(l: { propio: boolean; bajada: number; subida: number } | null | undefined): string {

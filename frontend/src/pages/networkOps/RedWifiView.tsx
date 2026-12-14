@@ -1,6 +1,23 @@
 import React, { useMemo, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import RedWifiSerie from './RedWifiSerie';
 import type { WifiConsumo, WifiConsumoTop, WifiData } from './types';
+import {
+    btnSecondary,
+    clCard,
+    CollapsibleSection,
+    emptyBox,
+    KpiCard,
+    KvDd,
+    KvDt,
+    KvList,
+    muted,
+    noteFooter,
+    pillBase,
+    sectionTitle,
+    StatusDot,
+    SubCab,
+} from './ui';
 import { ACTIONS_FOOTER, formatFecha, formatMbps, limTxt } from './utils';
 
 interface Props {
@@ -37,13 +54,8 @@ const RedWifiView: React.FC<Props> = ({
     if (wifiLoading && !wifi) {
         return (
             <div>
-                <div className="vb-rvcab">
-                    <button type="button" className="vb-btn vb-btn-s" onClick={onBack}>
-                        ← Red
-                    </button>
-                    <h2>Wi-Fi</h2>
-                </div>
-                <div className="vb-vacio">Consultando Omada…</div>
+                <SubCab title="Wi-Fi" onBack={onBack} />
+                <div className={emptyBox}>Consultando Omada…</div>
             </div>
         );
     }
@@ -51,38 +63,28 @@ const RedWifiView: React.FC<Props> = ({
     if (!wifi) {
         return (
             <div>
-                <div className="vb-rvcab">
-                    <button type="button" className="vb-btn vb-btn-s" onClick={onBack}>
-                        ← Red
-                    </button>
-                    <h2>Wi-Fi</h2>
-                </div>
-                <div className="vb-vacio">Sin datos de Wi-Fi.</div>
+                <SubCab title="Wi-Fi" onBack={onBack} />
+                <div className={emptyBox}>Sin datos de Wi-Fi.</div>
             </div>
         );
     }
 
     return (
         <div>
-            <div className="vb-rvcab">
-                <button type="button" className="vb-btn vb-btn-s" onClick={onBack}>
-                    ← Red
-                </button>
-                <h2>Wi-Fi</h2>
-            </div>
+            <SubCab title="Wi-Fi" onBack={onBack} />
 
-            <div className="vb-cards">
+            <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
                 {consumo.slice(0, 4).map((c) => (
-                    <div key={c.ssid} className="vb-card">
-                        <div className="vb-v">{formatMbps(c.mbps)}</div>
-                        <div className="vb-t">
-                            {c.ssid} · {c.clientes} equipos
-                        </div>
-                    </div>
+                    <KpiCard
+                        key={c.ssid}
+                        label={`${c.ssid} · ${c.clientes} equipos`}
+                        value={formatMbps(c.mbps)}
+                    />
                 ))}
-                <div
-                    className="vb-card"
-                    style={{ cursor: 'pointer' }}
+                <KpiCard
+                    label="Bloqueados · ver"
+                    value={bloqueados.length}
+                    valueClassName="text-red-600"
                     onClick={() => {
                         onToggleOpen('sec:wifi-bloqueados', true);
                         requestAnimationFrame(() => {
@@ -99,32 +101,30 @@ const RedWifiView: React.FC<Props> = ({
                     }}
                     role="button"
                     tabIndex={0}
-                >
-                    <div className="vb-v" style={{ color: 'var(--vb-da)' }}>
-                        {bloqueados.length}
-                    </div>
-                    <div className="vb-t">Bloqueados · ver</div>
-                </div>
+                />
             </div>
 
             {pendientes.length ? (
-                <div className="vb-wfred" style={{ borderColor: 'var(--vb-wa)' }}>
-                    <b style={{ color: 'var(--vb-wa)' }}>
+                <div className={`${clCard} mb-4 border-amber-200 p-4`}>
+                    <b className="text-amber-700">
                         Pendientes de aprobación ({pendientes.length})
                     </b>
-                    <p className="vb-f">
+                    <p className={`${muted} mt-1`}>
                         Se registraron en la red del personal pero sus datos no coinciden con la
                         lista de sueldos.
                     </p>
                     {pendientes.map((p) => (
-                        <div key={p.id || `${p.mac}-${p.fecha}`} className="vb-wfit">
+                        <div
+                            key={p.id || `${p.mac}-${p.fecha}`}
+                            className="mt-2 border-t border-gray-100 pt-2"
+                        >
                             <div>
-                                <b>{p.nombre}</b>
+                                <b className="text-sm text-gray-900">{p.nombre}</b>
                                 {p.equipo ? (
-                                    <span className="vb-eqd"> · {p.equipo}</span>
+                                    <span className="text-xs text-gray-500"> · {p.equipo}</span>
                                 ) : null}
                                 <br />
-                                <span className="vb-f">
+                                <span className={muted}>
                                     {p.detalle || ''}
                                     {p.detalle ? <br /> : null}
                                     {p.mac} · {p.ssid} · {formatFecha(p.fecha)}
@@ -135,7 +135,7 @@ const RedWifiView: React.FC<Props> = ({
                 </div>
             ) : null}
 
-            <h3>Redes</h3>
+            <h3 className={sectionTitle}>Redes</h3>
             {consumo.map((c) => (
                 <SsidSection
                     key={c.ssid}
@@ -149,21 +149,24 @@ const RedWifiView: React.FC<Props> = ({
                 />
             ))}
 
-            <h3>Equipos autorizados</h3>
+            <h3 className={sectionTitle}>Equipos autorizados</h3>
             {redes.map((r) => {
                 const con = r.autorizados.filter((a) => a.conectado).length;
                 const autOpen = openIds[`wifi-aut:${r.ssid}`] ?? false;
                 return (
-                    <div key={r.ssid} className="vb-wfred">
-                        <div className="vb-wfcab">
+                    <div key={r.ssid} className={`${clCard} mb-3 overflow-hidden p-4`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                                <b>{r.ssid}</b> <span className="vb-f">· {r.uso}</span>
+                                <b className="text-sm text-gray-900">{r.ssid}</b>{' '}
+                                <span className={muted}>· {r.uso}</span>
                             </div>
                             <div>
                                 {r.filtro ? (
-                                    <span className="vb-pill vb-e-Resuelta">Solo autorizados</span>
+                                    <span className={`${pillBase} bg-emerald-100 text-emerald-700`}>
+                                        Solo autorizados
+                                    </span>
                                 ) : (
-                                    <span className="vb-pill vb-e-En">
+                                    <span className={`${pillBase} bg-amber-100 text-amber-700`}>
                                         Entra cualquiera con la clave
                                     </span>
                                 )}
@@ -172,18 +175,18 @@ const RedWifiView: React.FC<Props> = ({
 
                         {r.sin_autorizar.length ? (
                             <>
-                                <p
-                                    className="vb-f"
-                                    style={{ color: 'var(--vb-wa)', margin: '10px 0 4px' }}
-                                >
+                                <p className="mt-2.5 mb-1 text-sm text-amber-700">
                                     Conectados sin autorización ({r.sin_autorizar.length})
                                 </p>
                                 {r.sin_autorizar.map((c) => (
-                                    <div key={c.mac} className="vb-wfit">
+                                    <div
+                                        key={c.mac}
+                                        className="border-t border-gray-100 py-2"
+                                    >
                                         <div>
-                                            <b>{c.nombre}</b>
+                                            <b className="text-sm text-gray-900">{c.nombre}</b>
                                             <br />
-                                            <span className="vb-f">
+                                            <span className={muted}>
                                                 {c.mac}
                                                 {c.ip ? ` · ${c.ip}` : ''}
                                                 {c.privada ? ' · celular (MAC privada)' : ''}
@@ -195,13 +198,13 @@ const RedWifiView: React.FC<Props> = ({
                                 ))}
                             </>
                         ) : (
-                            <p className="vb-f" style={{ margin: '10px 0 4px' }}>
+                            <p className={`${muted} mt-2.5 mb-1`}>
                                 No hay equipos sin autorizar conectados.
                             </p>
                         )}
 
                         <details
-                            className="vb-sub"
+                            className="mt-2"
                             open={autOpen}
                             onToggle={(e) => {
                                 if (e.target !== e.currentTarget) return;
@@ -211,22 +214,26 @@ const RedWifiView: React.FC<Props> = ({
                                 );
                             }}
                         >
-                            <summary>
+                            <summary className="flex cursor-pointer list-none items-center gap-1 text-sm font-semibold text-gray-600 hover:text-gray-900 [&::-webkit-details-marker]:hidden">
+                                <ChevronDown
+                                    className={`h-3.5 w-3.5 transition-transform ${autOpen ? 'rotate-180' : ''}`}
+                                    aria-hidden
+                                />
                                 Autorizados: {r.autorizados.length} ({con} conectados ahora)
                             </summary>
                             {r.autorizados.map((a) => (
-                                <div key={a.mac} className="vb-wfit">
+                                <div
+                                    key={a.mac}
+                                    className="flex items-start gap-2 border-t border-gray-100 py-2"
+                                >
+                                    <StatusDot
+                                        tone={a.conectado ? 'ok' : 'gris'}
+                                        className="mt-1.5"
+                                    />
                                     <div>
-                                        <span
-                                            className={`vb-dot ${a.conectado ? 'ok' : 'gris'}`}
-                                            style={{
-                                                display: 'inline-block',
-                                                marginRight: 7,
-                                            }}
-                                        />
-                                        <b>{a.nombre}</b>
+                                        <b className="text-sm text-gray-900">{a.nombre}</b>
                                         <br />
-                                        <span className="vb-f">
+                                        <span className={muted}>
                                             {a.mac}
                                             {a.ip && a.conectado ? ` · ${a.ip}` : ''}
                                             {a.en_otra ? ` · ahora en ${a.en_otra}` : ''}
@@ -239,26 +246,20 @@ const RedWifiView: React.FC<Props> = ({
                 );
             })}
 
-            <details
-                className="vb-sec"
+            <CollapsibleSection
                 id="secbloq"
                 open={openIds['sec:wifi-bloqueados'] ?? false}
-                onToggle={(e) => {
-                    if (e.target !== e.currentTarget) return;
-                    onToggleOpen(
-                        'sec:wifi-bloqueados',
-                        (e.currentTarget as HTMLDetailsElement).open
-                    );
-                }}
+                onToggle={(o) => onToggleOpen('sec:wifi-bloqueados', o)}
+                guardNested
+                title={`Equipos bloqueados (${bloqueados.length})`}
             >
-                <summary>Equipos bloqueados ({bloqueados.length})</summary>
                 {bloqueados.length ? (
                     bloqueados.map((b) => (
-                        <div key={b.mac} className="vb-wfit">
+                        <div key={b.mac} className="border-t border-gray-100 py-2 first:border-0">
                             <div>
-                                <b>{b.nombre || 'Sin nombre'}</b>
+                                <b className="text-sm text-gray-900">{b.nombre || 'Sin nombre'}</b>
                                 <br />
-                                <span className="vb-f">
+                                <span className={muted}>
                                     {b.mac}
                                     {b.visto
                                         ? ` · visto por última vez ${formatFecha(b.visto)}`
@@ -268,11 +269,11 @@ const RedWifiView: React.FC<Props> = ({
                         </div>
                     ))
                 ) : (
-                    <p className="vb-f">No hay equipos bloqueados.</p>
+                    <p className={muted}>No hay equipos bloqueados.</p>
                 )}
-            </details>
+            </CollapsibleSection>
 
-            <p className="vb-actions-note">{ACTIONS_FOOTER}</p>
+            <p className={noteFooter}>{ACTIONS_FOOTER}</p>
         </div>
     );
 };
@@ -304,19 +305,25 @@ const SsidSection: React.FC<SsidProps> = ({
 
     return (
         <details
-            className="vb-ssid"
+            className={`${clCard} mb-3 overflow-hidden`}
             open={open}
             onToggle={(e) => {
                 if (e.target !== e.currentTarget) return;
                 onToggle((e.currentTarget as HTMLDetailsElement).open);
             }}
         >
-            <summary>
-                <div>
-                    <b>{c.ssid}</b>
-                    {c.oculta ? <span className="vb-f"> (oculta)</span> : null}
+            <summary className="flex cursor-pointer list-none flex-col gap-1 px-4 py-3 [&::-webkit-details-marker]:hidden">
+                <div className="flex items-center gap-2">
+                    <ChevronDown
+                        className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`}
+                        aria-hidden
+                    />
+                    <div>
+                        <b className="text-sm text-gray-900">{c.ssid}</b>
+                        {c.oculta ? <span className={muted}> (oculta)</span> : null}
+                    </div>
                 </div>
-                <div className="vb-ssnum">
+                <div className="flex flex-wrap gap-3 pl-6 text-sm text-gray-700">
                     <span>
                         <b>{c.clientes}</b> equipos
                     </span>
@@ -329,55 +336,63 @@ const SsidSection: React.FC<SsidProps> = ({
                         </span>
                     ) : null}
                 </div>
-                <div className="vb-f">
+                <div className={`${muted} pl-6`}>
                     Por equipo: {limTxt(c.lim_equipo)} · Toda la red: {limTxt(c.lim_red)}
                 </div>
             </summary>
-            <div className="vb-ssid-cuerpo">
+            <div className="border-t border-gray-100 px-4 py-3">
                 {hay ? (
                     <>
-                        <p className="vb-f">
+                        <p className={muted}>
                             Consumo de las últimas 24 h (máximo cada 30 min)
                         </p>
                         <RedWifiSerie serie={c.serie || []} />
-                        <dl className="vb-kv">
-                            <dt>Promedio 24 h</dt>
-                            <dd>{formatMbps(c.prom24)}</dd>
-                            <dt>Pico 24 h</dt>
-                            <dd>{formatMbps(c.pico24)}</dd>
-                            <dt>Pico 7 días</dt>
-                            <dd>{formatMbps(c.pico7)}</dd>
-                            <dt>Máximo de equipos (7 días)</dt>
-                            <dd>{c.max_clientes7}</dd>
-                            <dt>Registro desde</dt>
-                            <dd>{formatFecha(c.desde)}</dd>
-                        </dl>
+                        <KvList>
+                            <KvDt>Promedio 24 h</KvDt>
+                            <KvDd>{formatMbps(c.prom24)}</KvDd>
+                            <KvDt>Pico 24 h</KvDt>
+                            <KvDd>{formatMbps(c.pico24)}</KvDd>
+                            <KvDt>Pico 7 días</KvDt>
+                            <KvDd>{formatMbps(c.pico7)}</KvDd>
+                            <KvDt>Máximo de equipos (7 días)</KvDt>
+                            <KvDd>{c.max_clientes7}</KvDd>
+                            <KvDt>Registro desde</KvDt>
+                            <KvDd>{formatFecha(c.desde)}</KvDd>
+                        </KvList>
                     </>
                 ) : (
-                    <p className="vb-f">
+                    <p className={muted}>
                         Todavía no hay historial: se registra cada 5 minutos desde hoy.
                     </p>
                 )}
 
                 {!lista.length ? (
-                    <p className="vb-f">No hay equipos conectados.</p>
+                    <p className={muted}>No hay equipos conectados.</p>
                 ) : (
                     <>
-                        <div className="vb-limt" style={{ marginTop: 14 }}>
-                            <h4 className="vb-st" style={{ margin: 0 }}>
+                        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
+                            <h4 className="m-0 text-xs font-semibold uppercase tracking-wide text-gray-500">
                                 Equipos conectados ({lista.length})
                             </h4>
-                            <div className="vb-seg">
+                            <div className="inline-flex gap-1 rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
                                 <button
                                     type="button"
-                                    className={ord === 'ahora' ? 'on' : ''}
+                                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                                        ord === 'ahora'
+                                            ? 'bg-gray-900 text-white shadow-sm'
+                                            : 'text-gray-600 hover:bg-gray-100'
+                                    }`}
                                     onClick={() => onOrd('ahora')}
                                 >
                                     Consumo ahora
                                 </button>
                                 <button
                                     type="button"
-                                    className={ord === 'total' ? 'on' : ''}
+                                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                                        ord === 'total'
+                                            ? 'bg-gray-900 text-white shadow-sm'
+                                            : 'text-gray-600 hover:bg-gray-100'
+                                    }`}
                                     onClick={() => onOrd('total')}
                                 >
                                     Total desde que se conectó
@@ -388,26 +403,35 @@ const SsidSection: React.FC<SsidProps> = ({
                             const v = e[key];
                             const pc = Math.max(1, Math.round((v / mx) * 100));
                             return (
-                                <div key={e.mac} className="vb-eqb">
-                                    <div className="vb-eqn">
-                                        <b>
+                                <div
+                                    key={e.mac}
+                                    className="mt-2 grid grid-cols-1 items-center gap-2 border-t border-gray-100 pt-2 sm:grid-cols-[minmax(0,1fr)_120px_4.5rem]"
+                                >
+                                    <div className="min-w-0">
+                                        <b className="text-sm text-gray-900">
                                             {e.nombre}
                                             {e.host ? (
-                                                <span className="vb-eqd"> · {e.host}</span>
+                                                <span className="text-xs font-normal text-gray-500">
+                                                    {' '}
+                                                    · {e.host}
+                                                </span>
                                             ) : e.reg &&
                                               e.reg.equipo &&
                                               e.reg.equipo !== e.nombre ? (
-                                                <span className="vb-eqd"> · {e.reg.equipo}</span>
+                                                <span className="text-xs font-normal text-gray-500">
+                                                    {' '}
+                                                    · {e.reg.equipo}
+                                                </span>
                                             ) : null}
                                         </b>
-                                        <span className="vb-f">
+                                        <span className={`block ${muted}`}>
                                             {e.mac}
                                             {e.ip ? ` · ${e.ip}` : ''}
                                             {e.privada ? ' · celular' : ''}
                                             {` · conectado hace ${e.horas} h · ↓${e.bajada_gb} GB ↑${e.subida_gb} GB`}
                                         </span>
                                         {e.sin_acceso ? (
-                                            <span className="vb-f" style={{ color: 'var(--vb-wa)' }}>
+                                            <span className="block text-sm text-amber-700">
                                                 Sin internet:{' '}
                                                 {e.reg?.nombre
                                                     ? `se le terminó el acceso de ${e.reg.nombre}, tiene que volver a completar el formulario`
@@ -416,39 +440,36 @@ const SsidSection: React.FC<SsidProps> = ({
                                         ) : null}
                                         {e.reg && !e.sin_acceso ? (
                                             e.reg.vigente ? (
-                                                <span
-                                                    className="vb-f"
-                                                    style={{ color: 'var(--vb-ok)' }}
-                                                >
+                                                <span className="block text-sm text-emerald-700">
                                                     Registrado como <b>{e.reg.nombre}</b> ·{' '}
                                                     {formatFecha(e.reg.fecha)}
                                                     {e.reg.detalle ? ` · ${e.reg.detalle}` : ''}
                                                 </span>
                                             ) : (
-                                                <span
-                                                    className="vb-f"
-                                                    style={{ color: 'var(--vb-wa)' }}
-                                                >
+                                                <span className="block text-sm text-amber-700">
                                                     Registro quitado ({e.reg.nombre}): tiene que
                                                     volver a completar el formulario
                                                 </span>
                                             )
                                         ) : null}
                                     </div>
-                                    <div className="vb-eqbar">
-                                        <div style={{ width: `${pc}%` }} />
+                                    <div className="h-1.5 overflow-hidden rounded-full bg-gray-100">
+                                        <div
+                                            className="h-full rounded-full bg-red-600"
+                                            style={{ width: `${pc}%` }}
+                                        />
                                     </div>
-                                    <div className="vb-eqv">
+                                    <div className="text-right text-sm font-semibold tabular-nums text-gray-900">
                                         {key === 'gb' ? `${v} GB` : formatMbps(v)}
                                     </div>
                                 </div>
                             );
                         })}
                         {!verTodos && lista.length > 15 ? (
-                            <p>
+                            <p className="mt-3">
                                 <button
                                     type="button"
-                                    className="vb-btn vb-btn-s"
+                                    className={btnSecondary}
                                     onClick={onVerTodos}
                                 >
                                     Ver los {lista.length}

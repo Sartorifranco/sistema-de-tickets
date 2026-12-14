@@ -1,5 +1,19 @@
 import React, { useMemo } from 'react';
 import type { ResumenData } from './types';
+import {
+    CollapsibleSection,
+    emptyBox,
+    KpiCard,
+    muted,
+    noteFooter,
+    sectionTitle,
+    Table,
+    TableWrap,
+    Td,
+    Th,
+    Thead,
+    Tr,
+} from './ui';
 import { ACTIONS_FOOTER, formatFecha, grupoBloqueos } from './utils';
 
 interface Props {
@@ -16,113 +30,105 @@ const BloqueosTab: React.FC<Props> = ({ resumen, openIds, onToggleOpen }) => {
 
     return (
         <div>
-            <div className="vb-cards">
-                <div className="vb-card">
-                    <div
-                        className="vb-v"
-                        style={{ color: activos.length ? 'var(--vb-da)' : 'var(--vb-ok)' }}
-                    >
-                        {activos.length}
-                    </div>
-                    <div className="vb-t">Bloqueos activos</div>
-                </div>
-                <div className="vb-card">
-                    <div className="vb-v" style={{ color: 'var(--vb-tx)' }}>
-                        {grupos.length}
-                    </div>
-                    <div className="vb-t">Bloqueos en el historial</div>
-                </div>
+            <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <KpiCard
+                    label="Bloqueos activos"
+                    value={activos.length}
+                    valueClassName={activos.length ? 'text-red-600' : 'text-emerald-600'}
+                />
+                <KpiCard
+                    label="Bloqueos en el historial"
+                    value={grupos.length}
+                    valueClassName="text-gray-900"
+                />
             </div>
 
-            <p className="vb-f">
+            <p className={`${muted} mb-4`}>
                 Wazuh bloquea una IP en el firewall del equipo cuando ve muchos inicios de sesión
                 fallidos desde afuera de la red, y la desbloquea solo a la hora. Los equipos de la
                 red interna y la VPN no se bloquean.
             </p>
 
-            <h3>Activos</h3>
+            <h3 className={sectionTitle}>Activos</h3>
             {activos.length ? (
-                <div className="vb-table-wrap">
-                    <table className="vb-m">
-                        <thead>
+                <TableWrap>
+                    <Table>
+                        <Thead>
                             <tr>
-                                <th>Equipo que bloqueó</th>
-                                <th>IP bloqueada</th>
-                                <th>Usuario que falló</th>
-                                <th>Desde</th>
+                                <Th>Equipo que bloqueó</Th>
+                                <Th>IP bloqueada</Th>
+                                <Th>Usuario que falló</Th>
+                                <Th>Desde</Th>
                             </tr>
-                        </thead>
-                        <tbody>
+                        </Thead>
+                        <tbody className="md:divide-y md:divide-gray-100">
                             {activos.map((b) => (
-                                <tr key={`${b.agente}|${b.ip}|${b.id}`}>
-                                    <td data-l="Equipo">
+                                <Tr key={`${b.agente}|${b.ip}|${b.id}`}>
+                                    <Td label="Equipo">
                                         <b>{b.agente}</b>
-                                    </td>
-                                    <td data-l="IP">{b.ip}</td>
-                                    <td data-l="Usuario">{b.usuario_win}</td>
-                                    <td data-l="Desde" className="vb-f">
+                                    </Td>
+                                    <Td label="IP">{b.ip}</Td>
+                                    <Td label="Usuario">{b.usuario_win}</Td>
+                                    <Td label="Desde" className={muted}>
                                         {formatFecha(b.fecha)}
-                                    </td>
-                                </tr>
+                                    </Td>
+                                </Tr>
                             ))}
                         </tbody>
-                    </table>
-                </div>
+                    </Table>
+                </TableWrap>
             ) : (
-                <div className="vb-vacio">No hay IPs bloqueadas en este momento.</div>
+                <div className={emptyBox}>No hay IPs bloqueadas en este momento.</div>
             )}
 
-            <details
-                className="vb-sec"
+            <CollapsibleSection
                 open={histOpen}
-                onToggle={(e) =>
-                    onToggleOpen('sec:historial-bloqueos', (e.target as HTMLDetailsElement).open)
-                }
+                onToggle={(o) => onToggleOpen('sec:historial-bloqueos', o)}
+                title={`Historial de bloqueos (${historial.length})`}
             >
-                <summary>Historial de bloqueos ({historial.length})</summary>
-                <div className="vb-hs">
-                    <div className="vb-table-wrap">
-                        <table className="vb-m">
-                            <thead>
-                                <tr>
-                                    <th>Equipo</th>
-                                    <th>IP</th>
-                                    <th>Usuario</th>
-                                    <th>Bloqueado</th>
-                                    <th>Desbloqueado</th>
-                                    <th>Por</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {historial.length ? (
-                                    historial.map((b) => (
-                                        <tr key={`${b.agente}|${b.ip}|${b.id}|hist`}>
-                                            <td data-l="Equipo">{b.agente}</td>
-                                            <td data-l="IP">{b.ip}</td>
-                                            <td data-l="Usuario">{b.usuario_win}</td>
-                                            <td data-l="Bloqueado" className="vb-f">
-                                                {formatFecha(b.fecha)}
-                                            </td>
-                                            <td data-l="Desbloqueado" className="vb-f">
-                                                {formatFecha(b.hasta)}
-                                            </td>
-                                            <td data-l="Por" className="vb-f">
-                                                {b.por || ''}
-                                            </td>
-                                        </tr>
-                                    ))
-                                ) : (
-                                    <tr>
-                                        <td colSpan={6}>—</td>
-                                    </tr>
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </details>
+                <TableWrap>
+                    <Table>
+                        <Thead>
+                            <tr>
+                                <Th>Equipo</Th>
+                                <Th>IP</Th>
+                                <Th>Usuario</Th>
+                                <Th>Bloqueado</Th>
+                                <Th>Desbloqueado</Th>
+                                <Th>Por</Th>
+                            </tr>
+                        </Thead>
+                        <tbody className="md:divide-y md:divide-gray-100">
+                            {historial.length ? (
+                                historial.map((b) => (
+                                    <Tr key={`${b.agente}|${b.ip}|${b.id}|hist`}>
+                                        <Td label="Equipo">{b.agente}</Td>
+                                        <Td label="IP">{b.ip}</Td>
+                                        <Td label="Usuario">{b.usuario_win}</Td>
+                                        <Td label="Bloqueado" className={muted}>
+                                            {formatFecha(b.fecha)}
+                                        </Td>
+                                        <Td label="Desbloqueado" className={muted}>
+                                            {formatFecha(b.hasta)}
+                                        </Td>
+                                        <Td label="Por" className={muted}>
+                                            {b.por || ''}
+                                        </Td>
+                                    </Tr>
+                                ))
+                            ) : (
+                                <Tr>
+                                    <td colSpan={6} className="block px-3 py-4 text-sm text-gray-500 md:table-cell">
+                                        —
+                                    </td>
+                                </Tr>
+                            )}
+                        </tbody>
+                    </Table>
+                </TableWrap>
+            </CollapsibleSection>
 
-            <p className="vb-actions-note">{ACTIONS_FOOTER}</p>
+            <p className={noteFooter}>{ACTIONS_FOOTER}</p>
         </div>
     );
 };

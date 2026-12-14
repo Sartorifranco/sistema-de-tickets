@@ -1,6 +1,17 @@
 import React, { useMemo } from 'react';
 import type { ResumenData } from './types';
 import {
+    muted,
+    noteFooter,
+    sectionTitle,
+    Table,
+    TableWrap,
+    Td,
+    Th,
+    Thead,
+    Tr,
+} from './ui';
+import {
     ACTIONS_FOOTER,
     formatFechaCorta,
     vpnVenceEn7Dias,
@@ -22,82 +33,83 @@ const VpnTab: React.FC<Props> = ({ resumen }) => {
 
     return (
         <div>
-            <h3>Usuarios activos ({activos.length})</h3>
-            <div className="vb-table-wrap">
-                <table className="vb-m">
-                    <thead>
+            <h3 className={sectionTitle}>Usuarios activos ({activos.length})</h3>
+            <TableWrap>
+                <Table>
+                    <Thead>
                         <tr>
-                            <th>Nombre</th>
-                            <th>Grupo</th>
-                            <th>IP</th>
-                            <th>Vence</th>
-                            <th>Alta</th>
+                            <Th>Nombre</Th>
+                            <Th>Grupo</Th>
+                            <Th>IP</Th>
+                            <Th>Vence</Th>
+                            <Th>Alta</Th>
                         </tr>
-                    </thead>
-                    <tbody>
+                    </Thead>
+                    <tbody className="md:divide-y md:divide-gray-100">
                         {activos.length ? (
                             activos.map((v) => (
-                                <tr
-                                    key={v.id}
-                                    className={vpnVenceEn7Dias(v.vence) ? 'vb-warn' : undefined}
-                                >
-                                    <td data-l="Nombre">
+                                <Tr key={v.id} warn={vpnVenceEn7Dias(v.vence)}>
+                                    <Td label="Nombre">
                                         {v.nombre}
-                                        <div className="vb-f">{v.email}</div>
-                                    </td>
-                                    <td data-l="Grupo">{v.grupo}</td>
-                                    <td data-l="IP">{v.ip}</td>
-                                    <td data-l="Vence">{formatFechaCorta(v.vence)}</td>
-                                    <td data-l="Alta">
+                                        <div className={muted}>{v.email}</div>
+                                    </Td>
+                                    <Td label="Grupo">{v.grupo}</Td>
+                                    <Td label="IP">{v.ip}</Td>
+                                    <Td label="Vence">{formatFechaCorta(v.vence)}</Td>
+                                    <Td label="Alta">
                                         {formatFechaCorta(v.alta)}
-                                        <div className="vb-f">{v.creado_por}</div>
-                                    </td>
-                                </tr>
+                                        <div className={muted}>{v.creado_por}</div>
+                                    </Td>
+                                </Tr>
                             ))
                         ) : (
-                            <tr>
-                                <td colSpan={5}>Sin usuarios activos.</td>
-                            </tr>
+                            <Tr>
+                                <td colSpan={5} className="block px-3 py-4 text-sm text-gray-500 md:table-cell">
+                                    Sin usuarios activos.
+                                </td>
+                            </Tr>
                         )}
                     </tbody>
-                </table>
-            </div>
+                </Table>
+            </TableWrap>
 
-            <h3>Bajas y vencidos</h3>
-            <div className="vb-table-wrap">
-                <table className="vb-m">
-                    <thead>
+            <h3 className={sectionTitle}>Bajas y vencidos</h3>
+            <TableWrap>
+                <Table>
+                    <Thead>
                         <tr>
-                            <th>Nombre</th>
-                            <th>Grupo</th>
-                            <th>IP</th>
-                            <th>Estado</th>
-                            <th>Notas</th>
+                            <Th>Nombre</Th>
+                            <Th>Grupo</Th>
+                            <Th>IP</Th>
+                            <Th>Estado</Th>
+                            <Th>Notas</Th>
                         </tr>
-                    </thead>
-                    <tbody>
+                    </Thead>
+                    <tbody className="md:divide-y md:divide-gray-100">
                         {bajas.length ? (
                             bajas.map((v) => (
-                                <tr key={v.id}>
-                                    <td data-l="Nombre">{v.nombre}</td>
-                                    <td data-l="Grupo">{v.grupo}</td>
-                                    <td data-l="IP">{v.ip}</td>
-                                    <td data-l="Estado">{v.estado}</td>
-                                    <td data-l="Notas" className="vb-f">
+                                <Tr key={v.id}>
+                                    <Td label="Nombre">{v.nombre}</Td>
+                                    <Td label="Grupo">{v.grupo}</Td>
+                                    <Td label="IP">{v.ip}</Td>
+                                    <Td label="Estado">{v.estado}</Td>
+                                    <Td label="Notas" className={muted}>
                                         {v.notas}
-                                    </td>
-                                </tr>
+                                    </Td>
+                                </Tr>
                             ))
                         ) : (
-                            <tr>
-                                <td colSpan={5}>—</td>
-                            </tr>
+                            <Tr>
+                                <td colSpan={5} className="block px-3 py-4 text-sm text-gray-500 md:table-cell">
+                                    —
+                                </td>
+                            </Tr>
                         )}
                     </tbody>
-                </table>
-            </div>
+                </Table>
+            </TableWrap>
 
-            <p className="vb-actions-note">{ACTIONS_FOOTER}</p>
+            <p className={noteFooter}>{ACTIONS_FOOTER}</p>
         </div>
     );
 };

@@ -1,5 +1,7 @@
 import React, { useMemo } from 'react';
+import { ChevronDown } from 'lucide-react';
 import type { InventarioItem } from './types';
+import { clCard, KvDd, KvDt, KvList, muted, pillBase, StatusDot } from './ui';
 import { formatFecha, TIPOS } from './utils';
 
 interface Props {
@@ -23,78 +25,95 @@ const RedEquipoCard: React.FC<Props> = ({ equipo: e, inventario, open, onToggle 
 
     return (
         <details
-            className="vb-alerta vb-eq"
+            className={`${clCard} mb-3 overflow-hidden`}
             open={open}
             onToggle={(ev) => {
                 if (ev.target !== ev.currentTarget) return;
                 onToggle((ev.currentTarget as HTMLDetailsElement).open);
             }}
         >
-            <summary>
-                <span className={`vb-dot ${online ? 'ok' : 'off'}`} />
-                <span className="vb-tit">
-                    <b>{e.nombre}</b> <span className="vb-f">{tipoLabel}</span>
+            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-4 py-3 [&::-webkit-details-marker]:hidden">
+                <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`}
+                    aria-hidden
+                />
+                <StatusDot tone={online ? 'ok' : 'off'} />
+                <span className="min-w-0 flex-1 text-sm text-gray-900">
+                    <b>{e.nombre}</b> <span className={muted}>{tipoLabel}</span>
                 </span>
-                <span className="vb-pc">{e.ip}</span>
-                {e.vigilado ? <span className="vb-pill vb-e-En">vigilado</span> : null}
+                <span className="font-mono text-sm font-semibold text-red-700">{e.ip}</span>
+                {e.vigilado ? (
+                    <span className={`${pillBase} bg-amber-100 text-amber-700`}>vigilado</span>
+                ) : null}
             </summary>
-            <div className="vb-alerta-cuerpo">
-                <details className="vb-sub" open>
-                    <summary>Datos del equipo</summary>
-                    <dl className="vb-kv">
-                        <dt>Estado</dt>
-                        <dd>{online ? 'en línea' : 'sin conexión'}</dd>
-                        <dt>MAC</dt>
-                        <dd className="vb-pc">{e.mac}</dd>
-                        <dt>IP</dt>
-                        <dd className="vb-pc">{e.ip || '—'}</dd>
-                        <dt>VLAN / red</dt>
-                        <dd>
-                            {e.vlan} · {e.red || ''}
-                        </dd>
-                        <dt>Conectado a</dt>
-                        <dd>
-                            {e.switch || '—'}
-                            {e.puerto ? ` · puerto ${e.puerto}` : ''} ({e.conexion})
-                        </dd>
-                        <dt>Visto por primera vez</dt>
-                        <dd>{formatFecha(e.primero_visto)}</dd>
-                        <dt>Visto por última vez</dt>
-                        <dd>{formatFecha(e.ultimo_visto)}</dd>
-                        {e.nota ? (
-                            <>
-                                <dt>Nota</dt>
-                                <dd>{e.nota}</dd>
-                            </>
-                        ) : null}
-                        <dt>Vigilado</dt>
-                        <dd>{e.vigilado ? 'sí' : 'no'}</dd>
-                    </dl>
+            <div className="space-y-3 border-t border-gray-100 px-4 py-3">
+                <details className="group" open>
+                    <summary className="cursor-pointer list-none text-sm font-semibold text-gray-600 hover:text-gray-900 [&::-webkit-details-marker]:hidden">
+                        Datos del equipo
+                    </summary>
+                    <div className="mt-2">
+                        <KvList>
+                            <KvDt>Estado</KvDt>
+                            <KvDd>{online ? 'en línea' : 'sin conexión'}</KvDd>
+                            <KvDt>MAC</KvDt>
+                            <KvDd className="font-mono text-red-700">{e.mac}</KvDd>
+                            <KvDt>IP</KvDt>
+                            <KvDd className="font-mono text-red-700">{e.ip || '—'}</KvDd>
+                            <KvDt>VLAN / red</KvDt>
+                            <KvDd>
+                                {e.vlan} · {e.red || ''}
+                            </KvDd>
+                            <KvDt>Conectado a</KvDt>
+                            <KvDd>
+                                {e.switch || '—'}
+                                {e.puerto ? ` · puerto ${e.puerto}` : ''} ({e.conexion})
+                            </KvDd>
+                            <KvDt>Visto por primera vez</KvDt>
+                            <KvDd>{formatFecha(e.primero_visto)}</KvDd>
+                            <KvDt>Visto por última vez</KvDt>
+                            <KvDd>{formatFecha(e.ultimo_visto)}</KvDd>
+                            {e.nota ? (
+                                <>
+                                    <KvDt>Nota</KvDt>
+                                    <KvDd>{e.nota}</KvDd>
+                                </>
+                            ) : null}
+                            <KvDt>Vigilado</KvDt>
+                            <KvDd>{e.vigilado ? 'sí' : 'no'}</KvDd>
+                        </KvList>
+                    </div>
                 </details>
 
                 {e.tipo === 'switch' ? (
-                    <details className="vb-sub" open>
-                        <summary>Qué hay conectado en cada puerto ({conectados.length})</summary>
-                        <div className="vb-puertos-lista">
+                    <details className="group" open>
+                        <summary className="cursor-pointer list-none text-sm font-semibold text-gray-600 hover:text-gray-900 [&::-webkit-details-marker]:hidden">
+                            Qué hay conectado en cada puerto ({conectados.length})
+                        </summary>
+                        <div className="mt-2 space-y-2">
                             {conectados.length ? (
                                 conectados.map((c) => (
-                                    <div key={c.mac || `${c.nombre}-${c.puerto}`} className="vb-wfit">
-                                        <div>
-                                            <b>
+                                    <div
+                                        key={c.mac || `${c.nombre}-${c.puerto}`}
+                                        className="flex items-center justify-between gap-3 rounded-xl border border-gray-100 bg-gray-50 px-3 py-2"
+                                    >
+                                        <div className="min-w-0">
+                                            <b className="text-sm text-gray-900">
                                                 {c.puerto ? `P${c.puerto}` : '—'} · {c.nombre}
                                             </b>
                                             <br />
-                                            <span className="vb-f">
+                                            <span className={muted}>
                                                 {TIPOS[c.tipo] || c.tipo}
                                                 {c.ip ? ` · ${c.ip}` : ''}
                                                 {c.estado !== 'en línea' ? ' · sin conexión' : ''}
                                             </span>
                                         </div>
-                                        <span className={`vb-dot ${c.estado === 'en línea' ? 'ok' : 'off'}`} />
+                                        <StatusDot tone={c.estado === 'en línea' ? 'ok' : 'off'} />
                                     </div>
                                 ))
                             ) : (
-                                <p className="vb-f">Ningún equipo del inventario apunta a este switch.</p>
+                                <p className={muted}>
+                                    Ningún equipo del inventario apunta a este switch.
+                                </p>
                             )}
                         </div>
                     </details>
