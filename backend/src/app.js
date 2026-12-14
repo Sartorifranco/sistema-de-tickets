@@ -199,6 +199,23 @@ app.get('*', (req, res) => {
   res.sendFile(path.resolve(__dirname, '../../frontend/build', 'index.html'));
 });
 
+// --- 8a. ERRORES DEL FRONTEND ESTÁTICO ---
+// El manejador 7b queda antes de express.static: sin esto, las rutas mal formadas de los
+// bots (p. ej. /%c0%ae%c0%ae/etc/passwd → URIError) caían al manejador de Express y
+// llenaban el log con el stack completo.
+app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    const status = Number(err && (err.status || err.statusCode)) || 0;
+    if (err instanceof URIError || status === 400) {
+        return res.status(400).type('text').send('Solicitud inválida.');
+    }
+    if (status === 404 || status === 416) {
+        return res.status(status).end();
+    }
+    console.error(`[STATIC ERROR] ${req.method} ${String(req.originalUrl).slice(0, 200)}: ${err && err.message}`);
+    return res.status(status >= 400 && status < 600 ? status : 500).type('text').send('Error interno del servidor.');
+});
+
 // --- 8b. CAÍDAS DEL PROCESO (deja rastro en el log antes de que PM2 reinicie) ---
 process.on('unhandledRejection', (reason) => {
     const err = reason instanceof Error ? reason : new Error(String(reason));
