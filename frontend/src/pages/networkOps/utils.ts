@@ -104,15 +104,44 @@ export const TIPOS: Record<string, string> = {
     router: 'Router',
     switch: 'Switch',
     ap: 'Access point',
-    nvr: 'NVR',
+    nvr: 'NVR/DVR',
+    dvr: 'NVR/DVR',
     servidor: 'Servidor',
     telefono: 'Teléfono IP',
     camara: 'Cámara',
     impresora: 'Impresora',
     wifi: 'Wi-Fi',
     celular: 'Celular (MAC privada)',
-    equipo: 'Equipo',
+    equipo: 'PCs y notebooks',
 };
+
+/** Orden fijo de tipos en la pestaña Equipos (desconocidos al final). */
+export const TIPO_EQUIPO_ORDEN: Record<string, number> = {
+    servidor: 0,
+    equipo: 1,
+    celular: 2,
+    nvr: 3,
+    dvr: 3,
+    camara: 4,
+    telefono: 5,
+    switch: 6,
+    ap: 7,
+    router: 8,
+};
+
+export function labelTipoEquipo(tipo: string): string {
+    return TIPOS[tipo] || tipo || 'Otros';
+}
+
+export function ordenTipoEquipo(tipo: string): number {
+    return TIPO_EQUIPO_ORDEN[tipo] ?? 100;
+}
+
+export function normalizarMac(mac: string | null | undefined): string {
+    return String(mac || '')
+        .toLowerCase()
+        .replace(/[^a-f0-9]/g, '');
+}
 
 export const VLANN: Record<number, string> = {
     1: 'Red cableada y Wi-Fi general',

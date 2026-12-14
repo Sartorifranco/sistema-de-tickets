@@ -12,11 +12,11 @@ interface ApiEnvelope<T> {
 }
 
 function needsWifi(tab: NetworkOpsTab): boolean {
-    return tab === 'inicio' || tab === 'red';
+    return tab === 'resumen' || tab === 'red';
 }
 
 function needsSeguridad(tab: NetworkOpsTab): boolean {
-    return tab === 'seguridad';
+    return tab === 'equipos';
 }
 
 function extractErrorCode(err: unknown): string | undefined {
