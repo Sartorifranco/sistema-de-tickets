@@ -22,7 +22,7 @@ interface Props {
 function setRedHash(sub: RedSubview) {
     const next = sub ? `red/${sub}` : 'red';
     try {
-        history.replaceState(null, '', `#${next}`);
+        window.history.replaceState(null, '', `#${next}`);
         window.dispatchEvent(new HashChangeEvent('hashchange'));
     } catch {
         window.location.hash = next;
