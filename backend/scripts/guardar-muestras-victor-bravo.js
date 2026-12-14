@@ -21,18 +21,29 @@ const DOC_DIR = path.join(__dirname, '../../docs/victor-bravo-muestras');
 const IPV4 = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
 const MAC = /\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b/gi;
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
-/** Claves cuyo texto puede tener nombres de personas, equipos o redes. */
-const SENSITIVE_KEY = /nombre|name|host|usuario|user|ssid|equipo|dispositivo|device|fabricante|vendor|modelo|descrip|detalle|mensaje|titulo|title|ubicacion|area|sector|responsable|owner/i;
+/**
+ * Campos de valores fijos (estados, tipos): se dejan tal cual para que se vean los valores posibles.
+ * Cualquier otro texto se tapa entero (nombres, notas, claves, enlaces, ids externos).
+ */
+/** Objetos cuyas claves son nombres reales (SSID). */
+const DYNAMIC_KEY_PARENTS = new Set(['qr_red']);
+
+const KEEP_KEYS = new Set(['estado', 'gravedad', 'tipo', 'conexion', 'grupo', 'uso', 'accion', 'clave']);
 
 function maskString(key, value) {
+    if (value.trim() === '') return value;
     const isDate = !Number.isNaN(Date.parse(value)) && /\d{4}-\d{2}-\d{2}/.test(value);
     if (isDate) return value;
-    let out = value
-        .replace(MAC, '00:00:5E:00:53:00')
-        .replace(EMAIL, 'usuario@ejemplo.com')
-        .replace(IPV4, '192.0.2.10');
-    if (key && SENSITIVE_KEY.test(key) && out.trim() !== '') out = `ejemplo-${key}`;
-    return out;
+    if (KEEP_KEYS.has(key)) {
+        return value
+            .replace(MAC, '00:00:5E:00:53:00')
+            .replace(EMAIL, 'usuario@ejemplo.com')
+            .replace(IPV4, '192.0.2.10');
+    }
+    if (MAC.test(value)) return '00:00:5E:00:53:00';
+    if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(value)) return '192.0.2.10';
+    if (EMAIL.test(value)) return 'usuario@ejemplo.com';
+    return `ejemplo-${key || 'texto'}`;
 }
 
 /** Tapa valores sin cambiar tipos. Listas de objetos: deja hasta 3 elementos; listas de números, completas. */
@@ -44,10 +55,19 @@ function sanitize(value, key = '') {
     }
     if (value && typeof value === 'object') {
         const out = {};
-        for (const [k, v] of Object.entries(value)) out[k] = sanitize(v, k);
+        // Mapas indexados por nombre de red (ej. qr_red): se renombran las claves.
+        const byName = DYNAMIC_KEY_PARENTS.has(key);
+        Object.entries(value).forEach(([k, v], i) => {
+            const outKey = byName ? `red_${i + 1}` : k;
+            out[outKey] = sanitize(v, outKey);
+        });
         return out;
     }
-    if (typeof value === 'string') return maskString(key, value);
+    if (typeof value === 'string') {
+        MAC.lastIndex = 0;
+        EMAIL.lastIndex = 0;
+        return maskString(key, value);
+    }
     return value;
 }
 
@@ -88,7 +108,7 @@ async function main() {
     }
 
     if (warnings.length) lines.push('AVISOS:', ...warnings.map((w) => `- ${w}`));
-    fs.writeFileSync(path.join(DOC_DIR, 'estructura.txt'), lines.join('\n'));
+    fs.writeFileSync(path.join(DOC_DIR, 'estructura.txt'), '\ufeff' + lines.join('\n'));
     console.log(`\nCrudos: ${RAW_DIR}\nTapados: ${DOC_DIR}`);
     if (warnings.length) console.log(`Listas vacías (pedir otra muestra): ${warnings.length}`);
     process.exit(failed ? 1 : 0);
