@@ -12,7 +12,8 @@
     "test:victor-bravo-webhook": "node scripts/test-victor-bravo-webhook.js",
     "test:victor-bravo-entrante": "node scripts/test-victor-bravo-entrante.js",
     "test:mfa": "node scripts/test-mfa.js",
-    "test:password-reset": "node scripts/test-password-reset.js"
+    "test:password-reset": "node scripts/test-password-reset.js",
+    "test:network-ops-accion": "node scripts/test-network-ops-accion.js"
   },
   "keywords": [],
   "author": "",

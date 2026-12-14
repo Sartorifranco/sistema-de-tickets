@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import RedWifiSerie from './RedWifiSerie';
+import WifiCodigoModal from './WifiCodigoModal';
 import type { WifiConsumo, WifiConsumoTop, WifiData } from './types';
 import {
+    btnPrimary,
     btnSecondary,
     clCard,
     CollapsibleSection,
@@ -45,6 +47,7 @@ const RedWifiView: React.FC<Props> = ({
 }) => {
     const [eqOrd, setEqOrd] = useState<Record<string, OrdMode>>({});
     const [eqTodos, setEqTodos] = useState<Record<string, boolean>>({});
+    const [codigoModalOpen, setCodigoModalOpen] = useState(false);
 
     const consumo = wifi?.consumo || [];
     const redes = wifi?.redes || [];
@@ -72,6 +75,22 @@ const RedWifiView: React.FC<Props> = ({
     return (
         <div>
             <SubCab title="Wi-Fi" onBack={onBack} />
+
+            <div className="mb-4">
+                <button
+                    type="button"
+                    className={btnPrimary}
+                    onClick={() => setCodigoModalOpen(true)}
+                >
+                    Generar código de Wi-Fi
+                </button>
+            </div>
+
+            <WifiCodigoModal
+                open={codigoModalOpen}
+                wifi={wifi}
+                onClose={() => setCodigoModalOpen(false)}
+            />
 
             <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
                 {consumo.slice(0, 4).map((c) => (

@@ -4,6 +4,7 @@ const {
     getNetworkOpsAccess,
     getNetworkOpsResource,
     listNetworkOpsRecursos,
+    postWifiCodigo,
 } = require('../controllers/networkOpsController');
 const { authenticateToken, authorizeAccess } = require('../middleware/authMiddleware');
 const { requireInternalNetwork } = require('../middleware/internalNetworkMiddleware');
@@ -22,6 +23,15 @@ router.use(requireInternalNetwork);
 router.get('/access', authenticateToken, staffNetworkOps, getNetworkOpsAccess);
 
 router.get('/', authenticateToken, staffNetworkOps, requireMfaSession, listNetworkOpsRecursos);
+
+// Acciones: declarar ANTES de /:recurso
+router.post(
+    '/acciones/wifi-codigo',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postWifiCodigo
+);
 
 router.get('/:recurso', authenticateToken, staffNetworkOps, requireMfaSession, getNetworkOpsResource);
 
