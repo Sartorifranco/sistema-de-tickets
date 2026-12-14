@@ -40,7 +40,7 @@ import AdminProblemsPage from './pages/AdminProblemsPage';
 import AdminLocationsPage from './pages/AdminLocationPage';
 // ✅ NUEVO: Importar la página de depositarios
 import DepositariosPage from './pages/DepositariosPage';
-import NetworkOpsPage from './pages/NetworkOpsPage';
+import NetworkOpsPage from './pages/networkOps/NetworkOpsPage';
 import TreasuryMachinesDashboard from './pages/TreasuryMachinesDashboard';
 import MyPurchasesPage from './pages/MyPurchasesPage';
 import PurchaseRequestPage from './pages/PurchaseRequestPage';
