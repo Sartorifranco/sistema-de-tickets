@@ -1,4 +1,20 @@
+const pool = require('../config/db');
+const { CIBERSEGURIDAD_INTEGRATION_SOURCE } = require('../constants/bacarnetIntegration');
+
 let lastAttempt = null;
+
+/** Las alertas de ciberseguridad no se le avisan a Bacarnet (llevan IP, reglas, etc.). */
+async function isExcludedFromBacarnet(stTicketId) {
+    const id = parseInt(stTicketId, 10);
+    if (Number.isNaN(id)) return false;
+    try {
+        const [[row]] = await pool.execute('SELECT integration_source FROM tickets WHERE id = ?', [id]);
+        return Boolean(row && row.integration_source === CIBERSEGURIDAD_INTEGRATION_SOURCE);
+    } catch (err) {
+        console.error('[Bacarnet webhook] No se pudo leer el origen del ticket:', err.message || err);
+        return false;
+    }
+}
 
 function peekLastBacarnetWebhookAttempt() {
     return lastAttempt;
@@ -35,6 +51,10 @@ function buildStatusPayload({
  */
 async function notifyBacarnetTicketStatusChange(input) {
     const payload = buildStatusPayload(input);
+    if (await isExcludedFromBacarnet(payload.stTicketId)) {
+        lastAttempt = { skipped: true, reason: 'not_bacarnet', payload };
+        return lastAttempt;
+    }
     const url = (process.env.BACARNET_WEBHOOK_URL || '').trim();
     const apiKey = (process.env.BACARNET_INTEGRATION_API_KEY || '').trim();
 

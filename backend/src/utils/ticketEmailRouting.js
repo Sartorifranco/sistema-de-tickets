@@ -15,6 +15,7 @@ const SOPORTE = 'soporte.ti@bacarsa.com.ar';
 const SISTEMAS = 'sistemas.ti@bacarsa.com.ar';
 const DESARROLLO = 'desarrollo.it@bacarsa.com.ar';
 const IMPLEMENTACIONES = 'implementaciones.it@bacarsa.com.ar';
+const ADMIN = 'admin@bacarsa.com.ar';
 
 /** Clave = nombre del departamento en mayúsculas y sin espacios ni signos. */
 function teamTable() {
@@ -24,6 +25,8 @@ function teamTable() {
         DESARROLLO: [SISTEMAS, DESARROLLO],
         IMPLEMENTACIONES: [IMPLEMENTACIONES],
         MANTENIMIENTO: [compras],
+        // admin@ está en neverEmail(): acá se habilita solo para esta área (ver finalize).
+        CIBERSEGURIDAD: [ADMIN, SISTEMAS, HARDWARE],
     };
 }
 
@@ -80,10 +83,13 @@ async function emailOfUser(userId) {
 /**
  * Deja la lista final: sin duplicados, sin excluidos, sin el autor y sin staff
  * fuera de la tabla. Agrega el rol (para el link del botón).
+ * `areaTeam`: casillas del área del ticket; si una figura ahí explícitamente,
+ * se envía aunque esté en neverEmail() (p. ej. admin@ en Ciber Seguridad).
  * @returns {Promise<Array<{ email: string, role: string|null, isExtra: boolean }>>}
  */
-async function finalize(emails, authorEmail) {
-    const never = neverEmail();
+async function finalize(emails, authorEmail, areaTeam = []) {
+    const allowed = new Set(areaTeam.map(lower));
+    const never = new Set([...neverEmail()].filter((e) => !allowed.has(e)));
     const team = allTeamEmails();
     const unique = [];
     for (const raw of emails) {
@@ -114,11 +120,12 @@ async function finalize(emails, authorEmail) {
 /** Ticket nuevo: casillas del área (+ compras@ si hay solicitud de equipamiento). */
 async function getNewTicketEmailRecipients(ticket, { authorId, equipmentRequest } = {}) {
     const t = await loadTicket(ticket);
-    const list = [...teamEmails(t.department_name)];
+    const areaTeam = teamEmails(t.department_name);
+    const list = [...areaTeam];
     const equipment =
         equipmentRequest === true || (equipmentRequest === undefined && t.id != null && (await hasEquipmentRequest(t.id)));
     if (equipment) list.push(getMaintenanceAlertEmail());
-    return finalize(list, await emailOfUser(authorId ?? t.user_id));
+    return finalize(list, await emailOfUser(authorId ?? t.user_id), areaTeam);
 }
 
 /**
@@ -143,7 +150,8 @@ async function getReplyEmailRecipients(ticket, { authorId, authorRole } = {}) {
         }
         const fromAssignees = await finalize(assigneeEmails, authorEmail);
         if (fromAssignees.length > 0) return fromAssignees;
-        return finalize(teamEmails(t.department_name), authorEmail);
+        const areaTeam = teamEmails(t.department_name);
+        return finalize(areaTeam, authorEmail, areaTeam);
     }
 
     return finalize([await emailOfUser(t.user_id)], authorEmail);
