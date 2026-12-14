@@ -4,21 +4,21 @@ import {
     Activity,
     Bell,
     History,
+    KeyRound,
+    Monitor,
     Network,
     RefreshCw,
-    Shield,
     ShieldOff,
-    KeyRound,
 } from 'lucide-react';
 import api from '../../config/axiosConfig';
 import { useAuth } from '../../context/AuthContext';
 import AlertasTab from './AlertasTab';
 import BloqueosTab from './BloqueosTab';
+import EquiposTab from './EquiposTab';
 import HistorialTab from './HistorialTab';
 import InicioTab from './InicioTab';
 import MfaSetup from './MfaSetup';
 import RedTab from './RedTab';
-import SeguridadTab from './SeguridadTab';
 import type { NetworkOpsTab } from './types';
 import {
     btnPrimary,
@@ -35,16 +35,22 @@ import { alertaAbierta } from './utils';
 import VpnTab from './VpnTab';
 
 const TABS: { id: NetworkOpsTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'inicio', label: 'Inicio', icon: <Activity className="w-4 h-4" /> },
+    { id: 'resumen', label: 'Resumen', icon: <Activity className="w-4 h-4" /> },
     { id: 'alertas', label: 'Alertas', icon: <Bell className="w-4 h-4" /> },
     { id: 'red', label: 'Red', icon: <Network className="w-4 h-4" /> },
-    { id: 'seguridad', label: 'Seguridad', icon: <Shield className="w-4 h-4" /> },
-    { id: 'bloqueos', label: 'Bloqueos', icon: <ShieldOff className="w-4 h-4" /> },
     { id: 'vpn', label: 'VPN', icon: <KeyRound className="w-4 h-4" /> },
+    { id: 'bloqueos', label: 'Bloqueos', icon: <ShieldOff className="w-4 h-4" /> },
+    { id: 'equipos', label: 'Equipos', icon: <Monitor className="w-4 h-4" /> },
     { id: 'historial', label: 'Historial', icon: <History className="w-4 h-4" /> },
 ];
 
 const TAB_IDS = new Set<string>(TABS.map((t) => t.id));
+
+/** Alias de hashes viejos → id canónico. */
+const TAB_ALIASES: Record<string, NetworkOpsTab> = {
+    inicio: 'resumen',
+    seguridad: 'equipos',
+};
 
 type MfaGate = 'loading' | 'setup' | 'session' | 'ready' | 'error';
 
@@ -56,10 +62,10 @@ interface AccessMfa {
 
 function tabFromHash(): NetworkOpsTab {
     const h = (window.location.hash || '').replace(/^#/, '').toLowerCase();
-    if (h === 'resumen') return 'inicio';
     const base = h.split('/')[0];
+    if (TAB_ALIASES[base]) return TAB_ALIASES[base];
     if (TAB_IDS.has(base)) return base as NetworkOpsTab;
-    return 'inicio';
+    return 'resumen';
 }
 
 function gateFromMfa(mfa: AccessMfa | undefined): MfaGate {
@@ -73,7 +79,7 @@ const NetworkOpsPage: React.FC = () => {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
     const [tab, setTab] = useState<NetworkOpsTab>(() =>
-        typeof window !== 'undefined' ? tabFromHash() : 'inicio'
+        typeof window !== 'undefined' ? tabFromHash() : 'resumen'
     );
     const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
     const [mfaGate, setMfaGate] = useState<MfaGate>('loading');
@@ -129,7 +135,7 @@ const NetworkOpsPage: React.FC = () => {
         window.addEventListener('hashchange', onHash);
         if (!window.location.hash) {
             try {
-                window.history.replaceState(null, '', '#inicio');
+                window.history.replaceState(null, '', '#resumen');
             } catch {
                 /* ignore */
             }
@@ -228,6 +234,8 @@ const NetworkOpsPage: React.FC = () => {
                 <div className="mb-4 flex gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
                     {TABS.map((t) => {
                         const on = t.id === tab;
+                        const label =
+                            t.id === 'alertas' ? `Alertas (${alertasAbiertas})` : t.label;
                         return (
                             <button
                                 key={t.id}
@@ -238,22 +246,7 @@ const NetworkOpsPage: React.FC = () => {
                                 }`}
                             >
                                 {t.icon}
-                                {t.label}
-                                {t.id === 'alertas' && resumen ? (
-                                    <span
-                                        className={`rounded-full px-2 py-0.5 text-xs ${
-                                            on
-                                                ? alertasAbiertas > 0
-                                                    ? 'bg-red-500 text-white'
-                                                    : 'bg-white/20 text-white'
-                                                : alertasAbiertas > 0
-                                                  ? 'bg-red-100 text-red-700'
-                                                  : 'bg-gray-100 text-gray-600'
-                                        }`}
-                                    >
-                                        {alertasAbiertas}
-                                    </span>
-                                ) : null}
+                                {label}
                             </button>
                         );
                     })}
@@ -268,7 +261,7 @@ const NetworkOpsPage: React.FC = () => {
                         <div className={emptyBox}>Sin datos para mostrar.</div>
                     ) : (
                         <>
-                            {tab === 'inicio' && (
+                            {tab === 'resumen' && (
                                 <InicioTab
                                     resumen={resumen}
                                     wifi={wifi}
@@ -296,12 +289,7 @@ const NetworkOpsPage: React.FC = () => {
                                     onToggleOpen={onToggleOpen}
                                 />
                             )}
-                            {tab === 'seguridad' && (
-                                <SeguridadTab
-                                    seguridad={seguridad}
-                                    isLoading={isLoading && !seguridad}
-                                />
-                            )}
+                            {tab === 'vpn' && <VpnTab resumen={resumen} />}
                             {tab === 'bloqueos' && (
                                 <BloqueosTab
                                     resumen={resumen}
@@ -309,7 +297,13 @@ const NetworkOpsPage: React.FC = () => {
                                     onToggleOpen={onToggleOpen}
                                 />
                             )}
-                            {tab === 'vpn' && <VpnTab resumen={resumen} />}
+                            {tab === 'equipos' && (
+                                <EquiposTab
+                                    seguridad={seguridad}
+                                    inventario={resumen.inventario || []}
+                                    isLoading={isLoading && !seguridad}
+                                />
+                            )}
                             {tab === 'historial' && <HistorialTab resumen={resumen} />}
                         </>
                     )}

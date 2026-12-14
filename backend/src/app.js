@@ -115,6 +115,7 @@ app.use('/api/alert-setup', require('./routes/alertSetupRoutes'));
 
 // ✅ RUTAS PÚBLICAS (Para registro sin token)
 app.use('/api/integrations/bacarnet', require('./routes/bacarnetIntegrationRoutes'));
+app.use('/api/integrations/victor-bravo', require('./routes/victorBravoIntegrationRoutes'));
 
 app.use('/api/public', require('./routes/publicDataRoutes'));
 

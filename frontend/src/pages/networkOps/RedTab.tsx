@@ -3,20 +3,25 @@ import { Cable, Globe, Radio, Server } from 'lucide-react';
 import RedCableView from './RedCableView';
 import RedServicioCard from './RedServicioCard';
 import RedWifiView from './RedWifiView';
-import type { ResumenData, WifiData } from './types';
+import type { InventarioItem, ResumenData, WifiData } from './types';
 import {
     AttentionRow,
+    clCard,
+    clInput,
     emptyBox,
     muted,
     noteFooter,
+    pillBase,
     sectionTitle,
     SubCab,
     TileButton,
 } from './ui';
 import {
     ACTIONS_FOOTER,
+    formatFecha,
     formatMbps,
     redSubviewFromHash,
+    VLANN,
     type RedSubview,
 } from './utils';
 
@@ -38,6 +43,12 @@ function setRedHash(sub: RedSubview) {
     }
 }
 
+function conexionTxt(e: InventarioItem): string {
+    if (e.conexion === 'wifi') return 'Wi-Fi';
+    const sw = [e.switch, e.puerto].filter(Boolean).join(' · ');
+    return sw || '—';
+}
+
 const RedTab: React.FC<Props> = ({
     resumen,
     wifi,
@@ -48,6 +59,7 @@ const RedTab: React.FC<Props> = ({
     const [sub, setSub] = useState<RedSubview>(() =>
         typeof window !== 'undefined' ? redSubviewFromHash() : ''
     );
+    const [buscaDonde, setBuscaDonde] = useState('');
 
     useEffect(() => {
         const onHash = () => setSub(redSubviewFromHash());
@@ -61,8 +73,19 @@ const RedTab: React.FC<Props> = ({
         window.scrollTo(0, 0);
     }, []);
 
-    const inventario = resumen.inventario || [];
-    const estados = resumen.estados_red || [];
+    const inventario = useMemo(() => resumen.inventario || [], [resumen.inventario]);
+    const estados = useMemo(() => resumen.estados_red || [], [resumen.estados_red]);
+
+    const halladosDonde = useMemo(() => {
+        const qq = buscaDonde.trim().toLowerCase();
+        if (!qq) return [];
+        return inventario
+            .filter((e) => {
+                const hay = [e.nombre, e.ip, e.mac].join(' ').toLowerCase();
+                return hay.includes(qq);
+            })
+            .slice(0, 20);
+    }, [inventario, buscaDonde]);
 
     const wans = useMemo(
         () =>
@@ -193,6 +216,66 @@ const RedTab: React.FC<Props> = ({
 
     return (
         <div>
+            <div className="mb-4">
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Buscar PC, IP o MAC: dónde está conectada
+                </label>
+                <input
+                    type="search"
+                    className={clInput}
+                    value={buscaDonde}
+                    onChange={(e) => setBuscaDonde(e.target.value)}
+                    placeholder="Nombre, IP o MAC…"
+                    aria-label="Buscar PC, IP o MAC: dónde está conectada"
+                />
+                {halladosDonde.length > 0 ? (
+                    <ul className="mt-3 space-y-2">
+                        {halladosDonde.map((e) => {
+                            const online = e.estado === 'en línea';
+                            const redVlan = [
+                                e.red,
+                                e.vlan != null
+                                    ? `VLAN ${e.vlan}${VLANN[e.vlan] ? ` (${VLANN[e.vlan]})` : ''}`
+                                    : '',
+                            ]
+                                .filter(Boolean)
+                                .join(' · ');
+                            return (
+                                <li
+                                    key={e.mac || e.id}
+                                    className={`${clCard} px-4 py-3 text-sm text-gray-900`}
+                                >
+                                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                                        <b>{e.nombre || 'sin nombre'}</b>
+                                        <span className={muted}>{e.ip || '—'}</span>
+                                        <span className={`${muted} font-mono text-xs`}>
+                                            {e.mac || '—'}
+                                        </span>
+                                        <span
+                                            className={
+                                                online
+                                                    ? `${pillBase} bg-emerald-100 text-emerald-700`
+                                                    : `${pillBase} bg-gray-100 text-gray-600`
+                                            }
+                                        >
+                                            {e.estado || '—'}
+                                        </span>
+                                    </div>
+                                    <div className={`mt-1 ${muted}`}>
+                                        {[redVlan || '—', conexionTxt(e)]
+                                            .filter(Boolean)
+                                            .join(' · ')}
+                                        {e.ultimo_visto
+                                            ? ` · visto ${formatFecha(e.ultimo_visto)}`
+                                            : ''}
+                                    </div>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                ) : null}
+            </div>
+
             <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <TileButton
                     onClick={() => goSub('internet')}

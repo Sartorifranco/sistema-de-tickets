@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import type { SeguridadData } from './types';
+import type { InventarioItem, SeguridadData, SeguridadEquipo } from './types';
 import {
     emptyBox,
     FiltersRow,
@@ -7,6 +7,7 @@ import {
     muted,
     noteFooter,
     pillBase,
+    sectionTitle,
     Table,
     TableWrap,
     Td,
@@ -14,30 +15,109 @@ import {
     Thead,
     Tr,
 } from './ui';
-import { ACTIONS_FOOTER, formatFecha } from './utils';
+import {
+    ACTIONS_FOOTER,
+    formatFecha,
+    labelTipoEquipo,
+    normalizarMac,
+    ordenTipoEquipo,
+} from './utils';
 
 interface Props {
     seguridad: SeguridadData | null;
+    inventario: InventarioItem[];
     isLoading: boolean;
 }
 
-const SeguridadTab: React.FC<Props> = ({ seguridad, isLoading }) => {
-    const [filtro, setFiltro] = useState('');
+type EquipoFila = SeguridadEquipo & {
+    tipo: string;
+    red: string;
+};
+
+const EquiposTab: React.FC<Props> = ({ seguridad, inventario, isLoading }) => {
+    const [q, setQ] = useState('');
+    const [tipoFiltro, setTipoFiltro] = useState('');
+
+    const invByMac = useMemo(() => {
+        const m = new Map<string, InventarioItem>();
+        for (const e of inventario) {
+            const k = normalizarMac(e.mac);
+            if (k) m.set(k, e);
+        }
+        return m;
+    }, [inventario]);
+
+    const invByIp = useMemo(() => {
+        const m = new Map<string, InventarioItem>();
+        for (const e of inventario) {
+            const ip = String(e.ip || '').trim();
+            if (ip) m.set(ip, e);
+        }
+        return m;
+    }, [inventario]);
+
+    const porTipo = useMemo(() => {
+        const map = new Map<string, { total: number; enLinea: number }>();
+        for (const e of inventario) {
+            const t = e.tipo || '';
+            const cur = map.get(t) || { total: 0, enLinea: 0 };
+            cur.total += 1;
+            if (e.estado === 'en línea') cur.enLinea += 1;
+            map.set(t, cur);
+        }
+        return Array.from(map.entries())
+            .map(([tipo, stats]) => ({ tipo, ...stats }))
+            .sort(
+                (a, b) =>
+                    ordenTipoEquipo(a.tipo) - ordenTipoEquipo(b.tipo) ||
+                    labelTipoEquipo(a.tipo).localeCompare(labelTipoEquipo(b.tipo), 'es')
+            );
+    }, [inventario]);
+
+    const tiposDisponibles = useMemo(
+        () =>
+            Array.from(new Set(inventario.map((e) => e.tipo).filter(Boolean))).sort(
+                (a, b) =>
+                    ordenTipoEquipo(a) - ordenTipoEquipo(b) ||
+                    labelTipoEquipo(a).localeCompare(labelTipoEquipo(b), 'es')
+            ),
+        [inventario]
+    );
+
+    const filas = useMemo((): EquipoFila[] => {
+        if (!seguridad) return [];
+        return (seguridad.equipos || []).map((e) => {
+            const inv =
+                invByMac.get(normalizarMac(e.mac)) ||
+                (e.ip ? invByIp.get(String(e.ip).trim()) : undefined);
+            return {
+                ...e,
+                tipo: inv?.tipo || '',
+                red: inv?.red || '',
+            };
+        });
+    }, [seguridad, invByMac, invByIp]);
 
     const lista = useMemo(() => {
-        if (!seguridad) return [];
-        let l = seguridad.equipos || [];
-        if (filtro === 'sin') l = l.filter((e) => !e.wazuh);
-        else if (filtro === 'nom') l = l.filter((e) => !e.nombre);
-        else if (filtro === 'off') l = l.filter((e) => e.wazuh && e.wazuh.estado !== 'active');
-        return l;
-    }, [seguridad, filtro]);
+        const qq = q.trim().toLowerCase();
+        return filas.filter((e) => {
+            if (tipoFiltro && e.tipo !== tipoFiltro) return false;
+            if (!qq) return true;
+            const wazuhTxt = e.wazuh
+                ? `${e.wazuh.nombre} ${e.wazuh.estado} ${e.wazuh.so}`
+                : 'sin agente';
+            const hay = [e.nombre, e.ip, e.mac, e.red, wazuhTxt]
+                .join(' ')
+                .toLowerCase();
+            return hay.includes(qq);
+        });
+    }, [filas, q, tipoFiltro]);
 
     if (isLoading && !seguridad) {
         return <div className={emptyBox}>Consultando Omada y Wazuh…</div>;
     }
     if (!seguridad) {
-        return <div className={emptyBox}>Sin datos de seguridad.</div>;
+        return <div className={emptyBox}>Sin datos de equipos.</div>;
     }
 
     const R = seguridad.resumen;
@@ -55,14 +135,45 @@ const SeguridadTab: React.FC<Props> = ({ seguridad, isLoading }) => {
                 ))}
             </div>
 
-            <FiltersRow className="mt-3.5">
-                <select value={filtro} onChange={(e) => setFiltro(e.target.value)}>
+            {porTipo.length > 0 ? (
+                <>
+                    <h3 className={sectionTitle}>Por tipo de equipo</h3>
+                    <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                        {porTipo.map((x) => (
+                            <KpiCard
+                                key={x.tipo || 'sin-tipo'}
+                                label={labelTipoEquipo(x.tipo)}
+                                value={x.total}
+                                hint={`${x.enLinea} en línea`}
+                            />
+                        ))}
+                    </div>
+                </>
+            ) : null}
+
+            <FiltersRow>
+                <input
+                    type="search"
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    placeholder="Buscar nombre, IP, MAC, red, Wazuh…"
+                    aria-label="Buscar equipos"
+                />
+                <select
+                    value={tipoFiltro}
+                    onChange={(e) => setTipoFiltro(e.target.value)}
+                    aria-label="Filtrar por tipo"
+                >
                     <option value="">Todos</option>
-                    <option value="sin">Sin Wazuh</option>
-                    <option value="nom">Sin nombre</option>
-                    <option value="off">Wazuh desconectado</option>
+                    {tiposDisponibles.map((t) => (
+                        <option key={t} value={t}>
+                            {labelTipoEquipo(t)}
+                        </option>
+                    ))}
                 </select>
             </FiltersRow>
+
+            <h3 className={`${sectionTitle} mt-0`}>Equipos ({lista.length})</h3>
 
             <TableWrap>
                 <Table>
@@ -140,9 +251,13 @@ const SeguridadTab: React.FC<Props> = ({ seguridad, isLoading }) => {
                 </Table>
             </TableWrap>
 
+            {lista.length === 0 ? (
+                <div className={emptyBox}>Ningún equipo coincide con el filtro.</div>
+            ) : null}
+
             <p className={noteFooter}>{ACTIONS_FOOTER}</p>
         </div>
     );
 };
 
-export default SeguridadTab;
+export default EquiposTab;

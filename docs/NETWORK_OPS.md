@@ -27,6 +27,7 @@ VICTOR_BRAVO_API_TOKEN=  # valor del archivo "API Victor Bravo - token tickets.t
 # N8N_NETWORK_OPS_TIMEOUT_MS=12000
 # NETWORK_OPS_ALLOWED_CIDRS=192.168.0.0/16,10.0.0.0/8,10.8.0.0/24,172.16.0.0/12
 # NETWORK_OPS_TRUSTED_PROXIES=   # solo si Caddy corre en otra máquina
+# VICTOR_BRAVO_ALLOWED_IPS=192.168.0.8   # IPs para el endpoint entrante de estado (sin proxy)
 ```
 
 ## Permiso y menú
@@ -57,3 +58,39 @@ Cuando un ticket creado por n8n (Victor Bravo) cambia de estado, el backend hace
 **Reintentos:** si no hay 200 por red/timeout, 404, 408, 429 o 5xx; delays en `VICTOR_BRAVO_STATUS_RETRY_DELAYS_MS` (por defecto `30000,120000,600000,1800000`). 400/401/403 no se reintentan. Un estado nuevo del mismo ticket cancela el reintento pendiente del anterior.
 
 Enganche único: `notifyBacarnetTicketStatusChangeSafe` también dispara `notifyVictorBravoTicketStatusChangeSafe`.
+
+## Cambio de estado desde Victor Bravo
+
+Camino inverso: n8n (192.168.0.8) puede leer y cambiar el estado de **sus** tickets (los que reconoce `isVictorBravoTicket`).
+
+| Método | Ruta |
+|--------|------|
+| POST | `/api/integrations/victor-bravo/tickets/:id/estado` |
+| GET | `/api/integrations/victor-bravo/tickets/:id` |
+
+**Acceso (en este orden):**
+
+1. **IP:** solo `req.socket.remoteAddress` (normalizando `::ffff:`) incluida en `VICTOR_BRAVO_ALLOWED_IPS` (por defecto `192.168.0.8`). Si el pedido trae `x-forwarded-for`, `x-real-ip`, `forwarded` o `via` → **403** `{ ok: false, error: 'forbidden' }` (no debe pasar por Caddy ni por la IP pública).
+2. **Token:** header `x-api-token` igual a `getApiToken()` (`VICTOR_BRAVO_API_TOKEN`). Sin token en el servidor → **503**. Ausente o distinto → **401** `{ ok: false, error: 'unauthorized' }`.
+
+**POST cuerpo:** `{ status, source?, changedBy, note? }`
+
+- `status`: `resolved`, `in_progress`, `in-progress` o `in progress` (interno: `in-progress` / `resolved`).
+- `changedBy`: texto obligatorio (máx. 100).
+- `note`: opcional (máx. 2000).
+- Datos inválidos → **400** `{ ok: false, error: 'invalid', message }`.
+
+**Reglas de transición:**
+
+- Ticket inexistente o que no es de n8n → **404** `{ ok: false, error: 'not_found' }`.
+- Actual `resolved` / `closed` → no se reabre; **200** `changed: false`.
+- Actual igual al pedido → **200** `changed: false`.
+- `open` → `in-progress` o `resolved`; `in-progress` → `resolved`: cambia.
+- Otro estado actual / transición no listada → **409** `{ ok: false, error: 'transition_not_allowed' }`.
+- A `resolved` con horas reales obligatorias faltantes → **409** con `message`.
+
+Al cambiar: mismos efectos que el cambio de estado interno (UPDATE/`closed_at`, notificación, push, `dashboard_update`). Comentario interno con `note` o texto por defecto; si no hay cambio pero viene `note`, también se registra. El aviso saliente a n8n **no** se envía cuando `source: 'victor-bravo'` (evita bucle).
+
+**POST 200:** `{ ok: true, ticketId, status, previousStatus, changed }`
+
+**GET 200:** `{ ok: true, ticketId, status, title, updatedAt, closedAt }` (sin descripción, emails ni usuarios).

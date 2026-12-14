@@ -1,12 +1,12 @@
 /** Tipos de la API Victor Bravo (recursos resumen, wifi, seguridad). */
 
 export type NetworkOpsTab =
-    | 'inicio'
+    | 'resumen'
     | 'alertas'
     | 'red'
-    | 'seguridad'
-    | 'bloqueos'
     | 'vpn'
+    | 'bloqueos'
+    | 'equipos'
     | 'historial';
 
 export type AlertaGravedad = 'CRÍTICA' | 'ALTA' | 'MEDIA' | 'BAJA' | string;

@@ -173,11 +173,21 @@ export const KpiCard: React.FC<{
     label: string;
     value: React.ReactNode;
     valueClassName?: string;
+    hint?: React.ReactNode;
     onClick?: () => void;
     onKeyDown?: (e: React.KeyboardEvent) => void;
     role?: string;
     tabIndex?: number;
-}> = ({ label, value, valueClassName = 'text-gray-900', onClick, onKeyDown, role, tabIndex }) => (
+}> = ({
+    label,
+    value,
+    valueClassName = 'text-gray-900',
+    hint,
+    onClick,
+    onKeyDown,
+    role,
+    tabIndex,
+}) => (
     <div
         className={`${clCard} p-4 ${onClick ? 'cursor-pointer hover:border-red-200' : ''}`}
         onClick={onClick}
@@ -186,6 +196,9 @@ export const KpiCard: React.FC<{
         tabIndex={tabIndex}
     >
         <p className={`mt-0 text-2xl font-bold ${valueClassName}`}>{value}</p>
+        {hint != null && hint !== '' ? (
+            <p className="mt-0.5 text-xs text-gray-500">{hint}</p>
+        ) : null}
         <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</p>
     </div>
 );
