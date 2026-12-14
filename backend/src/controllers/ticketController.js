@@ -744,6 +744,16 @@ const assignTicketToSelf = asyncHandler(async (req, res) => {
         sendWebPushToUsers([ticket.user_id], 'Ticket asignado', messageToClient, { ticketId }).catch(() => {});
 
         req.io.to('admin').to('agent').emit('dashboard_update', { message: `Ticket #${ticketId} auto-asignado por ${agentName}` });
+
+        notifyBacarnetTicketStatusChangeSafe({
+            stTicketId: ticketId,
+            status: 'in-progress',
+            previousStatus: 'open',
+            title: ticket.title,
+            assignedToUserId: agentId,
+            source: 'agent',
+        });
+
         res.status(200).json({ success: true, message: `Ticket #${ticketId} asignado a tu usuario.` });
     } else {
         res.status(400).json({ success: false, message: 'No se pudo asignar el ticket.' });

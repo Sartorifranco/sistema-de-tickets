@@ -22,6 +22,9 @@ e2e-tests/.env.e2e
 firebase-service-account.json
 backend/firebase-service-account.json
 
+# Respuestas crudas de Victor Bravo (datos reales de red)
+backend/private/
+
 # Playwright - artefactos de ejecución (no tienen valor en el repo)
 node_modules/
 /test-results/
