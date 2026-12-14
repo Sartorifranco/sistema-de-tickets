@@ -7,6 +7,7 @@ const {
     isAllowedRecurso,
 } = require('../services/networkOpsService');
 const { getClientIp, isInternalNetworkRequest } = require('../utils/clientIp');
+const { getMfaStatusForUser } = require('../services/mfaService');
 
 function resolveUsuarioLabel(user) {
     if (!user) return '';
@@ -18,6 +19,7 @@ function resolveUsuarioLabel(user) {
  * @route   GET /api/network-ops/access
  */
 const getNetworkOpsAccess = asyncHandler(async (req, res) => {
+    const mfaStatus = await getMfaStatusForUser(req.user);
     res.status(200).json({
         success: true,
         allowed: true,
@@ -26,6 +28,11 @@ const getNetworkOpsAccess = asyncHandler(async (req, res) => {
         recursos: ALLOWED_RECURSOS,
         tokenConfigured: Boolean(getApiToken()),
         baseUrlConfigured: Boolean(getBaseUrl()),
+        mfa: {
+            required: mfaStatus.required,
+            enabled: mfaStatus.enabled,
+            sessionVerified: mfaStatus.sessionVerified,
+        },
         code: 'OK',
         message: 'Acceso permitido desde red interna / VPN.',
     });

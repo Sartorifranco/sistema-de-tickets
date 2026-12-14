@@ -51,6 +51,15 @@ const authenticateToken = async (req, res, next) => {
         });
     }
 
+    // El token temporal del segundo paso del login no es una sesión.
+    if (decoded && decoded.type === 'mfa_pending') {
+        return res.status(401).json({
+            success: false,
+            message: 'No autorizado: el token es inválido.',
+            code: 'TOKEN_INVALID',
+        });
+    }
+
     try {
         const [rows] = await pool.execute(
             `SELECT u.id, u.username, u.email, u.role, u.department_id, u.company_id,
@@ -76,6 +85,7 @@ const authenticateToken = async (req, res, next) => {
             ...user,
             is_super_admin: extras.is_super_admin,
             permissions: extras.permissions,
+            mfa_verified: decoded.mfa === true,
         };
         return next();
     } catch (dbError) {

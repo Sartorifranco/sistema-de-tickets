@@ -9,7 +9,8 @@
     "seed": "node seeders/seed.js",
     "test:bacarnet": "node scripts/test-bacarnet-integration.js",
     "test:bacarnet:workflow": "node scripts/test-bacarnet-workflow.js",
-    "test:victor-bravo-webhook": "node scripts/test-victor-bravo-webhook.js"
+    "test:victor-bravo-webhook": "node scripts/test-victor-bravo-webhook.js",
+    "test:mfa": "node scripts/test-mfa.js"
   },
   "keywords": [],
   "author": "",
@@ -30,6 +31,8 @@
     "natural": "^8.1.0",
     "node-cron": "^4.2.1",
     "nodemailer": "^7.0.13",
+    "otplib": "^12.0.1",
+    "qrcode": "^1.5.4",
     "sequelize": "^6.37.3",
     "sequelize-cli": "^6.6.2",
     "socket.io": "^4.8.1",
