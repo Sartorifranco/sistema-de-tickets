@@ -12,6 +12,11 @@ const {
     saveFcmToken,
 } = require('../controllers/authController');
 const {
+    forgotPassword,
+    validateResetPasswordToken,
+    resetPassword,
+} = require('../controllers/passwordResetController');
+const {
     verifyMfaLogin,
     getMfaStatus,
     setupMfa,
@@ -27,6 +32,10 @@ router.post('/activate', activateAccount);
 router.get('/validate-invitation/:token', validateInvitationToken);
 router.post('/supplier-set-password', setPasswordFromInvitation);
 router.post('/set-password/:token', setPasswordFromInvitation);
+
+router.post('/forgot-password', forgotPassword);
+router.get('/reset-password/validate', validateResetPasswordToken);
+router.post('/reset-password', resetPassword);
 
 router.post('/mfa/verify', verifyMfaLogin);
 router.get('/mfa/status', authenticateToken, getMfaStatus);

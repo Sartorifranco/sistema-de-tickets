@@ -14,6 +14,7 @@ const {
     signMfaPendingToken,
     mfaFromRefreshDecoded,
 } = require('../utils/authTokens');
+const { isTokenIssuedBeforePasswordChange } = require('../services/passwordResetCore');
 
 // ✅ --- registerUser (VERSIÓN MEJORADA) ---
 // Ahora genera el username automáticamente en formato camelCase y asegura que sea único.
@@ -275,7 +276,7 @@ const refreshTokenHandler = asyncHandler(async (req, res) => {
 
     const [rows] = await pool.execute(
         `SELECT u.id, u.username, u.email, u.role, u.department_id, u.company_id,
-                u.is_super_admin,
+                u.is_super_admin, u.password_changed_at,
                 c.name AS company_name
          FROM users u LEFT JOIN companies c ON u.company_id = c.id WHERE u.id = ?`,
         [decoded.id]
@@ -291,6 +292,16 @@ const refreshTokenHandler = asyncHandler(async (req, res) => {
     }
 
     const user = rows[0];
+
+    if (isTokenIssuedBeforePasswordChange(decoded.iat, user.password_changed_at)) {
+        res.status(401).json({
+            success: false,
+            message: 'Sesión expirada. Por favor, iniciá sesión nuevamente.',
+            code: 'TOKEN_EXPIRED',
+        });
+        return;
+    }
+
     const mfaVerified = mfaFromRefreshDecoded(decoded);
     const newAccessToken = signAccessToken(user, mfaVerified);
 

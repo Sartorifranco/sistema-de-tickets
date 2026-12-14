@@ -10,7 +10,8 @@
     "test:bacarnet": "node scripts/test-bacarnet-integration.js",
     "test:bacarnet:workflow": "node scripts/test-bacarnet-workflow.js",
     "test:victor-bravo-webhook": "node scripts/test-victor-bravo-webhook.js",
-    "test:mfa": "node scripts/test-mfa.js"
+    "test:mfa": "node scripts/test-mfa.js",
+    "test:password-reset": "node scripts/test-password-reset.js"
   },
   "keywords": [],
   "author": "",

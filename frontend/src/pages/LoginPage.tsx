@@ -323,6 +323,11 @@ const LoginPage: React.FC = () => {
                                             onChange={(e) => setPassword(e.target.value)}
                                             disabled={loading}
                                         />
+                                        <p className="mt-2 text-right">
+                                            <Link to="/forgot-password" className={linkBtnClass}>
+                                                ¿Olvidaste tu contraseña?
+                                            </Link>
+                                        </p>
                                     </div>
                                 </div>
 
