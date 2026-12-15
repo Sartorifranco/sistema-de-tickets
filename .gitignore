@@ -5,6 +5,8 @@
 
 # Archivos de build y cache
 /build
+# El frontend se compila en el servidor (npm run build); no versionar el resultado.
+/frontend/build
 /dist
 .cache
 *.pack

@@ -171,11 +171,12 @@ El backend necesita Firebase (Service Account) para el módulo de Compras. Sin �
 - Gmail: usar **contraseña de aplicación**, no la contraseña habitual
 - Si hay espacios en `EMAIL_PASS`, usar comillas: `EMAIL_PASS="xxxx xxxx xxxx xxxx"`
 
-### git pull falla por cambios en build
+### Actualizar el frontend
+
+`frontend/build` ya no está en git (desde 2026-12): se arma siempre en el servidor.
 
 ```powershell
-git checkout -- frontend/build
-git pull origin main
+git pull
 cd frontend
 npm run build
 ```
