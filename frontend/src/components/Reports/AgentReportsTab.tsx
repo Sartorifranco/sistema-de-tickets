@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bar, Line } from 'react-chartjs-2';
 import type { ChartData } from 'chart.js';
-import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { toast } from 'react-toastify';
 import api from '../../config/axiosConfig';
@@ -10,6 +9,15 @@ import { ApiResponseError, Company, Department } from '../../types';
 import { isAxiosErrorTypeGuard } from '../../utils/typeGuards';
 import { clCard, clInput, clModalPanel, clTd, clTh } from '../../utils/cleanLightUi';
 import { daysAgoIso, formatMinutesDuration, todayIso } from '../../utils/formatMinutesDuration';
+import {
+    createBrandedPdf,
+    brandedTable,
+    afterTable,
+    drawSectionTitle,
+    drawKpiRow,
+    finalizePdf,
+    PDF_LAYOUT,
+} from '../../utils/pdfBrand';
 
 export interface AgentReportRow {
     id: number;
@@ -617,56 +625,89 @@ const AgentReportsTab: React.FC = () => {
         }
     };
 
-    const exportPdf = () => {
+    const exportPdf = async () => {
         if (!data) return;
         setExporting('pdf');
         try {
-            const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-            doc.setFontSize(16);
-            doc.text('Reporte por agente', 14, 16);
-            doc.setFontSize(10);
-            doc.setTextColor(100);
-            doc.text(
-                `Rango: ${filters.startDate} a ${filters.endDate} · Agrupado por ${filters.groupBy === 'month' ? 'mes' : 'semana'}`,
-                14,
-                24
+            const subtitle = `Rango: ${filters.startDate} a ${filters.endDate} · Agrupado por ${filters.groupBy === 'month' ? 'mes' : 'semana'}`;
+            const totalAssigned = sortedAgents.reduce((acc, a) => acc + a.assigned, 0);
+            const totalResolved = sortedAgents.reduce((acc, a) => acc + a.resolved, 0);
+            const generatedBy =
+                [user?.first_name, user?.last_name].filter(Boolean).join(' ').trim() || user?.username;
+
+            const doc = await createBrandedPdf({
+                title: 'Reporte por agente',
+                subtitle,
+                orientation: 'landscape',
+            });
+            let y = PDF_LAYOUT.contentTop;
+
+            y = drawKpiRow(
+                doc,
+                [
+                    { label: 'Agentes', value: sortedAgents.length },
+                    { label: 'Asignados', value: totalAssigned },
+                    { label: 'Resueltos', value: totalResolved },
+                ],
+                y
             );
 
-            autoTable(doc, {
-                startY: 30,
-                head: [[
-                    'Agente',
-                    'Asig.',
-                    'Res.',
-                    'Ab.',
-                    'Venc.',
-                    '1.ª prom.',
-                    '1.ª med.',
-                    'Res. prom.',
-                    'Res. med.',
-                    '% < 24 h',
-                    'Sat.',
-                    'Horas',
-                ]],
-                body: sortedAgents.map((agent) => [
-                    agent.name,
-                    agent.assigned,
-                    agent.resolved,
-                    agent.open,
-                    agent.overdue,
-                    formatMinutesDuration(agent.avgFirstResponseMinutes),
-                    formatMinutesDuration(agent.medianFirstResponseMinutes),
-                    formatMinutesDuration(agent.avgResolutionMinutes),
-                    formatMinutesDuration(agent.medianResolutionMinutes),
-                    formatPercent(agent.resolvedWithin24hRate),
-                    formatSatisfaction(agent.satisfactionAvg, agent.satisfactionCount),
-                    formatHours(agent.hoursLogged),
-                ]),
-                styles: { fontSize: 8, cellPadding: 2 },
-                headStyles: { fillColor: [37, 99, 235] },
-            });
+            y = drawSectionTitle(doc, 'Métricas por agente', y);
+            autoTable(
+                doc,
+                brandedTable({
+                    startY: y,
+                    head: [[
+                        'Agente',
+                        'Asig.',
+                        'Res.',
+                        'Ab.',
+                        'Venc.',
+                        '1.ª prom.',
+                        '1.ª med.',
+                        'Res. prom.',
+                        'Res. med.',
+                        '% < 24 h',
+                        'Sat.',
+                        'Horas',
+                    ]],
+                    body: sortedAgents.map((agent) => [
+                        agent.name,
+                        String(agent.assigned),
+                        String(agent.resolved),
+                        String(agent.open),
+                        String(agent.overdue),
+                        formatMinutesDuration(agent.avgFirstResponseMinutes),
+                        formatMinutesDuration(agent.medianFirstResponseMinutes),
+                        formatMinutesDuration(agent.avgResolutionMinutes),
+                        formatMinutesDuration(agent.medianResolutionMinutes),
+                        formatPercent(agent.resolvedWithin24hRate),
+                        formatSatisfaction(agent.satisfactionAvg, agent.satisfactionCount),
+                        formatHours(agent.hoursLogged),
+                    ]),
+                    columnStyles: {
+                        1: {halign: 'right' },
+                        2: {halign: 'right' },
+                        3: {halign: 'right' },
+                        4: {halign: 'right' },
+                        5: {halign: 'right' },
+                        6: {halign: 'right' },
+                        7: {halign: 'right' },
+                        8: {halign: 'right' },
+                        9: {halign: 'right' },
+                        10: {halign: 'right' },
+                        11: {halign: 'right' },
+                    },
+                    styles: { fontSize: 8, cellPadding: 2 },
+                })
+            );
+            afterTable(doc);
 
-            doc.save(`reporte-agentes-${filters.startDate}_${filters.endDate}.pdf`);
+            finalizePdf(
+                doc,
+                `reporte-agentes-${filters.startDate}_${filters.endDate}.pdf`,
+                generatedBy ? { generatedBy } : {}
+            );
             toast.success('PDF generado correctamente.');
         } catch (err) {
             console.error(err);
