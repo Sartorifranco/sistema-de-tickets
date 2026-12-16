@@ -6,14 +6,23 @@ import { isAxiosErrorTypeGuard } from '../utils/typeGuards';
 import { Bar, Pie, Line, getElementAtEvent } from 'react-chartjs-2';
 import 'chart.js/auto'; 
 import type { Chart, ChartData } from 'chart.js'; 
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable'; // ✅ Importación corregida
+import autoTable from 'jspdf-autotable';
 import html2canvas from 'html2canvas';
 import { ticketStatusTranslations, ticketPriorityTranslations } from '../utils/traslations';
 import { toast } from 'react-toastify';
 import { clCard, clInput, clModalPanel, clTd, clTh } from '../utils/cleanLightUi';
 import { daysAgoIso, todayIso } from '../utils/formatMinutesDuration';
 import AgentReportsTab from '../components/Reports/AgentReportsTab';
+import {
+    createBrandedPdf,
+    brandedTable,
+    afterTable,
+    drawSectionTitle,
+    drawKpiRow,
+    drawImage,
+    finalizePdf,
+    PDF_LAYOUT,
+} from '../utils/pdfBrand';
 
 type ReportsTab = 'general' | 'agents';
 
@@ -323,67 +332,108 @@ const AdminReportsPage: React.FC = () => {
         fetchReportData();
     };
 
-    // Descargar PDF - ✅ FUNCIÓN CORREGIDA
     const handleDownloadPdf = async () => {
         if (!reportData || !reportContainerRef.current) return;
         setIsDownloading(true);
         toast.info("Generando PDF, por favor espera...");
         try {
-            const doc = new jsPDF('p', 'mm', 'a4');
-            doc.setFontSize(18);
-            doc.text('Reporte General del Sistema de Tickets', 14, 22);
-            doc.setFontSize(11);
-            doc.setTextColor(100);
-            
-            const agentName = filters.agentId ? filterOptions.agents.find(a => a.id === parseInt(filters.agentId, 10)) : null;
+            const agentName = filters.agentId
+                ? filterOptions.agents.find((a) => a.id === parseInt(filters.agentId, 10))
+                : null;
             let subtitle = `Rango: ${filters.startDate} a ${filters.endDate}`;
             if (agentName) subtitle += ` | Agente: ${agentName.first_name} ${agentName.last_name}`;
-            doc.text(subtitle, 14, 30);
-            
-            // ✅ Uso correcto de autoTable como función externa
-            autoTable(doc, {
-                startY: 40,
-                head: [['Estado del Ticket', 'Cantidad']],
-                body: reportData.ticketsByStatus.map(item => [ticketStatusTranslations[item.status as keyof typeof ticketStatusTranslations] || item.status, item.count]),
-            });
 
-            // Las tablas siguientes se acomodan automáticamente debajo de la anterior
-            autoTable(doc, {
-                head: [['Agente', 'Tickets Resueltos', 'Tiempo Promedio (Horas)']],
-                body: reportData.agentResolutionTimes.map((item) => {
-                    const breakdown = titleBreakdownText(item.titleBreakdown);
-                    const resolvedLabel = breakdown
-                        ? `${item.resolvedTickets}\n${breakdown}`
-                        : String(item.resolvedTickets);
-                    return [
-                        item.agentName,
-                        resolvedLabel,
-                        item.avgResolutionTimeHours !== null
-                            ? `${item.avgResolutionTimeHours.toFixed(2)} hs`
-                            : 'N/A',
-                    ];
-                }),
-            });
+            const totalTickets = reportData.ticketsByStatus.reduce(
+                (acc, item) => acc + Number(item.count || 0),
+                0
+            );
+            const generatedBy =
+                [user?.first_name, user?.last_name].filter(Boolean).join(' ').trim() || user?.username;
 
-            autoTable(doc, {
-                head: [['Top Clientes', 'Cantidad de Tickets']],
-                body: reportData.topClients.map(item => [item.clientName, item.count]),
+            const doc = await createBrandedPdf({
+                title: 'Reporte General del Sistema de Tickets',
+                subtitle,
             });
+            let y = PDF_LAYOUT.contentTop;
 
-            autoTable(doc, {
-                head: [['Problemática', 'Cantidad de Tickets']],
-                body: reportData.ticketsByCategory.map(item => [item.categoryName, item.count]),
-            });
+            y = drawKpiRow(doc, [{ label: 'Tickets', value: totalTickets }], y);
+
+            y = drawSectionTitle(doc, 'Tickets por estado', y);
+            autoTable(
+                doc,
+                brandedTable({
+                    startY: y,
+                    head: [['Estado del Ticket', 'Cantidad']],
+                    body: reportData.ticketsByStatus.map((item) => [
+                        ticketStatusTranslations[item.status as keyof typeof ticketStatusTranslations] ||
+                            item.status,
+                        String(item.count),
+                    ]),
+                    columnStyles: { 1: {halign: 'right' } },
+                })
+            );
+            y = afterTable(doc);
+
+            y = drawSectionTitle(doc, 'Resolución por agente', y);
+            autoTable(
+                doc,
+                brandedTable({
+                    startY: y,
+                    head: [['Agente', 'Tickets Resueltos', 'Tiempo Promedio (Horas)']],
+                    body: reportData.agentResolutionTimes.map((item) => {
+                        const breakdown = titleBreakdownText(item.titleBreakdown);
+                        const resolvedLabel = breakdown
+                            ? `${item.resolvedTickets}\n${breakdown}`
+                            : String(item.resolvedTickets);
+                        return [
+                            item.agentName,
+                            resolvedLabel,
+                            item.avgResolutionTimeHours !== null
+                                ? `${item.avgResolutionTimeHours.toFixed(2)} hs`
+                                : 'N/A',
+                        ];
+                    }),
+                    columnStyles: {
+                        1: {halign: 'right' },
+                        2: {halign: 'right' },
+                    },
+                })
+            );
+            y = afterTable(doc);
+
+            y = drawSectionTitle(doc, 'Clientes con más tickets', y);
+            autoTable(
+                doc,
+                brandedTable({
+                    startY: y,
+                    head: [['Top Clientes', 'Cantidad de Tickets']],
+                    body: reportData.topClients.map((item) => [item.clientName, String(item.count)]),
+                    columnStyles: { 1: {halign: 'right' } },
+                })
+            );
+            y = afterTable(doc);
+
+            y = drawSectionTitle(doc, 'Problemáticas', y);
+            autoTable(
+                doc,
+                brandedTable({
+                    startY: y,
+                    head: [['Problemática', 'Cantidad de Tickets']],
+                    body: reportData.ticketsByCategory.map((item) => [
+                        item.categoryName,
+                        String(item.count),
+                    ]),
+                    columnStyles: { 1: {halign: 'right' } },
+                })
+            );
+            y = afterTable(doc);
 
             const canvas = await html2canvas(reportContainerRef.current, { scale: 2 });
             const imgData = canvas.toDataURL('image/png');
-            doc.addPage();
-            doc.text('Visualización Gráfica', 14, 22);
-            const pdfWidth = doc.internal.pageSize.getWidth() - 28;
-            const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-            doc.addImage(imgData, 'PNG', 14, 30, pdfWidth, pdfHeight);
+            y = drawSectionTitle(doc, 'Gráficos', y);
+            drawImage(doc, imgData, y, { width: canvas.width, height: canvas.height });
 
-            doc.save(`reporte-tickets-${filters.endDate}.pdf`);
+            finalizePdf(doc, `reporte-tickets-${filters.endDate}.pdf`, generatedBy ? { generatedBy } : {});
             toast.success("PDF generado exitosamente!");
         } catch (err) {
             toast.error("No se pudo generar el PDF.");
