@@ -216,7 +216,7 @@ async function fetchNetworkOpsResource(recurso, usuarioLabel) {
 
         if (!response.ok) {
             const detail =
-                (body && (body.message || body.error || body.detail)) || `HTTP ${response.status}`;
+                (body && (body.msg || body.message || body.error || body.detail)) || `HTTP ${response.status}`;
             const err = new Error(`n8n respondió error: ${detail}`);
             err.code = 'N8N_HTTP_ERROR';
             err.statusCode = response.status >= 400 && response.status < 500 ? response.status : 502;
