@@ -1,5 +1,77 @@
 const natural = require('natural');
-const classifier = new natural.BayesClassifier();
+const classifier = new natural.BayesClassifier(natural.PorterStemmerEs);
+
+const TRAINING = {
+    'Hardware y Periféricos': [
+        'La impresora no imprime',
+        'La impresora no prende',
+        'se trabo el papel en la impresora',
+        'El monitor esta negro',
+        'la pantalla no da imagen',
+        'Se rompio el teclado',
+        'el mouse no funciona',
+        'la computadora no enciende',
+        'la pc hace ruido y se apaga',
+        'disco duro lleno',
+        'necesito un cable cargador',
+        'no anda el scanner',
+        'el telefono no tiene tono',
+        'los auriculares no se escuchan',
+    ],
+    'Software y Aplicaciones': [
+        'Error al guardar archivo',
+        'El programa se cierra solo',
+        'Windows esta lento',
+        'Pantalla azul',
+        'no abre el excel',
+        'el outlook no descarga los correos',
+        'necesito instalar un programa',
+        'el sistema tira error',
+        'se colgo la aplicacion',
+        'actualizacion de windows',
+        'el antivirus bloquea un archivo',
+        'no puedo abrir el pdf',
+    ],
+    'Red e Internet': [
+        'No hay internet',
+        'no tengo internet',
+        'no puedo entrar a una pagina web',
+        'no carga la pagina',
+        'El wifi no conecta',
+        'el wifi no anda',
+        'no funciona el wifi de la oficina',
+        'no aparece la red wifi',
+        'No puedo acceder a la red',
+        'VPN desconectada',
+        'Red lenta',
+        'internet muy lento',
+        'se corta la conexion',
+        'no llego a la carpeta compartida del servidor',
+        'el cable de red no anda',
+    ],
+    'Cuentas y Accesos': [
+        'No puedo entrar al sistema',
+        'Olvide mi clave contraseña',
+        'se bloqueo mi usuario',
+        'necesito crear un usuario nuevo',
+        'dar de alta una cuenta de correo',
+        'necesito permisos para una carpeta',
+        'me pide cambiar la contraseña',
+        'dar de baja el usuario de un empleado',
+        'no me deja iniciar sesion',
+        'necesito acceso al sistema',
+    ],
+    'Solicitudes de Servicio': [
+        'necesito una computadora nueva',
+        'solicito un equipo para un empleado nuevo',
+        'pedido de mouse y teclado nuevos',
+        'instalar un puesto de trabajo',
+        'mover la pc a otra oficina',
+        'necesito configurar un celular',
+        'solicitud de compra de insumos',
+        'preparar una notebook para una reunion',
+    ],
+};
 
 /** Coincidencias para sugerir el área (departamento) "Desarrollo" — ver predictDepartment */
 const DESARROLLO_KEYWORDS = [
@@ -30,34 +102,11 @@ function normalizeForKeywordMatch(s) {
 const trainAI = () => {
     console.log("🧠 Entrenando IA...");
 
-    // CATEGORÍA: HARDWARE
-    classifier.addDocument('La impresora no prende', 'Hardware');
-    classifier.addDocument('El monitor esta negro', 'Hardware');
-    classifier.addDocument('Se rompio el teclado', 'Hardware');
-    classifier.addDocument('Humo saliendo del cpu', 'Hardware');
-    classifier.addDocument('disco duro lleno', 'Hardware');
-    classifier.addDocument('mouse no funciona', 'Hardware');
-
-    // CATEGORÍA: SOFTWARE / SISTEMA
-    classifier.addDocument('No puedo entrar al sistema', 'Software');
-    classifier.addDocument('Olvide mi clave contraseña', 'Software');
-    classifier.addDocument('Error al guardar archivo', 'Software');
-    classifier.addDocument('El programa se cierra solo', 'Software');
-    classifier.addDocument('Windows esta lento', 'Software');
-    classifier.addDocument('Pantalla azul', 'Software');
-
-    // CATEGORÍA: CONECTIVIDAD
-    classifier.addDocument('No hay internet', 'Conectividad');
-    classifier.addDocument('El wifi no conecta', 'Conectividad');
-    classifier.addDocument('No puedo acceder a la red', 'Conectividad');
-    classifier.addDocument('VPN desconectada', 'Conectividad');
-    classifier.addDocument('Red lenta', 'Conectividad');
-
-    // CATEGORÍA: PEAJES (Específico de tu negocio)
-    classifier.addDocument('Barrera no levanta', 'Peaje');
-    classifier.addDocument('Sensor de via fallando', 'Peaje');
-    classifier.addDocument('Semáforo apagado', 'Peaje');
-    classifier.addDocument('Cabina sin luz', 'Peaje');
+    // Las etiquetas son los nombres EXACTOS de ticket_categories (empresa 1): el formulario
+    // busca la categoría cuyo nombre contiene la sugerencia. Si se renombra una categoría, cambiarla acá.
+    for (const [categoria, frases] of Object.entries(TRAINING)) {
+        for (const frase of frases) classifier.addDocument(frase, categoria);
+    }
 
     classifier.train();
     console.log("🧠 IA Entrenada y lista.");
