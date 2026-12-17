@@ -90,7 +90,12 @@ function getAllowedCidrs() {
         .filter(Boolean);
 }
 
+/**
+ * NETWORK_OPS_ALLOWED_CIDRS=* desactiva el control de red: se acepta cualquier origen
+ * (el acceso queda limitado por el permiso y el doble factor).
+ */
 function isInternalNetworkRequest(req) {
+    if (getAllowedCidrs().includes('*')) return true;
     const ip = getClientIp(req);
     if (!ip) return false;
     if (ip === '127.0.0.1') return true;
