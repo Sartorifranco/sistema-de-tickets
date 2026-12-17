@@ -20,6 +20,9 @@ Módulo para el área IT. El frontend nunca habla con n8n: el backend en `192.16
 | GET | `/api/network-ops` | sí | Lista recursos |
 | GET | `/api/network-ops/:recurso` | sí | `resumen` \| `red` \| `wifi` \| `seguridad` |
 | POST | `/api/network-ops/acciones/wifi-codigo` | sí | Generar código Wi-Fi (`codigo_nuevo`) |
+| POST | `/api/network-ops/acciones/alerta-estado` | sí | Cambiar estado de alerta (`accion: alerta`) |
+| POST | `/api/network-ops/acciones/alerta-detalle` | sí | Pedir detalle de alerta (`accion: detalle`) |
+| POST | `/api/network-ops/acciones/alerta-reavisar` | sí | Volver a avisar (`accion: alerta_reavisar`) |
 
 ## Variables de entorno (`backend/.env`)
 
@@ -45,33 +48,51 @@ VICTOR_BRAVO_API_TOKEN=  # valor del archivo "API Victor Bravo - token tickets.t
 
 ## Acciones
 
-Primera acción hacia Victor Bravo: **generar código de Wi-Fi**.
+El backend hace de proxy hacia `POST {getAccionUrl()}` con headers `x-api-token`, `x-usuario` (saneado: solo `[A-Za-z0-9.@_-]`, máx. 60) y `Content-Type: application/json`. Override de URL: `N8N_NETWORK_OPS_ACCION_URL`.
+
+Errores comunes del panel → navegador (`{ ok: false, error, message }`):
+
+| n8n | Backend → navegador |
+|-----|---------------------|
+| 400 | 400 con el `msg` de n8n |
+| 401 / 403 | 502 «El panel rechazó la acción (configuración).» |
+| 404 | 404 con el `msg` de n8n |
+| 429 | 429 (texto según la acción; ver abajo) |
+| 503 | 503 «Las acciones están deshabilitadas en el panel.» |
+
+### Código de Wi-Fi (`op: codigo_nuevo`)
 
 | | |
 |--|--|
 | Backend | `POST /api/network-ops/acciones/wifi-codigo` con body `{ ssid }` |
-| n8n | `POST {N8N_NETWORK_OPS_BASE_URL}/accion` (override: `N8N_NETWORK_OPS_ACCION_URL`) |
-| Headers a n8n | `x-api-token` (mismo `getApiToken()`), `x-usuario` (obligatorio, máx. 60, solo `[A-Za-z0-9.@_-]`), `Content-Type: application/json` |
 | Cuerpo a n8n | `{ op: "codigo_nuevo", ssid }` |
 
 **SSID:** el backend no valida contra una lista fija; envía el valor tal cual (1–64 caracteres, sin controles). Hoy las redes que usan códigos son Prueba_IT y Bacar sa; si n8n rechaza, se muestra su `msg`.
 
 **Respuesta al navegador (éxito):** solo `{ ok, msg, codigo, ssid, vence }`. Nunca se reenvía la vista Wi-Fi ni headers de n8n. El código no se loguea ni se guarda en storage del navegador (solo estado del modal).
 
-**Errores al navegador:** `{ ok: false, error, message }`
-
-| n8n | Backend → navegador |
-|-----|---------------------|
-| 400 | 400 con el `msg` de n8n |
-| 401 / 403 | 502 «El panel rechazó la acción (configuración).» |
-| 429 | 429 «Ya se generaron 3 códigos en este minuto. Esperá un momento.» |
-| 503 | 503 «Las acciones están deshabilitadas en el panel.» |
-
-**Límite propio:** máx. 3 generadas por minuto por usuario (Map en memoria) → 429 antes de llamar a n8n.
+**Límite propio:** máx. 3 generadas por minuto por usuario (Map en memoria) → 429 «Ya se generaron 3 códigos en este minuto. Esperá un momento.» antes de llamar a n8n. El 429 del panel usa el mismo texto.
 
 **Auditoría:** `activityLog` con acción `network_ops_wifi_codigo`, usuario, ssid y resultado (`ok` / código de error), **sin** el código.
 
 El código sirve una vez y vence a los 15 minutos (según el panel).
+
+### Alertas (`accion`: alerta / detalle / alerta_reavisar)
+
+Usan el campo `accion` (no `op`). **Silenciar no está disponible.** El ticket asociado lo actualiza el panel (el frontend de tickets no cambia el estado por su cuenta).
+
+| Acción n8n | Ruta backend | Body al backend | Body a n8n | Límite / min / usuario |
+|------------|--------------|-----------------|------------|-------------------------|
+| `alerta` | `POST /api/network-ops/acciones/alerta-estado` | `{ id, estado, notas? }` | `{ accion: "alerta", id, estado, notas? }` | 20 |
+| `detalle` | `POST /api/network-ops/acciones/alerta-detalle` | `{ id }` | `{ accion: "detalle", id }` | 30 |
+| `alerta_reavisar` | `POST /api/network-ops/acciones/alerta-reavisar` | `{ id }` | `{ accion: "alerta_reavisar", id }` | 3 |
+
+- **Estados** (exactos, con tildes): `Nueva` \| `En revisión` \| `Resuelta` \| `Falso positivo`.
+- **id:** entero positivo (también acepta string numérica).
+- **notas:** opcional, máx. 500 caracteres, sin controles salvo salto de línea; si viene vacía no se envía.
+- **Límite propio** (Map en memoria, ventana 60 s) → 429 «Llegaste al límite de N por minuto para esta acción. Esperá un momento.» antes de llamar al panel. El 429 del panel usa el mismo texto.
+- **Éxito al navegador:** `{ ok: true, msg }` para estado/reavisar; `{ ok: true, detalle }` para detalle (cuerpo del panel **sin** `ok` ni `code`). El formato exacto de éxito del panel **está a confirmar en la prueba en vivo**; hoy se trata como éxito HTTP 2xx con `ok !== false`.
+- **Auditoría:** `network_ops_alerta_estado` (id, estado, si hubo notas sí/no, resultado) y `network_ops_alerta_reavisar` (id, resultado). `detalle` no se registra.
 
 ## Avisos que abren tickets (etapa 2)
 

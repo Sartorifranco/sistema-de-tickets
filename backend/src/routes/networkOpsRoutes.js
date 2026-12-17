@@ -5,6 +5,9 @@ const {
     getNetworkOpsResource,
     listNetworkOpsRecursos,
     postWifiCodigo,
+    postAlertaEstado,
+    postAlertaDetalle,
+    postAlertaReavisar,
 } = require('../controllers/networkOpsController');
 const { authenticateToken, authorizeAccess } = require('../middleware/authMiddleware');
 const { requireInternalNetwork } = require('../middleware/internalNetworkMiddleware');
@@ -31,6 +34,27 @@ router.post(
     staffNetworkOps,
     requireMfaSession,
     postWifiCodigo
+);
+router.post(
+    '/acciones/alerta-estado',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postAlertaEstado
+);
+router.post(
+    '/acciones/alerta-detalle',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postAlertaDetalle
+);
+router.post(
+    '/acciones/alerta-reavisar',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postAlertaReavisar
 );
 
 router.get('/:recurso', authenticateToken, staffNetworkOps, requireMfaSession, getNetworkOpsResource);

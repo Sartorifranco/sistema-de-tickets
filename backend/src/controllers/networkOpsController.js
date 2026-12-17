@@ -3,8 +3,12 @@ const {
     ALLOWED_RECURSOS,
     fetchNetworkOpsResource,
     runNetworkOpsAction,
+    runPanelAccion,
     sanitizeUsuario,
     validateSsid,
+    validateAlertaId,
+    validateAlertaEstado,
+    validateAlertaNotas,
     getBaseUrl,
     getApiToken,
     isAllowedRecurso,
@@ -172,9 +176,229 @@ const postWifiCodigo = asyncHandler(async (req, res) => {
     }
 });
 
+/**
+ * @desc    Cambiar estado de una alerta (acción alerta en n8n)
+ * @route   POST /api/network-ops/acciones/alerta-estado
+ */
+const postAlertaEstado = asyncHandler(async (req, res) => {
+    const idCheck = validateAlertaId(req.body && req.body.id);
+    if (!idCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_ID',
+            message: idCheck.message,
+        });
+    }
+
+    const estadoCheck = validateAlertaEstado(req.body && req.body.estado);
+    if (!estadoCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_ESTADO',
+            message: estadoCheck.message,
+        });
+    }
+
+    const notasCheck = validateAlertaNotas(req.body && req.body.notas);
+    if (!notasCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_NOTAS',
+            message: notasCheck.message,
+        });
+    }
+
+    const usuario = resolveUsuarioHeader(req.user);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    const userId = req.user?.id ?? null;
+    const username = req.user?.username || usuario;
+    const userRole = req.user?.role || null;
+    const tuvoNotas = notasCheck.notas != null;
+
+    try {
+        const result = await runPanelAccion(
+            'alerta',
+            {
+                id: idCheck.id,
+                estado: estadoCheck.estado,
+                notas: notasCheck.notas,
+            },
+            usuario
+        );
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_alerta_estado',
+            `Alerta #${idCheck.id} → ${estadoCheck.estado}`,
+            'network_ops',
+            null,
+            null,
+            {
+                id: idCheck.id,
+                estado: estadoCheck.estado,
+                notas: tuvoNotas ? 'sí' : 'no',
+                resultado: 'ok',
+            }
+        );
+
+        return res.status(200).json({
+            ok: true,
+            msg: result.msg || 'Listo',
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_alerta_estado',
+            `Alerta #${idCheck.id} falló (${errorCode})`,
+            'network_ops',
+            null,
+            null,
+            {
+                id: idCheck.id,
+                estado: estadoCheck.estado,
+                notas: tuvoNotas ? 'sí' : 'no',
+                resultado: String(errorCode),
+            }
+        );
+
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al cambiar el estado de la alerta.',
+        });
+    }
+});
+
+/**
+ * @desc    Pedir detalle de una alerta (acción detalle en n8n)
+ * @route   POST /api/network-ops/acciones/alerta-detalle
+ */
+const postAlertaDetalle = asyncHandler(async (req, res) => {
+    const idCheck = validateAlertaId(req.body && req.body.id);
+    if (!idCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_ID',
+            message: idCheck.message,
+        });
+    }
+
+    const usuario = resolveUsuarioHeader(req.user);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    try {
+        const result = await runPanelAccion('detalle', { id: idCheck.id }, usuario);
+        return res.status(200).json({
+            ok: true,
+            detalle: result.detalle || {},
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al obtener el detalle de la alerta.',
+        });
+    }
+});
+
+/**
+ * @desc    Volver a avisar una alerta (acción alerta_reavisar en n8n)
+ * @route   POST /api/network-ops/acciones/alerta-reavisar
+ */
+const postAlertaReavisar = asyncHandler(async (req, res) => {
+    const idCheck = validateAlertaId(req.body && req.body.id);
+    if (!idCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_ID',
+            message: idCheck.message,
+        });
+    }
+
+    const usuario = resolveUsuarioHeader(req.user);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    const userId = req.user?.id ?? null;
+    const username = req.user?.username || usuario;
+    const userRole = req.user?.role || null;
+
+    try {
+        const result = await runPanelAccion('alerta_reavisar', { id: idCheck.id }, usuario);
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_alerta_reavisar',
+            `Alerta #${idCheck.id} vuelta a avisar`,
+            'network_ops',
+            null,
+            null,
+            { id: idCheck.id, resultado: 'ok' }
+        );
+
+        return res.status(200).json({
+            ok: true,
+            msg: result.msg || 'Listo',
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_alerta_reavisar',
+            `Alerta #${idCheck.id} reavisar falló (${errorCode})`,
+            'network_ops',
+            null,
+            null,
+            { id: idCheck.id, resultado: String(errorCode) }
+        );
+
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al volver a avisar la alerta.',
+        });
+    }
+});
+
 module.exports = {
     getNetworkOpsAccess,
     getNetworkOpsResource,
     listNetworkOpsRecursos,
     postWifiCodigo,
+    postAlertaEstado,
+    postAlertaDetalle,
+    postAlertaReavisar,
 };

@@ -26,9 +26,16 @@ interface Props {
     openIds: Record<string, boolean>;
     onToggleOpen: (id: string, open: boolean) => void;
     ticketBasePath: '/admin/tickets' | '/agent/tickets';
+    onRefresh?: () => void;
 }
 
-const AlertasTab: React.FC<Props> = ({ resumen, openIds, onToggleOpen, ticketBasePath }) => {
+const AlertasTab: React.FC<Props> = ({
+    resumen,
+    openIds,
+    onToggleOpen,
+    ticketBasePath,
+    onRefresh,
+}) => {
     const [estado, setEstado] = useState('abiertas');
     const [grav, setGrav] = useState('');
     const [q, setQ] = useState('');
@@ -83,6 +90,7 @@ const AlertasTab: React.FC<Props> = ({ resumen, openIds, onToggleOpen, ticketBas
                         open={!!openIds[`alerta:${a.id}`]}
                         onToggle={(o) => onToggleOpen(`alerta:${a.id}`, o)}
                         ticketBasePath={ticketBasePath}
+                        onRefresh={onRefresh}
                     />
                 ))
             ) : (
