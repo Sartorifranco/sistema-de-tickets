@@ -609,8 +609,17 @@ async function runPanelAccion(accion, payload, usuario) {
         if (accionKey === 'detalle') {
             /** @type {Record<string, unknown>} */
             const detalle = {};
-            if (body && typeof body === 'object' && !Array.isArray(body)) {
-                for (const [k, v] of Object.entries(body)) {
+            // El panel responde { ok, detalle: {...} }: se desenvuelve ese objeto.
+            const inner =
+                body &&
+                typeof body === 'object' &&
+                body.detalle &&
+                typeof body.detalle === 'object' &&
+                !Array.isArray(body.detalle)
+                    ? body.detalle
+                    : body;
+            if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+                for (const [k, v] of Object.entries(inner)) {
                     if (k === 'ok' || k === 'code') continue;
                     detalle[k] = v;
                 }

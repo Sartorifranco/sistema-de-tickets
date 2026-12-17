@@ -247,6 +247,19 @@ async function main() {
         assert(Object.keys(panel.lastReq.body).sort().join(',') === 'accion,id', 'solo accion+id');
         console.log('OK detalle');
 
+        // Formato real del panel: { ok, detalle: {...} } → se desenvuelve
+        section('detalle desenvuelve { ok, detalle }');
+        resetActionRateLimitForTests();
+        panel = {
+            status: 200,
+            body: { ok: true, detalle: { regla: { id: '92213', nivel: 15 }, ubicacion: 'EventChannel' } },
+        };
+        const det2 = await runPanelAccion('detalle', { id: 4 }, 'admin');
+        assert(det2.detalle.detalle === undefined, 'sin envoltorio detalle');
+        assert(det2.detalle.ubicacion === 'EventChannel', 'campo de primer nivel');
+        assert(det2.detalle.regla && det2.detalle.regla.nivel === 15, 'objeto anidado regla');
+        console.log('OK detalle desenvuelto');
+
         // alerta_reavisar
         section('alerta_reavisar');
         resetActionRateLimitForTests();
