@@ -270,6 +270,7 @@ const NetworkOpsPage: React.FC = () => {
                                     onToggleOpen={onToggleOpen}
                                     onGoTab={goTab}
                                     ticketBasePath={ticketBasePath}
+                                    onRefresh={actualizar}
                                 />
                             )}
                             {tab === 'alertas' && (
@@ -278,6 +279,7 @@ const NetworkOpsPage: React.FC = () => {
                                     openIds={openIds}
                                     onToggleOpen={onToggleOpen}
                                     ticketBasePath={ticketBasePath}
+                                    onRefresh={actualizar}
                                 />
                             )}
                             {tab === 'red' && (

@@ -33,6 +33,7 @@ interface Props {
     onToggleOpen: (id: string, open: boolean) => void;
     onGoTab: (tab: NetworkOpsTab) => void;
     ticketBasePath: '/admin/tickets' | '/agent/tickets';
+    onRefresh?: () => void;
 }
 
 const InicioTab: React.FC<Props> = ({
@@ -43,6 +44,7 @@ const InicioTab: React.FC<Props> = ({
     onToggleOpen,
     onGoTab,
     ticketBasePath,
+    onRefresh,
 }) => {
     const abiertas = useMemo(
         () => (resumen.alertas || []).filter(alertaAbierta),
@@ -195,6 +197,7 @@ const InicioTab: React.FC<Props> = ({
                         open={!!openIds[`alerta:${a.id}`]}
                         onToggle={(o) => onToggleOpen(`alerta:${a.id}`, o)}
                         ticketBasePath={ticketBasePath}
+                        onRefresh={onRefresh}
                     />
                 ))
             ) : (
