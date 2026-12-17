@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../../config/axiosConfig';
+import { toast } from 'react-toastify';
 import type { Alerta, AlertaEstado } from './types';
 import {
     btnPrimary,
@@ -133,6 +134,7 @@ const AlertaCard: React.FC<Props> = ({ alerta: a, open, onToggle, ticketBasePath
                 return;
             }
             setActionMsg(res.data.msg || 'Listo');
+            toast.success(`Alerta #${a.id}: ${res.data.msg || 'Listo'}`);
             setNotas('');
             onRefresh?.();
         } catch (err) {
@@ -162,6 +164,7 @@ const AlertaCard: React.FC<Props> = ({ alerta: a, open, onToggle, ticketBasePath
                 return;
             }
             setActionMsg(res.data.msg || 'Listo');
+            toast.success(`Alerta #${a.id}: ${res.data.msg || 'Listo'}`);
             onRefresh?.();
         } catch (err) {
             setActionError(extractErrorMessage(err));
