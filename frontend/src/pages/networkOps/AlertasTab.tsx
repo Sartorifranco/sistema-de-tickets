@@ -39,27 +39,57 @@ const AlertasTab: React.FC<Props> = ({
     const [estado, setEstado] = useState('abiertas');
     const [grav, setGrav] = useState('');
     const [q, setQ] = useState('');
+    const [recientes, setRecientes] = useState<number[]>([]);
 
-    const filtradas = useMemo(() => {
-        let l = resumen.alertas || [];
-        if (estado === 'abiertas') l = l.filter(alertaAbierta);
-        else if (estado) l = l.filter((a) => a.estado === estado);
-        if (grav) l = l.filter((a) => a.gravedad === grav);
-        if (q) {
-            const qq = q.toLowerCase();
-            l = l.filter((a) =>
-                `${a.pc} ${a.titulo} ${a.que_paso}`.toLowerCase().includes(qq)
-            );
-        }
-        return ordenarAlertas(l);
-    }, [resumen.alertas, estado, grav, q]);
+    const handleEstadoChange = (newEstado: string) => {
+        setEstado(newEstado);
+        setRecientes([]);
+    };
+
+    const handleEstadoCambiado = (id: number) => {
+        setRecientes((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    };
+
+    const { filtradas, haySoloRecientes } = useMemo(() => {
+        const rawList = resumen.alertas || [];
+        const qTrim = q.trim().toLowerCase();
+        const qNum = qTrim.replace(/[#\s]/g, '');
+        const qDigits = /^\d+$/.test(qNum) ? qNum : null;
+
+        const cumpleGravedadYBusqueda = (a: (typeof rawList)[number]) => {
+            if (grav && a.gravedad !== grav) return false;
+            if (!qTrim) return true;
+            const textoMatch = `${a.pc} ${a.titulo} ${a.que_paso}`.toLowerCase().includes(qTrim);
+            const numMatch =
+                qDigits != null &&
+                (String(a.id) === qDigits || (a.ticket_id != null && String(a.ticket_id) === qDigits));
+            return textoMatch || numMatch;
+        };
+
+        const cumpleEstado = (a: (typeof rawList)[number]) => {
+            if (estado === 'abiertas') return alertaAbierta(a);
+            if (estado) return a.estado === estado;
+            return true;
+        };
+
+        const filtradasBase = rawList.filter((a) => cumpleEstado(a) && cumpleGravedadYBusqueda(a));
+        const baseIds = new Set(filtradasBase.map((a) => a.id));
+        const adicionales = rawList.filter(
+            (a) => recientes.includes(a.id) && !baseIds.has(a.id) && cumpleGravedadYBusqueda(a)
+        );
+
+        const combined = [...filtradasBase, ...adicionales];
+        const ordenadas = ordenarAlertas(combined);
+
+        return { filtradas: ordenadas, haySoloRecientes: adicionales.length > 0 };
+    }, [resumen.alertas, estado, grav, q, recientes]);
 
     const conocimiento = resumen.conocimiento || [];
 
     return (
         <div>
             <FiltersRow>
-                <select value={estado} onChange={(e) => setEstado(e.target.value)}>
+                <select value={estado} onChange={(e) => handleEstadoChange(e.target.value)}>
                     <option value="abiertas">Abiertas</option>
                     <option value="">Todas</option>
                     <option value="Nueva">Nuevas</option>
@@ -75,12 +105,22 @@ const AlertasTab: React.FC<Props> = ({
                     <option value="BAJA">BAJA</option>
                 </select>
                 <input
-                    placeholder="Buscar equipo o texto…"
+                    placeholder="Buscar equipo, texto o número…"
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
                     className="sm:min-w-[16rem]"
                 />
             </FiltersRow>
+
+            <div className="mb-2 flex items-center justify-between">
+                <span className={muted}>{filtradas.length} alerta(s)</span>
+            </div>
+
+            {haySoloRecientes && (
+                <p className={`${muted} mb-2`}>
+                    Las alertas que acabás de cambiar siguen visibles hasta que cambies el filtro.
+                </p>
+            )}
 
             {filtradas.length ? (
                 filtradas.map((a) => (
@@ -91,6 +131,7 @@ const AlertasTab: React.FC<Props> = ({
                         onToggle={(o) => onToggleOpen(`alerta:${a.id}`, o)}
                         ticketBasePath={ticketBasePath}
                         onRefresh={onRefresh}
+                        onEstadoCambiado={handleEstadoCambiado}
                     />
                 ))
             ) : (

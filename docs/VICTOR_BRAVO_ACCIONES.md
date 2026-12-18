@@ -13,7 +13,7 @@ Replicar en tickets todo el panel (9 pestañas, 27 acciones), credenciales inclu
 ## Etapas
 | Etapa | Acciones | Estado |
 |---|---|---|
-| 1. Alertas | `alerta` (id, estado: Nueva / En revisión / Resuelta / Falso positivo, notas), `detalle` (id), `alerta_reavisar` (id); Wi-Fi `codigo_nuevo` | Hecha (2026-12-17). Falta probar con una alerta MEDIA+ con ticket. |
+| 1. Alertas | `alerta` (id, estado: Nueva / En revisión / Resuelta / Falso positivo, notas), `detalle` (id), `alerta_reavisar` (id); Wi-Fi `codigo_nuevo` | Hecha y probada (2026-12-18, alerta 134 / ticket 2845), con auto-asignación del ticket a quien cambia la alerta. Falta del compañero: que las alertas reales encuentren su ticket (se abren con clave `wazuh|…` y el panel busca `alerta|…`). |
 | 2. Red | `red_buscar` (q o mac), `switch` (mac, sitio), `red_equipo` (id, nombre, nota, vigilado) | Aprobada por Mauro. Falta que el compañero las habilite y mande respuestas reales. |
 | 3. Wi-Fi, bloqueos, aislar | `wifi` (op: bloquear, desbloquear, limite, autorizar, quitar), `bloqueo`, `desbloquear`, `filtro_ya`, `aislar` | Pendiente |
 | 4. VPN | `vpn_alta`, `vpn_baja` | Pendiente |
