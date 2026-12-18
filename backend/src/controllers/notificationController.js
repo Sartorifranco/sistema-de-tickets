@@ -27,6 +27,8 @@ const subscribeWebPush = asyncHandler(async (req, res) => {
          ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), p256dh = VALUES(p256dh), auth = VALUES(auth), created_at = NOW()`,
         [userId, endpointUrl, p256dh, auth]
     );
+    // Suscribirse solo ocurre cuando el usuario toca "Permitir notificaciones": implica que las quiere.
+    await pool.execute('UPDATE users SET push_enabled = 1 WHERE id = ?', [userId]);
     console.log('[WebPush] Suscripción guardada en BD:', { userId, endpoint: endpointUrl.substring(0, 60) + '...' });
     res.status(200).json({
         success: true,
@@ -69,12 +71,22 @@ const testPush = asyncHandler(async (req, res) => {
         throw new Error('No autorizado');
     }
     try {
-        await sendWebPushToUsers(
+        const result = await sendWebPushToUsers(
             [req.user.id],
             'Prueba de notificación',
             'Si ves esto, las notificaciones Push están funcionando correctamente.',
             {}
         );
+        if (!result || result.sent === 0) {
+            const motivos = {
+                sin_vapid: 'el servidor no tiene configuradas las notificaciones push (VAPID_PRIVATE_KEY).',
+                sin_suscripcion: 'este navegador no está registrado o tenés las notificaciones desactivadas. Volvé a tocar "Permitir notificaciones".',
+                envio_fallido: 'el servicio de notificaciones rechazó el envío. Volvé a tocar "Permitir notificaciones".',
+            };
+            console.warn('[TEST PUSH] No se envió:', result && result.reason);
+            res.status(409);
+            throw new Error(`No se pudo enviar la notificación de prueba: ${motivos[result && result.reason] || 'error del servidor.'}`);
+        }
         console.log('✅ [TEST PUSH] Notificación enviada con éxito');
         res.status(200).json({
             success: true,

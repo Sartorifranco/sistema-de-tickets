@@ -1,0 +1,675 @@
+/**
+ * Proxy hacia la API Victor Bravo (n8n).
+ * Lectura: GET {N8N_NETWORK_OPS_BASE_URL}?recurso=resumen|red|wifi|seguridad
+ * Acciones: POST {base}/accion  (override: N8N_NETWORK_OPS_ACCION_URL)
+ * Headers: x-api-token, x-usuario
+ */
+
+const ALLOWED_RECURSOS = Object.freeze(['resumen', 'red', 'wifi', 'seguridad']);
+const ALLOWED_OPS = Object.freeze(['codigo_nuevo']);
+const ALLOWED_PANEL_ACCIONES = Object.freeze(['alerta', 'detalle', 'alerta_reavisar']);
+const ALERTA_ESTADOS = Object.freeze(['Nueva', 'En revisión', 'Resuelta', 'Falso positivo']);
+
+const USUARIO_MAX = 60;
+const USUARIO_SAFE_RE = /[^A-Za-z0-9.@_-]/g;
+const SSID_MAX = 64;
+const NOTAS_MAX = 500;
+const ACTION_RATE_LIMIT = 3;
+const ACTION_RATE_WINDOW_MS = 60_000;
+const WIFI_RATE_LIMIT_MSG = 'Ya se generaron 3 códigos en este minuto. Esperá un momento.';
+
+/** Límites por acción de panel (alerta / detalle / reavisar), por usuario y minuto. */
+const PANEL_ACCION_RATE_LIMITS = Object.freeze({
+    alerta: 20,
+    detalle: 30,
+    alerta_reavisar: 3,
+});
+
+/** @type {Map<string, number[]>} */
+const actionTimestampsByUsuario = new Map();
+
+/** @type {Map<string, number[]>} clave = `${usuario}\0${accion}` */
+const panelAccionTimestampsByKey = new Map();
+
+function getBaseUrl() {
+    return (
+        process.env.N8N_NETWORK_OPS_BASE_URL ||
+        'http://192.168.0.8:5678/webhook/api/v1'
+    ).trim();
+}
+
+/** URL del endpoint de acciones. Override con N8N_NETWORK_OPS_ACCION_URL. */
+function getAccionUrl() {
+    const override = (process.env.N8N_NETWORK_OPS_ACCION_URL || '').trim();
+    if (override) return override.replace(/\/$/, '');
+    return `${getBaseUrl().replace(/\/$/, '')}/accion`;
+}
+
+/** VICTOR_BRAVO_API_TOKEN (nombre nuevo) o N8N_NETWORK_OPS_API_TOKEN (anterior). */
+function getApiToken() {
+    return (process.env.VICTOR_BRAVO_API_TOKEN || process.env.N8N_NETWORK_OPS_API_TOKEN || '').trim();
+}
+
+function getTimeoutMs() {
+    return Number(process.env.N8N_NETWORK_OPS_TIMEOUT_MS) || 12_000;
+}
+
+function isAllowedRecurso(recurso) {
+    return ALLOWED_RECURSOS.includes(String(recurso || '').toLowerCase());
+}
+
+function isAllowedOp(op) {
+    return ALLOWED_OPS.includes(String(op || ''));
+}
+
+function isAllowedPanelAccion(accion) {
+    return ALLOWED_PANEL_ACCIONES.includes(String(accion || ''));
+}
+
+function panelAccionRateLimitMessage(accion) {
+    const limit = PANEL_ACCION_RATE_LIMITS[accion];
+    const n = limit != null ? limit : '?';
+    return `Llegaste al límite de ${n} por minuto para esta acción. Esperá un momento.`;
+}
+
+/**
+ * Sanea label de usuario para header x-usuario: solo [A-Za-z0-9.@_-], máx 60.
+ * @param {string} label
+ * @returns {string}
+ */
+function sanitizeUsuario(label) {
+    return String(label || '')
+        .replace(USUARIO_SAFE_RE, '')
+        .slice(0, USUARIO_MAX);
+}
+
+/**
+ * Valida SSID: string 1–64 sin caracteres de control.
+ * @param {unknown} ssid
+ * @returns {{ ok: true, ssid: string } | { ok: false, message: string }}
+ */
+function validateSsid(ssid) {
+    if (typeof ssid !== 'string') {
+        return { ok: false, message: 'ssid debe ser un texto.' };
+    }
+    if (ssid.length < 1 || ssid.length > SSID_MAX) {
+        return { ok: false, message: `ssid debe tener entre 1 y ${SSID_MAX} caracteres.` };
+    }
+    for (let i = 0; i < ssid.length; i += 1) {
+        const code = ssid.charCodeAt(i);
+        if (code < 32 || code === 127) {
+            return { ok: false, message: 'ssid no puede contener caracteres de control.' };
+        }
+    }
+    return { ok: true, ssid };
+}
+
+/**
+ * Límite propio: máx 3 acciones por minuto por usuario (código Wi-Fi).
+ * @param {string} usuario
+ */
+function checkAndRecordActionRate(usuario) {
+    const key = String(usuario || '');
+    const now = Date.now();
+    let times = actionTimestampsByUsuario.get(key) || [];
+    times = times.filter((t) => now - t < ACTION_RATE_WINDOW_MS);
+    if (times.length >= ACTION_RATE_LIMIT) {
+        const err = new Error(WIFI_RATE_LIMIT_MSG);
+        err.code = 'RATE_LIMIT';
+        err.statusCode = 429;
+        throw err;
+    }
+    times.push(now);
+    actionTimestampsByUsuario.set(key, times);
+}
+
+/**
+ * Límite propio por usuario y por acción de panel.
+ * @param {string} usuario
+ * @param {string} accion
+ */
+function checkAndRecordPanelAccionRate(usuario, accion) {
+    const limit = PANEL_ACCION_RATE_LIMITS[accion];
+    if (limit == null) return;
+    const key = `${String(usuario || '')}\0${accion}`;
+    const now = Date.now();
+    let times = panelAccionTimestampsByKey.get(key) || [];
+    times = times.filter((t) => now - t < ACTION_RATE_WINDOW_MS);
+    if (times.length >= limit) {
+        const err = new Error(panelAccionRateLimitMessage(accion));
+        err.code = 'RATE_LIMIT';
+        err.statusCode = 429;
+        throw err;
+    }
+    times.push(now);
+    panelAccionTimestampsByKey.set(key, times);
+}
+
+function resetActionRateLimitForTests() {
+    actionTimestampsByUsuario.clear();
+    panelAccionTimestampsByKey.clear();
+}
+
+/**
+ * Valida id de alerta: entero positivo (acepta string numérica).
+ * @param {unknown} id
+ * @returns {{ ok: true, id: number } | { ok: false, message: string }}
+ */
+function validateAlertaId(id) {
+    if (typeof id === 'number') {
+        if (!Number.isInteger(id) || id < 1) {
+            return { ok: false, message: 'id debe ser un entero positivo.' };
+        }
+        return { ok: true, id };
+    }
+    if (typeof id === 'string' && /^\d+$/.test(id.trim())) {
+        const n = Number(id.trim());
+        if (!Number.isInteger(n) || n < 1) {
+            return { ok: false, message: 'id debe ser un entero positivo.' };
+        }
+        return { ok: true, id: n };
+    }
+    return { ok: false, message: 'id debe ser un entero positivo.' };
+}
+
+/**
+ * Valida estado de alerta (valores exactos del panel).
+ * @param {unknown} estado
+ * @returns {{ ok: true, estado: string } | { ok: false, message: string }}
+ */
+function validateAlertaEstado(estado) {
+    if (typeof estado !== 'string' || !ALERTA_ESTADOS.includes(estado)) {
+        return {
+            ok: false,
+            message: `estado debe ser uno de: ${ALERTA_ESTADOS.join(', ')}.`,
+        };
+    }
+    return { ok: true, estado };
+}
+
+/**
+ * Valida notas opcionales: string, máx 500, sin controles salvo salto de línea.
+ * Vacía tras recortar → no se manda (ok sin notas).
+ * @param {unknown} notas
+ * @returns {{ ok: true, notas?: string } | { ok: false, message: string }}
+ */
+function validateAlertaNotas(notas) {
+    if (notas == null || notas === undefined) {
+        return { ok: true };
+    }
+    if (typeof notas !== 'string') {
+        return { ok: false, message: 'notas debe ser un texto.' };
+    }
+    const trimmed = notas.trim();
+    if (trimmed.length === 0) {
+        return { ok: true };
+    }
+    if (trimmed.length > NOTAS_MAX) {
+        return { ok: false, message: `notas no puede superar ${NOTAS_MAX} caracteres.` };
+    }
+    for (let i = 0; i < trimmed.length; i += 1) {
+        const code = trimmed.charCodeAt(i);
+        if (code === 10) continue; // salto de línea permitido
+        if (code < 32 || code === 127) {
+            return { ok: false, message: 'notas no puede contener caracteres de control.' };
+        }
+    }
+    return { ok: true, notas: trimmed };
+}
+
+/**
+ * Mapea respuesta de error de n8n al formato del navegador.
+ * @param {number} httpStatus
+ * @param {object|null} body
+ * @param {string} [rateLimitMessage] — texto del 429 (por defecto el de Wi-Fi)
+ * @returns {{ statusCode: number, code: string|number, message: string }}
+ */
+function mapAccionError(httpStatus, body, rateLimitMessage) {
+    const upstreamCode = body && body.code != null ? body.code : httpStatus;
+    const upstreamMsg = body && typeof body.msg === 'string' ? body.msg : null;
+
+    if (httpStatus === 401 || httpStatus === 403) {
+        return {
+            statusCode: 502,
+            code: upstreamCode,
+            message: 'El panel rechazó la acción (configuración).',
+        };
+    }
+    if (httpStatus === 503) {
+        return {
+            statusCode: 503,
+            code: upstreamCode,
+            message: 'Las acciones están deshabilitadas en el panel.',
+        };
+    }
+    if (httpStatus === 429) {
+        return {
+            statusCode: 429,
+            code: upstreamCode,
+            message: rateLimitMessage || WIFI_RATE_LIMIT_MSG,
+        };
+    }
+    if (httpStatus === 400) {
+        return {
+            statusCode: 400,
+            code: upstreamCode,
+            message: upstreamMsg || 'Solicitud inválida.',
+        };
+    }
+    if (httpStatus === 404) {
+        return {
+            statusCode: 404,
+            code: upstreamCode,
+            message: upstreamMsg || 'No encontrado.',
+        };
+    }
+    return {
+        statusCode: httpStatus >= 400 && httpStatus < 500 ? httpStatus : 502,
+        code: upstreamCode,
+        message: upstreamMsg || `Error del panel (HTTP ${httpStatus}).`,
+    };
+}
+
+/**
+ * @param {string} recurso
+ * @param {string} usuarioLabel — email o username del usuario de tickets
+ */
+async function fetchNetworkOpsResource(recurso, usuarioLabel) {
+    const key = String(recurso || '').toLowerCase();
+    if (!isAllowedRecurso(key)) {
+        const err = new Error(`Recurso no permitido: ${recurso}`);
+        err.code = 'INVALID_RECURSO';
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const token = getApiToken();
+    if (!token) {
+        const err = new Error(
+            'Falta VICTOR_BRAVO_API_TOKEN en el .env del backend (token de tickets para Victor Bravo).'
+        );
+        err.code = 'TOKEN_MISSING';
+        err.statusCode = 503;
+        throw err;
+    }
+
+    const usuario = String(usuarioLabel || '').trim();
+    if (!usuario) {
+        const err = new Error('No se pudo determinar el usuario para x-usuario.');
+        err.code = 'USUARIO_MISSING';
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const base = getBaseUrl().replace(/\/$/, '');
+    const url = `${base}?recurso=${encodeURIComponent(key)}`;
+    const timeoutMs = getTimeoutMs();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+        const response = await fetch(url, {
+            method: 'GET',
+            headers: {
+                Accept: 'application/json',
+                'x-api-token': token,
+                'x-usuario': usuario,
+            },
+            signal: controller.signal,
+        });
+
+        const contentType = response.headers.get('content-type') || '';
+        let body;
+        if (contentType.includes('application/json')) {
+            body = await response.json();
+        } else {
+            const text = await response.text();
+            try {
+                body = JSON.parse(text);
+            } catch {
+                const err = new Error(
+                    `Respuesta no JSON desde n8n (HTTP ${response.status}): ${text.slice(0, 160)}`
+                );
+                err.code = 'INVALID_JSON';
+                err.statusCode = 502;
+                throw err;
+            }
+        }
+
+        if (!response.ok) {
+            const detail =
+                (body && (body.msg || body.message || body.error || body.detail)) || `HTTP ${response.status}`;
+            const err = new Error(`n8n respondió error: ${detail}`);
+            err.code = 'N8N_HTTP_ERROR';
+            err.statusCode = response.status >= 400 && response.status < 500 ? response.status : 502;
+            err.upstreamStatus = response.status;
+            err.upstreamBody = body;
+            throw err;
+        }
+
+        return {
+            recurso: key,
+            source: 'n8n-network-ops',
+            upstreamUrl: url,
+            data: body,
+        };
+    } catch (err) {
+        if (err.code && err.statusCode) throw err;
+        const code = err.cause?.code || err.code || err.name;
+        const wrapped = new Error(
+            `No se pudo consultar la API de red (Victor Bravo / n8n): ${code || err.message}`
+        );
+        wrapped.code = 'N8N_UNREACHABLE';
+        wrapped.statusCode = 502;
+        wrapped.cause = err;
+        throw wrapped;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/**
+ * Ejecuta una acción en el panel (POST /accion).
+ * Whitelist de ops: codigo_nuevo.
+ * NUNCA loguear el código ni la respuesta completa.
+ *
+ * @param {string} op
+ * @param {{ ssid?: string }} payload
+ * @param {string} usuario — ya saneado para x-usuario
+ * @returns {Promise<{ ok: true, msg: string, codigo: string, ssid: string, vence: string }>}
+ */
+async function runNetworkOpsAction(op, payload, usuario) {
+    const opKey = String(op || '');
+    if (!isAllowedOp(opKey)) {
+        const err = new Error(`Operación no permitida: ${op}`);
+        err.code = 'INVALID_OP';
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const usuarioHeader = sanitizeUsuario(usuario);
+    if (!usuarioHeader) {
+        const err = new Error('No se pudo determinar el usuario para x-usuario.');
+        err.code = 'USUARIO_MISSING';
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const ssidCheck = validateSsid(payload && payload.ssid);
+    if (!ssidCheck.ok) {
+        const err = new Error(ssidCheck.message);
+        err.code = 'INVALID_SSID';
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const token = getApiToken();
+    if (!token) {
+        const err = new Error(
+            'Falta VICTOR_BRAVO_API_TOKEN en el .env del backend (token de tickets para Victor Bravo).'
+        );
+        err.code = 'TOKEN_MISSING';
+        err.statusCode = 503;
+        throw err;
+    }
+
+    checkAndRecordActionRate(usuarioHeader);
+
+    const url = getAccionUrl();
+    const timeoutMs = getTimeoutMs();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'x-api-token': token,
+                'x-usuario': usuarioHeader,
+            },
+            body: JSON.stringify({ op: opKey, ssid: ssidCheck.ssid }),
+            signal: controller.signal,
+        });
+
+        const contentType = response.headers.get('content-type') || '';
+        let body;
+        if (contentType.includes('application/json')) {
+            body = await response.json();
+        } else {
+            const text = await response.text();
+            try {
+                body = JSON.parse(text);
+            } catch {
+                const err = new Error(
+                    `Respuesta no JSON desde n8n (HTTP ${response.status}): ${text.slice(0, 160)}`
+                );
+                err.code = 'INVALID_JSON';
+                err.statusCode = 502;
+                throw err;
+            }
+        }
+
+        if (!response.ok || (body && body.ok === false)) {
+            const mapped = mapAccionError(response.status, body);
+            const err = new Error(mapped.message);
+            err.code = mapped.code;
+            err.statusCode = mapped.statusCode;
+            err.upstreamStatus = response.status;
+            throw err;
+        }
+
+        const mostrar = (body && body.codigo_mostrar) || {};
+        if (mostrar.codigo == null || String(mostrar.codigo).trim() === '') {
+            const err = new Error('El panel respondió sin código. Probá de nuevo o avisá a quien administra el panel.');
+            err.code = 'NO_CODIGO';
+            err.statusCode = 502;
+            throw err;
+        }
+        return {
+            ok: true,
+            msg: (body && body.msg) || 'Código generado.',
+            codigo: mostrar.codigo != null ? String(mostrar.codigo) : '',
+            ssid: mostrar.ssid != null ? String(mostrar.ssid) : ssidCheck.ssid,
+            vence: mostrar.vence != null ? String(mostrar.vence) : '',
+        };
+    } catch (err) {
+        if (err.statusCode) throw err;
+        const code = err.cause?.code || err.code || err.name;
+        const wrapped = new Error(
+            `No se pudo ejecutar la acción en el panel (Victor Bravo / n8n): ${code || err.message}`
+        );
+        wrapped.code = 'N8N_UNREACHABLE';
+        wrapped.statusCode = 502;
+        wrapped.cause = err;
+        throw wrapped;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/**
+ * Ejecuta una acción de panel con campo `accion` (alerta / detalle / alerta_reavisar).
+ * NUNCA loguear el token ni la respuesta completa.
+ *
+ * @param {string} accion
+ * @param {{ id?: unknown, estado?: unknown, notas?: unknown }} payload
+ * @param {string} usuario — ya saneado o label crudo (se sanea acá)
+ * @returns {Promise<{ ok: true, msg?: string, detalle?: object }>}
+ */
+async function runPanelAccion(accion, payload, usuario) {
+    const accionKey = String(accion || '');
+    if (!isAllowedPanelAccion(accionKey)) {
+        const err = new Error(`Acción no permitida: ${accion}`);
+        err.code = 'INVALID_ACCION';
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const usuarioHeader = sanitizeUsuario(usuario);
+    if (!usuarioHeader) {
+        const err = new Error('No se pudo determinar el usuario para x-usuario.');
+        err.code = 'USUARIO_MISSING';
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const idCheck = validateAlertaId(payload && payload.id);
+    if (!idCheck.ok) {
+        const err = new Error(idCheck.message);
+        err.code = 'INVALID_ID';
+        err.statusCode = 400;
+        throw err;
+    }
+
+    /** @type {Record<string, unknown>} */
+    const bodyOut = { accion: accionKey, id: idCheck.id };
+
+    if (accionKey === 'alerta') {
+        const estadoCheck = validateAlertaEstado(payload && payload.estado);
+        if (!estadoCheck.ok) {
+            const err = new Error(estadoCheck.message);
+            err.code = 'INVALID_ESTADO';
+            err.statusCode = 400;
+            throw err;
+        }
+        bodyOut.estado = estadoCheck.estado;
+
+        const notasCheck = validateAlertaNotas(payload && payload.notas);
+        if (!notasCheck.ok) {
+            const err = new Error(notasCheck.message);
+            err.code = 'INVALID_NOTAS';
+            err.statusCode = 400;
+            throw err;
+        }
+        if (notasCheck.notas != null) {
+            bodyOut.notas = notasCheck.notas;
+        }
+    }
+
+    const token = getApiToken();
+    if (!token) {
+        const err = new Error(
+            'Falta VICTOR_BRAVO_API_TOKEN en el .env del backend (token de tickets para Victor Bravo).'
+        );
+        err.code = 'TOKEN_MISSING';
+        err.statusCode = 503;
+        throw err;
+    }
+
+    checkAndRecordPanelAccionRate(usuarioHeader, accionKey);
+
+    const url = getAccionUrl();
+    const timeoutMs = getTimeoutMs();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const rateLimitMsg = panelAccionRateLimitMessage(accionKey);
+
+    try {
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'x-api-token': token,
+                'x-usuario': usuarioHeader,
+            },
+            body: JSON.stringify(bodyOut),
+            signal: controller.signal,
+        });
+
+        const contentType = response.headers.get('content-type') || '';
+        let body;
+        if (contentType.includes('application/json')) {
+            body = await response.json();
+        } else {
+            const text = await response.text();
+            try {
+                body = JSON.parse(text);
+            } catch {
+                const err = new Error(
+                    `Respuesta no JSON desde n8n (HTTP ${response.status}): ${text.slice(0, 160)}`
+                );
+                err.code = 'INVALID_JSON';
+                err.statusCode = 502;
+                throw err;
+            }
+        }
+
+        if (!response.ok || (body && body.ok === false)) {
+            const mapped = mapAccionError(response.status, body, rateLimitMsg);
+            const err = new Error(mapped.message);
+            err.code = mapped.code;
+            err.statusCode = mapped.statusCode;
+            err.upstreamStatus = response.status;
+            throw err;
+        }
+
+        if (accionKey === 'detalle') {
+            /** @type {Record<string, unknown>} */
+            const detalle = {};
+            // El panel responde { ok, detalle: {...} }: se desenvuelve ese objeto.
+            const inner =
+                body &&
+                typeof body === 'object' &&
+                body.detalle &&
+                typeof body.detalle === 'object' &&
+                !Array.isArray(body.detalle)
+                    ? body.detalle
+                    : body;
+            if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+                for (const [k, v] of Object.entries(inner)) {
+                    if (k === 'ok' || k === 'code') continue;
+                    detalle[k] = v;
+                }
+            } else if (body != null) {
+                detalle.valor = body;
+            }
+            return { ok: true, detalle };
+        }
+
+        return {
+            ok: true,
+            msg: (body && typeof body.msg === 'string' && body.msg) || 'Listo',
+        };
+    } catch (err) {
+        if (err.statusCode) throw err;
+        const code = err.cause?.code || err.code || err.name;
+        const wrapped = new Error(
+            `No se pudo ejecutar la acción en el panel (Victor Bravo / n8n): ${code || err.message}`
+        );
+        wrapped.code = 'N8N_UNREACHABLE';
+        wrapped.statusCode = 502;
+        wrapped.cause = err;
+        throw wrapped;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+module.exports = {
+    ALLOWED_RECURSOS,
+    ALLOWED_OPS,
+    ALLOWED_PANEL_ACCIONES,
+    ALERTA_ESTADOS,
+    PANEL_ACCION_RATE_LIMITS,
+    getBaseUrl,
+    getAccionUrl,
+    getApiToken,
+    isAllowedRecurso,
+    isAllowedOp,
+    isAllowedPanelAccion,
+    sanitizeUsuario,
+    validateSsid,
+    validateAlertaId,
+    validateAlertaEstado,
+    validateAlertaNotas,
+    mapAccionError,
+    checkAndRecordActionRate,
+    checkAndRecordPanelAccionRate,
+    resetActionRateLimitForTests,
+    fetchNetworkOpsResource,
+    runNetworkOpsAction,
+    runPanelAccion,
+};

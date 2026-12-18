@@ -27,9 +27,15 @@ const sendPushToUsers = async (userIds, title, body, data = {}) => {
     }
 
     try {
+        // Respeta users.push_enabled (0 = no mandar FCM)
+        const placeholders = userIds.map(() => '?').join(',');
         const [rows] = await pool.execute(
-            'SELECT token FROM user_fcm_tokens WHERE user_id IN (?)',
-            [userIds]
+            `SELECT t.token
+             FROM user_fcm_tokens t
+             INNER JOIN users u ON u.id = t.user_id
+             WHERE t.user_id IN (${placeholders})
+               AND u.push_enabled != 0`,
+            userIds
         );
         if (rows.length === 0) return;
 

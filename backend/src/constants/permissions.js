@@ -21,6 +21,7 @@ const PERMISSION_KEYS = {
     DEPOSITARIOS_MANAGE: 'depositarios.manage',
     MONITORING_EQUIPOS: 'monitoring.equipos',
     MONITORING_REALTIME: 'monitoring.realtime',
+    MONITORING_NETWORK_OPS: 'monitoring.network_ops',
     LOCATIONS_MANAGE: 'locations.manage',
     PROBLEMS_MANAGE: 'problems.manage',
     REPORTS_VIEW: 'reports.view',
@@ -93,6 +94,10 @@ const PERMISSION_GROUPS = [
         permissions: [
             { key: PERMISSION_KEYS.MONITORING_EQUIPOS, label: 'Monitoreo de equipos' },
             { key: PERMISSION_KEYS.MONITORING_REALTIME, label: 'Monitoreo en tiempo real' },
+            {
+                key: PERMISSION_KEYS.MONITORING_NETWORK_OPS,
+                label: 'Operaciones de red (IT / Victor Bravo)',
+            },
         ],
     },
     {
@@ -162,8 +167,13 @@ function filterPermissionGroups(groups, allowedKeys) {
 
 const AGENT_PERMISSION_GROUPS = filterPermissionGroups(PERMISSION_GROUPS, AGENT_ASSIGNABLE_KEYS);
 
-/** Agente sin filas en user_permissions: acceso operativo completo (compatibilidad) */
-const AGENT_DEFAULT_PRESET = [...AGENT_ASSIGNABLE_KEYS];
+/**
+ * Agente sin filas en user_permissions: acceso operativo completo (compatibilidad),
+ * salvo Operaciones de Red, que se otorga solo a mano (equipo IT).
+ */
+const AGENT_DEFAULT_PRESET = AGENT_ASSIGNABLE_KEYS.filter(
+    (k) => k !== PERMISSION_KEYS.MONITORING_NETWORK_OPS
+);
 
 const LIMITED_AGENT_PRESET = [
     PERMISSION_KEYS.TICKETS_VIEW,

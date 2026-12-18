@@ -70,11 +70,20 @@ node scripts/run-treasury-machines-migration.js
 # Multi-agentes en tickets + ticket automático de mantenimiento depositarios
 node scripts/run-ticket-assignees-migration.js
 
+# Tiempos de asignación y primera respuesta (assigned_at / first_response_at)
+node scripts/run-ticket-response-times-migration.js
+
 # Problemáticas: orden, ocultar sin borrar y prioridad sugerida (idempotente)
 node scripts/run-problems-customization-migration.js
 
 # Solicitud de nuevo equipamiento con autorización por correo (idempotente)
 node scripts/run-equipment-authorization-migration.js
+
+# Asistente de configuración de alertas (crea user_alert_setup si falta; en prod ya existe)
+node scripts/run-user-alert-setup-migration.js
+
+# Sección "Ciber Seguridad" (departamento + categoría para alertas; muestra los IDs) (idempotente)
+node scripts/run-ciberseguridad-migration.js
 
 # Otras migraciones (si aún no se aplicaron)
 # mysql -u root -p ticket_system < migrations/create_user_fcm_tokens.sql

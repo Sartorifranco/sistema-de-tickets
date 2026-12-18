@@ -47,7 +47,13 @@ const api = axios.create({
 api.interceptors.request.use(
     (config: InternalAxiosRequestConfig) => {
         const url = config.url ?? '';
-        const isPublicRequest = url.includes('/login') || url.includes('/refresh');
+        const isPublicRequest =
+            url.includes('/login') ||
+            url.includes('/refresh') ||
+            url.includes('/mfa/verify') ||
+            url.includes('/forgot-password') ||
+            url.includes('/reset-password') ||
+            url.includes('/activate');
         if (!isPublicRequest) {
             const token = localStorage.getItem('token');
             if (token) config.headers.Authorization = `Bearer ${token}`;
@@ -136,9 +142,14 @@ api.interceptors.response.use(
         const status = error.response?.status;
         const url = (error.config?.url ?? '') as string;
         const hasAuthHeader = !!error.config?.headers?.Authorization;
-        const isLoginEndpoint = url.includes('/login');
+        const isAuthPublicEndpoint =
+            url.includes('/login') ||
+            url.includes('/mfa/verify') ||
+            url.includes('/forgot-password') ||
+            url.includes('/reset-password') ||
+            url.includes('/activate');
 
-        if (status === 401 && hasAuthHeader && !isLoginEndpoint) {
+        if (status === 401 && hasAuthHeader && !isAuthPublicEndpoint) {
             const code = (error.response?.data as { code?: string })?.code ?? '';
             const isSessionInvalid =
                 code === 'TOKEN_EXPIRED' ||

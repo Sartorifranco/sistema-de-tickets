@@ -7,6 +7,7 @@ import {
     Pencil,
     KeyRound,
     ShieldCheck,
+    ShieldOff,
     Trash2,
     Search,
     Plus,
@@ -546,6 +547,37 @@ const AdminUsersPage: React.FC = () => {
         setIsResetModalOpen(true);
     };
 
+    const askResetMfa = (target: User) => {
+        setConfirm({
+            title: 'Resetear doble factor',
+            confirmLabel: 'Resetear',
+            danger: true,
+            message: (
+                <>
+                    ¿Resetear el doble factor de <strong>{displayName(target)}</strong>? Va a tener que configurarlo de
+                    nuevo la próxima vez que entre a Operaciones de Red.
+                </>
+            ),
+            onConfirm: async () => {
+                try {
+                    const { data } = await api.post(`/api/users/${target.id}/mfa/reset`);
+                    const msg =
+                        (data as { message?: string })?.message ||
+                        'Doble factor reseteado. El usuario deberá configurarlo de nuevo.';
+                    toast.success(msg);
+                    addNotification(msg, 'success');
+                } catch (err: unknown) {
+                    const message = isAxiosErrorTypeGuard(err)
+                        ? (err.response?.data as ApiResponseError)?.message ||
+                          'No se pudo resetear el doble factor.'
+                        : 'Error inesperado.';
+                    toast.error(message);
+                    addNotification(message, 'error');
+                }
+            },
+        });
+    };
+
     const handleConfirmResetPassword = async (newPassword: string) => {
         if (!selectedUserForReset) return;
         try {
@@ -582,6 +614,13 @@ const AdminUsersPage: React.FC = () => {
                         <KeyRound className="h-4 w-4" />
                     </IconButton>
                 )}
+                {isSuperAdmin(user) &&
+                    (u.role === 'admin' || u.role === 'agent') &&
+                    !isSelf && (
+                        <IconButton title="Resetear doble factor" tone="danger" onClick={() => askResetMfa(u)}>
+                            <ShieldOff className="h-4 w-4" />
+                        </IconButton>
+                    )}
                 {(u.role === 'admin' || u.role === 'agent') && canPerms && (
                     <IconButton title="Permisos" onClick={() => openPermissions(u)}>
                         <ShieldCheck className="h-4 w-4" />
