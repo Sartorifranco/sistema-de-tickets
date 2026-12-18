@@ -16,6 +16,7 @@ const {
 const { getClientIp, isInternalNetworkRequest } = require('../utils/clientIp');
 const { getMfaStatusForUser } = require('../services/mfaService');
 const { logActivity } = require('../services/activityLogService');
+const { parseTicketId, autoAsignarTicketDeAlerta } = require('../services/networkOpsAutoAsignar');
 
 function resolveUsuarioLabel(user) {
     if (!user) return '';
@@ -221,6 +222,7 @@ const postAlertaEstado = asyncHandler(async (req, res) => {
     const username = req.user?.username || usuario;
     const userRole = req.user?.role || null;
     const tuvoNotas = notasCheck.notas != null;
+    const ticketId = parseTicketId(req.body && req.body.ticket_id);
 
     try {
         const result = await runPanelAccion(
@@ -232,6 +234,17 @@ const postAlertaEstado = asyncHandler(async (req, res) => {
             },
             usuario
         );
+
+        let asignacion = null;
+        if (ticketId != null && userId != null) {
+            asignacion = await autoAsignarTicketDeAlerta({
+                ticketId,
+                user: req.user,
+                alertaId: idCheck.id,
+                estado: estadoCheck.estado,
+                io: req.io,
+            });
+        }
 
         await logActivity(
             userId,
@@ -247,13 +260,17 @@ const postAlertaEstado = asyncHandler(async (req, res) => {
                 estado: estadoCheck.estado,
                 notas: tuvoNotas ? 'sí' : 'no',
                 resultado: 'ok',
+                ticket_id: ticketId,
+                asignado: asignacion ? asignacion.asignado : false,
             }
         );
 
-        return res.status(200).json({
+        const body = {
             ok: true,
             msg: result.msg || 'Listo',
-        });
+        };
+        if (asignacion) body.asignacion = asignacion;
+        return res.status(200).json(body);
     } catch (err) {
         const status = err.statusCode || 502;
         const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
