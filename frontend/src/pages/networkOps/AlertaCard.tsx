@@ -30,6 +30,7 @@ interface Props {
     onToggle: (open: boolean) => void;
     ticketBasePath: '/admin/tickets' | '/agent/tickets';
     onRefresh?: () => void;
+    onEstadoCambiado?: (id: number) => void;
 }
 
 type BusyAction = 'detalle' | 'estado' | 'reavisar' | null;
@@ -46,7 +47,14 @@ function formatDetalleValue(value: unknown): string {
     }
 }
 
-const AlertaCard: React.FC<Props> = ({ alerta: a, open, onToggle, ticketBasePath, onRefresh }) => {
+const AlertaCard: React.FC<Props> = ({
+    alerta: a,
+    open,
+    onToggle,
+    ticketBasePath,
+    onRefresh,
+    onEstadoCambiado,
+}) => {
     const pasos = a.pasos
         ? String(a.pasos)
               .split(' | ')
@@ -109,9 +117,10 @@ const AlertaCard: React.FC<Props> = ({ alerta: a, open, onToggle, ticketBasePath
 
     const handleCambiarEstado = async () => {
         if (anyBusy || estadoSinCambio) return;
-        const ok = window.confirm(
-            `¿Cambiar la alerta #${a.id} a "${draftEstado}"? Si tiene ticket asociado, el panel lo va a actualizar.`
-        );
+        const msgConfirm =
+            `¿Cambiar la alerta #${a.id} (${a.pc} – ${a.titulo}) de "${a.estado}" a "${draftEstado}"?` +
+            (a.ticket_id != null ? `\nEl ticket #${a.ticket_id} se va a actualizar.` : '');
+        const ok = window.confirm(msgConfirm);
         if (!ok) return;
 
         setBusy('estado');
@@ -144,6 +153,7 @@ const AlertaCard: React.FC<Props> = ({ alerta: a, open, onToggle, ticketBasePath
             setActionMsg(msg);
             toast.success(`Alerta #${a.id}: ${msg}`);
             setNotas('');
+            onEstadoCambiado?.(a.id);
             onRefresh?.();
         } catch (err) {
             setActionError(extractErrorMessage(err));
@@ -195,9 +205,17 @@ const AlertaCard: React.FC<Props> = ({ alerta: a, open, onToggle, ticketBasePath
                     className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`}
                     aria-hidden
                 />
+                <span className="font-mono text-xs font-semibold text-gray-500">#{a.id}</span>
                 <span className={gravedadPillClass(a.gravedad)}>{a.gravedad}</span>
                 <span className="font-mono text-sm font-semibold text-red-700">{a.pc}</span>
-                <span className="min-w-0 flex-1 text-sm font-medium text-gray-900">{a.titulo}</span>
+                <span className="min-w-0 flex-1 text-sm font-medium text-gray-900">
+                    {a.titulo}
+                    {a.ticket_id != null && (
+                        <span className="ml-2 inline-block rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700">
+                            Ticket #{a.ticket_id}
+                        </span>
+                    )}
+                </span>
                 <span className={estadoPillClass(a.estado)}>{a.estado}</span>
                 <span className={muted}>
                     {formatFecha(a.fecha)}
