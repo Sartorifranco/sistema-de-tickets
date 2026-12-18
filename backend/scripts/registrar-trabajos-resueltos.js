@@ -1,6 +1,7 @@
 /**
  * Carga como tickets RESUELTOS (tareas internas) los trabajos de sistemas ya terminados
- * entre el 2026-12-15 y el 2026-12-18. No manda avisos ni webhooks.
+ * entre el 2026-12-11 y el 2026-12-18 (los anteriores ya tienen ticket, #2737 y #1981).
+ * No manda avisos ni webhooks.
  *
  * Uso (en el servidor, carpeta backend):
  *   node scripts/registrar-trabajos-resueltos.js --usuario correo@empresa --departamento "Sistemas"
@@ -14,6 +15,102 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') }
 const mysql = require('mysql2/promise');
 
 const TRABAJOS = [
+    {
+        fecha: '2026-12-11',
+        horas: 6,
+        titulo: 'Reportes: pestaña Por agente',
+        descripcion:
+            'Nueva pestaña de reportes por agente: ranking, evolución, tiempos de asignación y primera respuesta, ' +
+            'volumen y satisfacción, con exportación a Excel y PDF. Se empezó a registrar la hora de asignación ' +
+            'y de primera respuesta de cada ticket.',
+    },
+    {
+        fecha: '2026-12-11',
+        horas: 3,
+        titulo: 'Copia diaria de la base y los adjuntos a Google Drive',
+        descripcion:
+            'Copia de seguridad automática todos los días de la base de datos y los archivos adjuntos de tickets a Google Drive (rclone).',
+    },
+    {
+        fecha: '2026-12-11',
+        horas: 4,
+        titulo: 'Asistente de configuración de alertas',
+        descripcion:
+            'Al entrar, cada usuario configura sus avisos: correo, sonido, permiso del navegador y una notificación push de prueba ' +
+            '(que avisa si no se pudo enviar). El 2026-12-14 se permitió posponerlo o saltearlo en celulares sin notificaciones.',
+    },
+    {
+        fecha: '2026-12-11',
+        horas: 5,
+        titulo: 'Operaciones de Red: módulo de consulta del panel de seguridad',
+        descripcion:
+            'Nuevo módulo Operaciones de Red que consulta el panel de seguridad n8n (Victor Bravo) en solo lectura. ' +
+            'Se corrigió la detección de la red interna detrás de Caddy (IP real) y queda oculto fuera de la red interna.',
+    },
+    {
+        fecha: '2026-12-11',
+        horas: 5,
+        titulo: 'Sección Ciber Seguridad para tickets de alertas',
+        descripcion:
+            'Nueva sección Ciber Seguridad para los tickets de alertas, con tarjeta y contador en el panel principal. ' +
+            'El 2026-12-14 se sumó origen propio para esos tickets y aviso a los correos del área.',
+    },
+    {
+        fecha: '2026-12-11',
+        horas: 1,
+        titulo: 'Ajustes del panel principal y del perfil',
+        descripcion:
+            'Los títulos de las tarjetas por área del panel principal entran sin cortar palabras. ' +
+            'Se ocultó la opción de WhatsApp del perfil hasta que esté operativa.',
+    },
+    {
+        fecha: '2026-12-14',
+        horas: 5,
+        titulo: 'Integración Victor Bravo: estado de tickets en las dos direcciones',
+        descripcion:
+            'Cuando cambia el estado de un ticket del panel de seguridad, se avisa a n8n; y el panel puede cambiar el estado ' +
+            'de sus tickets llamando al sistema (solo desde su equipo). Incluye un script para guardar respuestas de muestra ' +
+            'con los datos tapados.',
+    },
+    {
+        fecha: '2026-12-14',
+        horas: 5,
+        titulo: 'Operaciones de Red: pantallas iguales al panel de seguridad',
+        descripcion:
+            'Pantallas del panel de seguridad dentro de tickets (Resumen, Equipos por tipo, Red con buscador), ' +
+            'con el mismo estilo que el resto del sistema.',
+    },
+    {
+        fecha: '2026-12-14',
+        horas: 6,
+        titulo: 'Doble factor de autenticación para Operaciones de Red',
+        descripcion:
+            'Quienes tienen acceso a Operaciones de Red entran con doble factor (código de una app autenticadora): ' +
+            'alta con QR, segundo paso en el inicio de sesión y reseteo por un administrador.',
+    },
+    {
+        fecha: '2026-12-14',
+        horas: 3,
+        titulo: 'Recuperar la contraseña por correo',
+        descripcion:
+            'Opción "Olvidé mi contraseña" en el inicio de sesión: llega un correo con un enlace para crear una nueva.',
+    },
+    {
+        fecha: '2026-12-14',
+        horas: 3,
+        titulo: 'Operaciones de Red: generar código de Wi-Fi desde tickets',
+        descripcion:
+            'Primera acción hacia el panel de seguridad: generar un código nuevo de Wi-Fi desde el sistema de tickets.',
+    },
+    {
+        fecha: '2026-12-14',
+        horas: 2,
+        titulo: 'Limpieza: pantallas de monitoreo y errores del servidor',
+        descripcion:
+            'Se quitaron las pantallas Monitoreo Equipos y Monitoreo en Tiempo Real, que no se usaban. ' +
+            'El servidor responde sin detalles internos a direcciones mal formadas (por ejemplo, de bots) y deja un registro ' +
+            'para diagnosticar la red interna.',
+    },
     {
         fecha: '2026-12-15',
         horas: 1.5,
