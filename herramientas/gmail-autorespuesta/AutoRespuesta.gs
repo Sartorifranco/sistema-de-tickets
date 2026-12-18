@@ -206,7 +206,7 @@ function texto_(interno) {
     + 'las realice a través de nuestro Sistema de Tickets: ' + CONFIG.URL_TICKETS + '\n\n'
     + (video ? 'En el siguiente video le mostramos cómo hacerlo: ' + video + '\n\n' : '')
     + 'Si todavía no tiene usuario, puede solicitarlo desde la opción "Registrarse" de la misma página.\n\n'
-    + 'Este es un mensaje automático: su correo será leído igualmente.\n\n'
+    + 'Si su correo trata sobre otro asunto, lo revisaremos y le responderemos a la brevedad.\n\n'
     + 'Saludos cordiales,\nÁrea de Sistemas - Bacar S.A.';
 }
 
@@ -285,6 +285,7 @@ function html_(interno) {
       ])
       + boton(CONFIG.URL_TICKETS, '&#128279;&nbsp; Ingresar al Sistema de Tickets', ROJO)
       + bloqueVideo
+      + p('Si su correo trata sobre otro asunto, lo revisaremos y <b>le responderemos a la brevedad</b>.', 'color:' + GRIS)
       + p('Si todavía no tiene usuario, puede solicitarlo desde la opción <b>"Registrarse"</b> de la misma página.', 'color:' + GRIS)
       + p('Saludos cordiales,<br><b style="color:' + ROJO + '">Área de Sistemas</b><br>Bacar S.A.', 'margin:0'),
     pie: 'Área de Sistemas &middot; Bacar S.A.',
