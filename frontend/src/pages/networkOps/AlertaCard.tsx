@@ -118,23 +118,31 @@ const AlertaCard: React.FC<Props> = ({ alerta: a, open, onToggle, ticketBasePath
         setActionError(null);
         setActionMsg(null);
         try {
-            const body: { id: number; estado: string; notas?: string } = {
+            const body: { id: number; estado: string; notas?: string; ticket_id?: number } = {
                 id: a.id,
                 estado: draftEstado,
             };
             const notasTrim = notas.trim();
             if (notasTrim) body.notas = notasTrim;
+            if (Number.isInteger(a.ticket_id) && (a.ticket_id as number) > 0) {
+                body.ticket_id = a.ticket_id as number;
+            }
 
-            const res = await api.post<{ ok?: boolean; msg?: string }>(
-                '/api/network-ops/acciones/alerta-estado',
-                body
-            );
+            const res = await api.post<{
+                ok?: boolean;
+                msg?: string;
+                asignacion?: { ticket_id: number; asignado: boolean; motivo?: string };
+            }>('/api/network-ops/acciones/alerta-estado', body);
             if (!res.data || res.data.ok === false) {
                 setActionError('Respuesta inválida del servidor.');
                 return;
             }
-            setActionMsg(res.data.msg || 'Listo');
-            toast.success(`Alerta #${a.id}: ${res.data.msg || 'Listo'}`);
+            const asig = res.data.asignacion;
+            const msg =
+                (res.data.msg || 'Listo') +
+                (asig && asig.asignado === true ? ` · Ticket #${asig.ticket_id} asignado a vos` : '');
+            setActionMsg(msg);
+            toast.success(`Alerta #${a.id}: ${msg}`);
             setNotas('');
             onRefresh?.();
         } catch (err) {
