@@ -5,8 +5,7 @@
 require('dotenv').config();
 const jwt = require('jsonwebtoken');
 const asyncHandler = require('express-async-handler');
-const { db, bucket } = require('../config/firebase');
-const admin = require('firebase-admin');
+const { db, bucket, serverTimestamp } = require('../config/firebase');
 const pool = require('../config/db');
 const {
     notifyBossNewRequest,
@@ -114,8 +113,8 @@ const createPurchaseRequest = asyncHandler(async (req, res) => {
             departmentId: departmentId ? Number(departmentId) : null,
             requesterUsername: username || 'Desconocido',
             is_recurring: !!isRecurring,
-            createdAt: admin.firestore.FieldValue.serverTimestamp(),
-            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
         });
 
         const purchaseData = {
@@ -322,9 +321,9 @@ const approveRequest = asyncHandler(async (req, res) => {
         const newStatus = approved ? 'Aprobado' : 'Rechazado';
         await docRef.update({
             status: newStatus,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            updatedAt: serverTimestamp(),
             approvedBy: username || req.user.id,
-            approvedAt: admin.firestore.FieldValue.serverTimestamp()
+            approvedAt: serverTimestamp()
         });
 
         if (approved) {
@@ -710,7 +709,7 @@ const markPurchaseReceived = asyncHandler(async (req, res) => {
     }
     await docRef.update({
         status: 'Recibido',
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: serverTimestamp(),
     });
     res.status(200).json({
         success: true,
@@ -756,8 +755,8 @@ const rejectPurchaseRequest = asyncHandler(async (req, res) => {
         status: 'Rechazado',
         rejectionComment: commentStr,
         rejectionBy: req.user.username || req.user.id,
-        rejectionAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        rejectionAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
     });
 
     res.status(200).json({
@@ -816,7 +815,7 @@ const updatePurchaseStatus = asyncHandler(async (req, res) => {
 
         const updateData = {
             status,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            updatedAt: serverTimestamp(),
             statusUpdatedBy: req.user.username || req.user.id
         };
         if (typeof estimatedDeliveryDate === 'string' && estimatedDeliveryDate.trim()) {
@@ -881,14 +880,14 @@ const sendQuoteRequest = asyncHandler(async (req, res) => {
             supplierEmail: s.email,
             supplierName: `${s.first_name || ''} ${s.last_name || ''}`.trim() || s.email,
             status: 'pending',
-            createdAt: admin.firestore.FieldValue.serverTimestamp(),
-            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
         });
     }
     await batch.commit();
     const updateData = {
         status: 'Esperando presupuesto',
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        updatedAt: serverTimestamp()
     };
     if (paymentPreferences != null && String(paymentPreferences).trim()) {
         updateData.paymentPreferences = String(paymentPreferences).trim();
@@ -1077,8 +1076,8 @@ const submitQuote = asyncHandler(async (req, res) => {
         receiptType: String(receiptType),
         price: priceNum,
         budgetPdfUrl: budgetPdfUrl || q.budgetPdfUrl || null,
-        submittedAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        submittedAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
     };
     if (validatedItemPrices.length > 0) {
         updatePayload.itemPrices = validatedItemPrices;
@@ -1223,12 +1222,12 @@ const selectQuoteWinner = asyncHandler(async (req, res) => {
         if (doc.id === quoteId) {
             batch.update(doc.ref, {
                 status: 'winner',
-                updatedAt: admin.firestore.FieldValue.serverTimestamp()
+                updatedAt: serverTimestamp()
             });
         } else if (doc.data().status === 'submitted') {
             batch.update(doc.ref, {
                 status: 'rejected',
-                updatedAt: admin.firestore.FieldValue.serverTimestamp()
+                updatedAt: serverTimestamp()
             });
         }
     }
@@ -1238,7 +1237,7 @@ const selectQuoteWinner = asyncHandler(async (req, res) => {
         status: 'Compra Aprobada',
         winningQuoteId: quoteId,
         winningSupplierId: q.supplierId,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        updatedAt: serverTimestamp()
     });
 
     const reqSnap = await db.collection('purchase_requests').doc(purchaseId).get();
@@ -1288,7 +1287,7 @@ const uploadQuoteBudget = asyncHandler(async (req, res) => {
     const [urlResult] = await file.getSignedUrl({ action: 'read', expires: '03-01-2500' });
     await quoteRef.update({
         budgetPdfUrl: urlResult,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        updatedAt: serverTimestamp()
     });
     res.status(200).json({
         success: true,
@@ -1333,8 +1332,8 @@ const uploadPaymentReceipt = asyncHandler(async (req, res) => {
 
     await reqRef.update({
         payment_receipt_url: urlResult,
-        payment_receipt_uploaded_at: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        payment_receipt_uploaded_at: serverTimestamp(),
+        updatedAt: serverTimestamp()
     });
 
     res.status(200).json({
@@ -1382,13 +1381,13 @@ const uploadQuoteInvoice = asyncHandler(async (req, res) => {
 
     await quoteRef.update({
         invoiceFileUrl: downloadUrl,
-        invoiceUploadedAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        invoiceUploadedAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
     });
 
     await db.collection('purchase_requests').doc(q.purchaseRequestId).update({
         status: 'Entregado',
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        updatedAt: serverTimestamp()
     });
 
     res.status(200).json({
@@ -1427,14 +1426,14 @@ const markOrderShipped = asyncHandler(async (req, res) => {
     }
 
     await quoteRef.update({
-        shippedAt: admin.firestore.FieldValue.serverTimestamp(),
+        shippedAt: serverTimestamp(),
         shippingNotes: (shippingNotes && String(shippingNotes).trim()) || null,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        updatedAt: serverTimestamp()
     });
 
     await db.collection('purchase_requests').doc(q.purchaseRequestId).update({
         status: 'Esperando entrega',
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        updatedAt: serverTimestamp()
     });
 
     const reqSnap = await db.collection('purchase_requests').doc(q.purchaseRequestId).get();
@@ -1587,7 +1586,7 @@ const setItemWinners = asyncHandler(async (req, res) => {
         if (doc.data().status !== newStatus) {
             batch.update(doc.ref, {
                 status: newStatus,
-                updatedAt: admin.firestore.FieldValue.serverTimestamp()
+                updatedAt: serverTimestamp()
             });
         }
     }
@@ -1595,7 +1594,7 @@ const setItemWinners = asyncHandler(async (req, res) => {
     const updateData = {
         itemWinners: itemWinners.map(w => ({ itemIndex: Number(w.itemIndex), quoteId: w.quoteId === NONE_QUOTE ? NONE_QUOTE : String(w.quoteId) })),
         status: 'Compra Aprobada',
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        updatedAt: serverTimestamp()
     };
     batch.update(reqRef, updateData);
     await batch.commit();
@@ -1704,9 +1703,9 @@ const magicApprove = asyncHandler(async (req, res) => {
         const bossUsername = userRows[0]?.username || bossId;
         await docRef.update({
             status: 'Aprobado',
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            updatedAt: serverTimestamp(),
             approvedBy: bossUsername,
-            approvedAt: admin.firestore.FieldValue.serverTimestamp()
+            approvedAt: serverTimestamp()
         });
         notifyPurchasingApproved(req.io || null, {
             productOrService: data.productOrService,
@@ -1769,9 +1768,9 @@ const magicReject = asyncHandler(async (req, res) => {
 
         await docRef.update({
             status: 'Rechazado',
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            updatedAt: serverTimestamp(),
             approvedBy: bossUsername,
-            approvedAt: admin.firestore.FieldValue.serverTimestamp()
+            approvedAt: serverTimestamp()
         });
 
         return res.redirect(`${FRONTEND_URL}/success-approval?approved=false`);
@@ -1818,8 +1817,8 @@ const markPurchaseConforme = asyncHandler(async (req, res) => {
 
     const updateData = {
         status: 'Conforme / Cerrado',
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        conformedAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        conformedAt: serverTimestamp(),
         conformedBy: userId
     };
     if (ratingValid) {
