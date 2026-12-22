@@ -4,7 +4,6 @@ import { useAuth } from '../../context/AuthContext';
 import { useNotification } from '../../context/NotificationContext';
 // ✅ 1. Se renombra 'Comment' a 'TicketComment' para evitar conflictos de tipos con React
 import { TicketData, Comment as TicketComment, User, Department, TicketStatus, TicketPriority } from '../../types';
-import { isAxiosErrorTypeGuard, ApiResponseError } from '../../utils/typeGuards';
 import { ticketStatusTranslations, ticketPriorityTranslations } from '../../utils/traslations';
 import { formatLocalDate } from '../../utils/dateFormatter'; // Asegúrate de tener este helper
 import ContactPhoneRow from '../Common/ContactPhoneRow';

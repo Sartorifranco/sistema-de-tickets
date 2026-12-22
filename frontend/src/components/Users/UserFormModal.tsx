@@ -46,6 +46,7 @@ const UserFormModal: React.FC<UserFormModalProps> = ({
             setFormData(getInitialFormData());
             setIsInternal(false);
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- getInitialFormData se recrea en cada render; agregarla reiniciaría el formulario al tipear
     }, [initialData, isOpen]);
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {

@@ -5,7 +5,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import api from '../../config/axiosConfig';
 import { useAuth } from '../../context/AuthContext';
 import { useNotification } from '../../context/NotificationContext';
-import { User, Department, ApiResponseError } from '../../types';
+import { User, ApiResponseError } from '../../types';
 import { isAxiosErrorTypeGuard } from '../../utils/typeGuards';
 import { userRoleTranslations } from '../../utils/traslations';
 
@@ -14,7 +14,7 @@ interface UsersProps {
 }
 
 const Users: React.FC<UsersProps> = ({ onEditUser }) => {
-    const { token, user: currentUser } = useAuth();
+    const { token } = useAuth();
     const { addNotification } = useNotification();
     const [users, setUsers] = useState<User[]>([]);
     const [loading, setLoading] = useState(true);

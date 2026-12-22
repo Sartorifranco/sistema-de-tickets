@@ -2,7 +2,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Modal from '../Common/Modal';
 import api from '../../config/axiosConfig';
-import { useAuth } from '../../context/AuthContext';
 import { useNotification } from '../../context/NotificationContext'; // Asegúrate de que la ruta sea correcta si cambiaste la estructura
 import { Department } from '../../types';
 import { isAxiosErrorTypeGuard, ApiResponseError } from '../../utils/typeGuards';

@@ -1,6 +1,5 @@
 import React from 'react';
 import { Department } from '../../types';
-import { formatLocalDate } from '../../utils/dateFormatter';
 
 interface DepartmentsListProps {
     departments: Department[];

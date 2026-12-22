@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import departmentService, { Department, NewDepartment } from '../../services/departmentService';
-import { useAuth } from '../../context/AuthContext'; 
 import { useNotification } from '../../context/NotificationContext'; // <-- AÑADIDO: Importar useNotification
 import { isAxiosErrorTypeGuard, ApiResponseError } from '../../utils/typeGuards'; 
 
