@@ -4,7 +4,6 @@ import api from '../config/axiosConfig';
 import { useAuth } from '../context/AuthContext';
 import { useNotification } from '../context/NotificationContext';
 import { TicketData, Department, User, ApiResponseError } from '../types';
-import { isAxiosErrorTypeGuard } from '../utils/typeGuards';
 import TicketFormModal from '../components/Tickets/TicketFormModal';
 import { ticketStatusTranslations, ticketPriorityTranslations } from '../utils/traslations';
 import { InternalTaskBadge, isTicketInternalTask } from '../components/Tickets/InternalTaskBadge';
@@ -21,14 +20,14 @@ const AdminTicketsListPage: React.FC = () => {
     const [currentTicket, setCurrentTicket] = useState<TicketData | null>(null);
     const [allDepartments, setAllDepartments] = useState<Department[]>([]);
     const [allUsers, setAllUsers] = useState<User[]>([]);
-    const [initialDataLoaded, setInitialDataLoaded] = useState(false);
+    const [, setInitialDataLoaded] = useState(false);
 
-    const [filterStatus, setFilterStatus] = useState('all');
-    const [filterPriority, setFilterPriority] = useState('all');
-    const [filterDepartment, setFilterDepartment] = useState('all');
-    const [filterAssignedTo, setFilterAssignedTo] = useState('all');
-    const [filterCreatedBy, setFilterCreatedBy] = useState('all');
-    const [filterTitle, setFilterTitle] = useState('');
+    const [filterStatus] = useState('all');
+    const [filterPriority] = useState('all');
+    const [filterDepartment] = useState('all');
+    const [filterAssignedTo] = useState('all');
+    const [filterCreatedBy] = useState('all');
+    const [filterTitle] = useState('');
 
     const fetchTickets = useCallback(async () => {
         if (!token) return;

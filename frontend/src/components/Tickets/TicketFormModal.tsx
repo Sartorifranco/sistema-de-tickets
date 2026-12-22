@@ -252,6 +252,7 @@ const TicketFormModal: React.FC<TicketFormModalProps> = ({
             }
             setFormData(base);
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- solo recargar al abrir o cambiar de ticket, no en cada cambio de initialData
     }, [isOpen, initialData?.id, currentUserRole, loggedInUser?.id]);
 
     /** Datos remotos: categorías (crítico), ubicaciones y depositarios (opcionales) */
