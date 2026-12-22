@@ -6,7 +6,7 @@
 require('dotenv').config();
 const { getTransporter, verifyEmailConnection, sendMailWithRetry } = require('../config/mailTransport');
 const pool = require('../config/db');
-const { admin } = require('../config/firebase');
+const { isFirebaseReady, getMessagingClient } = require('../config/firebase');
 const { sendWebPushToUsers } = require('./webPushService');
 const { renderEmail, appUrl, fromAddress, escapeHtml } = require('../utils/emailLayout');
 
@@ -218,7 +218,7 @@ const sendPurchaseEmail = async (to, templateKey, data) => {
 // --- PUSH FCM (fire-and-forget, respeta push_enabled) ---
 const sendPushToUser = async (userId, title, body) => {
     try {
-        if (!admin || !admin.apps?.length) return;
+        if (!isFirebaseReady()) return;
         const [rows] = await pool.execute(
             'SELECT fcm_token, push_enabled FROM users WHERE id = ? AND fcm_token IS NOT NULL',
             [userId]
@@ -226,7 +226,7 @@ const sendPushToUser = async (userId, title, body) => {
         if (rows.length === 0 || !rows[0].fcm_token) return;
         if (rows[0].push_enabled === 0 || rows[0].push_enabled === false) return;
         const token = rows[0].fcm_token;
-        await admin.messaging().send({
+        await getMessagingClient().send({
             token,
             notification: { title, body },
             data: { type: 'purchase', userId: String(userId) },
@@ -348,7 +348,7 @@ const getNotificationConfigStatus = async () => {
     }
 
     try {
-        const hasFirebase = !!(admin && admin.apps && admin.apps.length > 0);
+        const hasFirebase = isFirebaseReady();
         let usersWithFcm = 0;
         if (hasFirebase && pool) {
             const [rows] = await pool.execute(

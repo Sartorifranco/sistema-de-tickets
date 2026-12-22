@@ -4,7 +4,7 @@
  * Maneja tokens expirados eliminándolos de la BD.
  */
 const pool = require('../config/db');
-const { admin } = require('../config/firebase');
+const { isFirebaseReady, getMessagingClient } = require('../config/firebase');
 
 const INVALID_TOKEN_ERRORS = [
     'messaging/registration-token-not-registered',
@@ -21,7 +21,7 @@ const INVALID_TOKEN_ERRORS = [
  */
 const sendPushToUsers = async (userIds, title, body, data = {}) => {
     if (!userIds || userIds.length === 0) return;
-    if (!admin || !admin.apps?.length) {
+    if (!isFirebaseReady()) {
         console.warn('[PushNotification] Firebase Admin no inicializado.');
         return;
     }
@@ -50,7 +50,7 @@ const sendPushToUsers = async (userIds, title, body, data = {}) => {
             apns: { payload: { aps: { sound: 'default' } } },
         };
 
-        const response = await admin.messaging().sendEachForMulticast(payload);
+        const response = await getMessagingClient().sendEachForMulticast(payload);
 
         if (response.failureCount > 0) {
             const tokensToRemove = [];
