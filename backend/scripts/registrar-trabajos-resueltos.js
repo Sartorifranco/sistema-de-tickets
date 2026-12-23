@@ -10,9 +10,13 @@
  *     → crea los tickets.
  * Opcional: --categoria "Nombre de categoría".
  * Si un ticket con el mismo título ya existe, lo saltea (se puede correr dos veces sin duplicar).
+ *
+ * Sacar la marca de tarea interna a los tickets de esta lista ya cargados (vista previa sin --confirmar):
+ *   node scripts/registrar-trabajos-resueltos.js --usuario correo@empresa --quitar-tarea-interna [--confirmar]
  */
 require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
 const mysql = require('mysql2/promise');
+const { mysqlSecurityOptions } = require('../src/config/dbSecurity');
 
 const TRABAJOS = [
     {
@@ -257,13 +261,14 @@ function leerArgs(argv) {
         else if (a === '--usuario') args.usuario = argv[++i];
         else if (a === '--departamento') args.departamento = argv[++i];
         else if (a === '--categoria') args.categoria = argv[++i];
+        else if (a === '--quitar-tarea-interna') args.quitarTareaInterna = true;
     }
     return args;
 }
 
 async function main() {
     const args = leerArgs(process.argv.slice(2));
-    if (!args.usuario || !args.departamento) {
+    if (!args.usuario || (!args.departamento && !args.quitarTareaInterna)) {
         console.log('Uso: node scripts/registrar-trabajos-resueltos.js --usuario correo@empresa --departamento "Nombre" [--categoria "Nombre"] [--confirmar]');
         process.exit(1);
     }
@@ -274,6 +279,7 @@ async function main() {
         password: process.env.DB_PASSWORD,
         database: process.env.DB_NAME,
         port: process.env.DB_PORT || 3306,
+        ...mysqlSecurityOptions(),
     });
 
     try {
@@ -286,6 +292,30 @@ async function main() {
             process.exit(1);
         }
         const user = users[0];
+
+        if (args.quitarTareaInterna) {
+            const titulos = TRABAJOS.map((t) => t.titulo);
+            const marcas = titulos.map(() => '?').join(',');
+            const [marcados] = await conn.execute(
+                `SELECT id, title FROM tickets WHERE es_tarea_interna = 1 AND user_id = ? AND title IN (${marcas}) ORDER BY id`,
+                [user.id, ...titulos]
+            );
+            console.log(args.confirmar
+                ? 'Sacando la marca de tarea interna...\n'
+                : 'VISTA PREVIA (no se cambia nada; agregá --confirmar para sacar la marca)\n');
+            marcados.forEach((t) => console.log(`  - #${t.id} · ${t.title}`));
+            if (args.confirmar && marcados.length > 0) {
+                const ids = marcados.map((t) => t.id);
+                const [r] = await conn.execute(
+                    `UPDATE tickets SET es_tarea_interna = 0 WHERE id IN (${ids.map(() => '?').join(',')})`,
+                    ids
+                );
+                console.log(`\nListo: ${r.affectedRows} tickets sin marca de tarea interna.`);
+            } else {
+                console.log(`\n${marcados.length} tickets con marca de tarea interna.`);
+            }
+            return;
+        }
 
         const [deps] = await conn.execute('SELECT id, name FROM departments ORDER BY name');
         const dep = deps.find((d) => d.name.trim().toLowerCase() === args.departamento.trim().toLowerCase());
