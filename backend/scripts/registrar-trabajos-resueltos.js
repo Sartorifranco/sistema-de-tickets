@@ -1,6 +1,6 @@
 /**
  * Carga como tickets RESUELTOS (tareas internas) los trabajos de sistemas ya terminados
- * entre el 2026-12-11 y el 2026-12-18 (los anteriores ya tienen ticket, #2737 y #1981).
+ * entre el 2026-12-11 y el 2026-12-23 (los anteriores ya tienen ticket, #2737 y #1981).
  * No manda avisos ni webhooks.
  *
  * Uso (en el servidor, carpeta backend):
@@ -15,6 +15,48 @@ require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') }
 const mysql = require('mysql2/promise');
 
 const TRABAJOS = [
+    {
+        fecha: '2026-12-22',
+        horas: 3,
+        titulo: 'Actualización de Firebase en el servidor (Compras y notificaciones push)',
+        descripcion:
+            'Se pasó firebase-admin a la versión 14, adaptando el código de Compras y de notificaciones push a la forma nueva. ' +
+            'El servidor quedó con 7 fallas conocidas, todas moderadas (sin altas ni críticas). Probado en producción.',
+    },
+    {
+        fecha: '2026-12-22',
+        horas: 2,
+        titulo: 'Actualizaciones de seguridad de paquetes del frontend (segunda tanda)',
+        descripcion:
+            'Arreglo seguro de paquetes y firebase 13 en la pantalla web: de 47 a 39 fallas conocidas. ' +
+            'Lo que queda viene de la herramienta que arma el frontend (react-scripts) y no llega al navegador.',
+    },
+    {
+        fecha: '2026-12-22',
+        horas: 2,
+        titulo: 'Limpieza del código del frontend (advertencias)',
+        descripcion:
+            'Se borró código que no se usaba y el frontend quedó sin advertencias del revisor de código (de 52 a 0), ' +
+            'sin cambiar nada de lo que hacen las pantallas.',
+    },
+    {
+        fecha: '2026-12-23',
+        horas: 1.5,
+        titulo: 'Sistema caído tras el reinicio del servidor: conexión a la base de datos',
+        descripcion:
+            'Después del reinicio nocturno el sistema no podía entrar a MySQL (error caching_sha2_password): ' +
+            'la versión nueva del conector ya no permitía el login sin conexión cifrada. Se pasó la conexión a TLS. ' +
+            'Sistema restablecido el mismo día.',
+    },
+    {
+        fecha: '2026-12-23',
+        horas: 1.5,
+        titulo: 'Arranque automático del sistema sin iniciar sesión en el servidor',
+        descripcion:
+            'El backend y el frontend solo arrancaban cuando alguien iniciaba sesión en Windows. ' +
+            'Se creó la tarea programada "ST-Bacar arranque", que los levanta al encender el servidor aunque nadie entre. ' +
+            'La base (servicio MySQL80) ya arrancaba sola. Si cambia la contraseña de Windows del Administrador, hay que volver a registrar la tarea.',
+    },
     {
         fecha: '2026-12-11',
         horas: 6,
