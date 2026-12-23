@@ -18,6 +18,9 @@ const ROLE_LABELS: Record<UserRole, string> = {
     supplier: 'Proveedor',
 };
 
+// Oculto hasta tener WhatsApp operativo (11-12-2026). El backend queda intacto.
+const WHATSAPP_HABILITADO = false;
+
 const ProfilePage: React.FC = () => {
     const { user } = useAuth();
     const [companyName, setCompanyName] = useState<string>('No asignada');
@@ -76,7 +79,7 @@ const ProfilePage: React.FC = () => {
                     }
                 } catch { /* ignorar */ }
             }
-            if (showStaffNotificationTools) {
+            if (showStaffNotificationTools && WHATSAPP_HABILITADO) {
                 try {
                     const helpRes = await api.get('/api/notifications/whatsapp-help');
                     if (helpRes.data.success && helpRes.data.data) {
@@ -166,7 +169,8 @@ const ProfilePage: React.FC = () => {
         try {
             const res = await api.put('/api/users/me/notification-preferences', {
                 notification_email: notificationEmail.trim() || null,
-                whatsapp_number: whatsappNumber.trim() || null,
+                // Si WhatsApp está oculto no se envía, así no se borra el número guardado.
+                ...(WHATSAPP_HABILITADO ? { whatsapp_number: whatsappNumber.trim() || null } : {}),
                 push_enabled: pushEnabled,
             });
             toast.success(res.data.message || 'Preferencias guardadas.');
@@ -303,10 +307,12 @@ const ProfilePage: React.FC = () => {
                             <span className="font-medium">Push (FCM):</span>{' '}
                             {configStatus.push?.configured ? `✅ Firebase OK (${configStatus.push.usersWithFcmToken || 0} usuarios con token)` : '⚠️ ' + (configStatus.push?.message || 'Revisar FIREBASE_CREDENTIALS')}
                         </div>
+                        {WHATSAPP_HABILITADO && (
                         <div className={`p-3 rounded-lg ${configStatus.whatsapp?.configured ? 'bg-green-50 border border-green-200' : 'bg-amber-50 border border-amber-200'}`}>
                             <span className="font-medium">WhatsApp:</span>{' '}
                             {configStatus.whatsapp?.configured ? '✅ Twilio configurado' : '⚠️ ' + (configStatus.whatsapp?.message || 'Revisar TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN en .env')}
                         </div>
+                        )}
                     </div>
                 </div>
             )}
@@ -369,7 +375,7 @@ const ProfilePage: React.FC = () => {
                                 )}
                             </div>
                         </div>
-                        {showStaffNotificationTools && (
+                        {showStaffNotificationTools && WHATSAPP_HABILITADO && (
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">
                                     Número de WhatsApp (con código de país)

@@ -4,7 +4,7 @@ import { toast } from 'react-toastify';
 import api from '../config/axiosConfig';
 import { useAuth } from '../context/AuthContext';
 // ✅ MODIFICACIÓN: Se importa TicketPriority
-import { TicketData, Comment as TicketComment, TicketStatus, User, Attachment, TicketPriority } from '../types';
+import { TicketData, TicketStatus, User, TicketPriority } from '../types';
 import { ticketStatusTranslations, ticketPriorityTranslations } from '../utils/traslations';
 import { formatLocalDate } from '../utils/dateFormatter';
 import CommentForm from '../components/Common/CommentForm';

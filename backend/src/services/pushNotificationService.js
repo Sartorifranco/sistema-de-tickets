@@ -4,7 +4,7 @@
  * Maneja tokens expirados eliminándolos de la BD.
  */
 const pool = require('../config/db');
-const { admin } = require('../config/firebase');
+const { isFirebaseReady, getMessagingClient } = require('../config/firebase');
 
 const INVALID_TOKEN_ERRORS = [
     'messaging/registration-token-not-registered',
@@ -21,15 +21,21 @@ const INVALID_TOKEN_ERRORS = [
  */
 const sendPushToUsers = async (userIds, title, body, data = {}) => {
     if (!userIds || userIds.length === 0) return;
-    if (!admin || !admin.apps?.length) {
+    if (!isFirebaseReady()) {
         console.warn('[PushNotification] Firebase Admin no inicializado.');
         return;
     }
 
     try {
+        // Respeta users.push_enabled (0 = no mandar FCM)
+        const placeholders = userIds.map(() => '?').join(',');
         const [rows] = await pool.execute(
-            'SELECT token FROM user_fcm_tokens WHERE user_id IN (?)',
-            [userIds]
+            `SELECT t.token
+             FROM user_fcm_tokens t
+             INNER JOIN users u ON u.id = t.user_id
+             WHERE t.user_id IN (${placeholders})
+               AND u.push_enabled != 0`,
+            userIds
         );
         if (rows.length === 0) return;
 
@@ -44,7 +50,7 @@ const sendPushToUsers = async (userIds, title, body, data = {}) => {
             apns: { payload: { aps: { sound: 'default' } } },
         };
 
-        const response = await admin.messaging().sendEachForMulticast(payload);
+        const response = await getMessagingClient().sendEachForMulticast(payload);
 
         if (response.failureCount > 0) {
             const tokensToRemove = [];

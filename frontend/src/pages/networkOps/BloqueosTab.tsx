@@ -1,0 +1,136 @@
+import React, { useMemo } from 'react';
+import type { ResumenData } from './types';
+import {
+    CollapsibleSection,
+    emptyBox,
+    KpiCard,
+    muted,
+    noteFooter,
+    sectionTitle,
+    Table,
+    TableWrap,
+    Td,
+    Th,
+    Thead,
+    Tr,
+} from './ui';
+import { ACTIONS_FOOTER, formatFecha, grupoBloqueos } from './utils';
+
+interface Props {
+    resumen: ResumenData;
+    openIds: Record<string, boolean>;
+    onToggleOpen: (id: string, open: boolean) => void;
+}
+
+const BloqueosTab: React.FC<Props> = ({ resumen, openIds, onToggleOpen }) => {
+    const grupos = useMemo(() => grupoBloqueos(resumen.bloqueos || []), [resumen.bloqueos]);
+    const activos = grupos.filter((b) => b.estado === 'bloqueado');
+    const historial = grupos.filter((b) => b.estado !== 'bloqueado');
+    const histOpen = openIds['sec:historial-bloqueos'] ?? true;
+
+    return (
+        <div>
+            <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <KpiCard
+                    label="Bloqueos activos"
+                    value={activos.length}
+                    valueClassName={activos.length ? 'text-red-600' : 'text-emerald-600'}
+                />
+                <KpiCard
+                    label="Bloqueos en el historial"
+                    value={grupos.length}
+                    valueClassName="text-gray-900"
+                />
+            </div>
+
+            <p className={`${muted} mb-4`}>
+                Wazuh bloquea una IP en el firewall del equipo cuando ve muchos inicios de sesión
+                fallidos desde afuera de la red, y la desbloquea solo a la hora. Los equipos de la
+                red interna y la VPN no se bloquean.
+            </p>
+
+            <h3 className={sectionTitle}>Activos</h3>
+            {activos.length ? (
+                <TableWrap>
+                    <Table>
+                        <Thead>
+                            <tr>
+                                <Th>Equipo que bloqueó</Th>
+                                <Th>IP bloqueada</Th>
+                                <Th>Usuario que falló</Th>
+                                <Th>Desde</Th>
+                            </tr>
+                        </Thead>
+                        <tbody className="md:divide-y md:divide-gray-100">
+                            {activos.map((b) => (
+                                <Tr key={`${b.agente}|${b.ip}|${b.id}`}>
+                                    <Td label="Equipo">
+                                        <b>{b.agente}</b>
+                                    </Td>
+                                    <Td label="IP">{b.ip}</Td>
+                                    <Td label="Usuario">{b.usuario_win}</Td>
+                                    <Td label="Desde" className={muted}>
+                                        {formatFecha(b.fecha)}
+                                    </Td>
+                                </Tr>
+                            ))}
+                        </tbody>
+                    </Table>
+                </TableWrap>
+            ) : (
+                <div className={emptyBox}>No hay IPs bloqueadas en este momento.</div>
+            )}
+
+            <CollapsibleSection
+                open={histOpen}
+                onToggle={(o) => onToggleOpen('sec:historial-bloqueos', o)}
+                title={`Historial de bloqueos (${historial.length})`}
+            >
+                <TableWrap>
+                    <Table>
+                        <Thead>
+                            <tr>
+                                <Th>Equipo</Th>
+                                <Th>IP</Th>
+                                <Th>Usuario</Th>
+                                <Th>Bloqueado</Th>
+                                <Th>Desbloqueado</Th>
+                                <Th>Por</Th>
+                            </tr>
+                        </Thead>
+                        <tbody className="md:divide-y md:divide-gray-100">
+                            {historial.length ? (
+                                historial.map((b) => (
+                                    <Tr key={`${b.agente}|${b.ip}|${b.id}|hist`}>
+                                        <Td label="Equipo">{b.agente}</Td>
+                                        <Td label="IP">{b.ip}</Td>
+                                        <Td label="Usuario">{b.usuario_win}</Td>
+                                        <Td label="Bloqueado" className={muted}>
+                                            {formatFecha(b.fecha)}
+                                        </Td>
+                                        <Td label="Desbloqueado" className={muted}>
+                                            {formatFecha(b.hasta)}
+                                        </Td>
+                                        <Td label="Por" className={muted}>
+                                            {b.por || ''}
+                                        </Td>
+                                    </Tr>
+                                ))
+                            ) : (
+                                <Tr>
+                                    <td colSpan={6} className="block px-3 py-4 text-sm text-gray-500 md:table-cell">
+                                        —
+                                    </td>
+                                </Tr>
+                            )}
+                        </tbody>
+                    </Table>
+                </TableWrap>
+            </CollapsibleSection>
+
+            <p className={noteFooter}>{ACTIONS_FOOTER}</p>
+        </div>
+    );
+};
+
+export default BloqueosTab;

@@ -1,0 +1,263 @@
+import React, { useMemo, useState } from 'react';
+import type { InventarioItem, SeguridadData, SeguridadEquipo } from './types';
+import {
+    emptyBox,
+    FiltersRow,
+    KpiCard,
+    muted,
+    noteFooter,
+    pillBase,
+    sectionTitle,
+    Table,
+    TableWrap,
+    Td,
+    Th,
+    Thead,
+    Tr,
+} from './ui';
+import {
+    ACTIONS_FOOTER,
+    formatFecha,
+    labelTipoEquipo,
+    normalizarMac,
+    ordenTipoEquipo,
+} from './utils';
+
+interface Props {
+    seguridad: SeguridadData | null;
+    inventario: InventarioItem[];
+    isLoading: boolean;
+}
+
+type EquipoFila = SeguridadEquipo & {
+    tipo: string;
+    red: string;
+};
+
+const EquiposTab: React.FC<Props> = ({ seguridad, inventario, isLoading }) => {
+    const [q, setQ] = useState('');
+    const [tipoFiltro, setTipoFiltro] = useState('');
+
+    const invByMac = useMemo(() => {
+        const m = new Map<string, InventarioItem>();
+        for (const e of inventario) {
+            const k = normalizarMac(e.mac);
+            if (k) m.set(k, e);
+        }
+        return m;
+    }, [inventario]);
+
+    const invByIp = useMemo(() => {
+        const m = new Map<string, InventarioItem>();
+        for (const e of inventario) {
+            const ip = String(e.ip || '').trim();
+            if (ip) m.set(ip, e);
+        }
+        return m;
+    }, [inventario]);
+
+    const porTipo = useMemo(() => {
+        const map = new Map<string, { total: number; enLinea: number }>();
+        for (const e of inventario) {
+            const t = e.tipo || '';
+            const cur = map.get(t) || { total: 0, enLinea: 0 };
+            cur.total += 1;
+            if (e.estado === 'en línea') cur.enLinea += 1;
+            map.set(t, cur);
+        }
+        return Array.from(map.entries())
+            .map(([tipo, stats]) => ({ tipo, ...stats }))
+            .sort(
+                (a, b) =>
+                    ordenTipoEquipo(a.tipo) - ordenTipoEquipo(b.tipo) ||
+                    labelTipoEquipo(a.tipo).localeCompare(labelTipoEquipo(b.tipo), 'es')
+            );
+    }, [inventario]);
+
+    const tiposDisponibles = useMemo(
+        () =>
+            Array.from(new Set(inventario.map((e) => e.tipo).filter(Boolean))).sort(
+                (a, b) =>
+                    ordenTipoEquipo(a) - ordenTipoEquipo(b) ||
+                    labelTipoEquipo(a).localeCompare(labelTipoEquipo(b), 'es')
+            ),
+        [inventario]
+    );
+
+    const filas = useMemo((): EquipoFila[] => {
+        if (!seguridad) return [];
+        return (seguridad.equipos || []).map((e) => {
+            const inv =
+                invByMac.get(normalizarMac(e.mac)) ||
+                (e.ip ? invByIp.get(String(e.ip).trim()) : undefined);
+            return {
+                ...e,
+                tipo: inv?.tipo || '',
+                red: inv?.red || '',
+            };
+        });
+    }, [seguridad, invByMac, invByIp]);
+
+    const lista = useMemo(() => {
+        const qq = q.trim().toLowerCase();
+        return filas.filter((e) => {
+            if (tipoFiltro && e.tipo !== tipoFiltro) return false;
+            if (!qq) return true;
+            const wazuhTxt = e.wazuh
+                ? `${e.wazuh.nombre} ${e.wazuh.estado} ${e.wazuh.so}`
+                : 'sin agente';
+            const hay = [e.nombre, e.ip, e.mac, e.red, wazuhTxt]
+                .join(' ')
+                .toLowerCase();
+            return hay.includes(qq);
+        });
+    }, [filas, q, tipoFiltro]);
+
+    if (isLoading && !seguridad) {
+        return <div className={emptyBox}>Consultando Omada y Wazuh…</div>;
+    }
+    if (!seguridad) {
+        return <div className={emptyBox}>Sin datos de equipos.</div>;
+    }
+
+    const R = seguridad.resumen;
+
+    return (
+        <div>
+            <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {[
+                    { t: 'Equipos en la red', v: R.total, c: 'text-gray-900' },
+                    { t: 'Con Wazuh', v: R.con_wazuh, c: 'text-emerald-600' },
+                    { t: 'Sin Wazuh', v: R.total - R.con_wazuh, c: 'text-amber-600' },
+                    { t: 'Sin nombre', v: R.sin_nombre, c: 'text-red-600' },
+                ].map((x) => (
+                    <KpiCard key={x.t} label={x.t} value={x.v} valueClassName={x.c} />
+                ))}
+            </div>
+
+            {porTipo.length > 0 ? (
+                <>
+                    <h3 className={sectionTitle}>Por tipo de equipo</h3>
+                    <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                        {porTipo.map((x) => (
+                            <KpiCard
+                                key={x.tipo || 'sin-tipo'}
+                                label={labelTipoEquipo(x.tipo)}
+                                value={x.total}
+                                hint={`${x.enLinea} en línea`}
+                            />
+                        ))}
+                    </div>
+                </>
+            ) : null}
+
+            <FiltersRow>
+                <input
+                    type="search"
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    placeholder="Buscar nombre, IP, MAC, red, Wazuh…"
+                    aria-label="Buscar equipos"
+                />
+                <select
+                    value={tipoFiltro}
+                    onChange={(e) => setTipoFiltro(e.target.value)}
+                    aria-label="Filtrar por tipo"
+                >
+                    <option value="">Todos</option>
+                    {tiposDisponibles.map((t) => (
+                        <option key={t} value={t}>
+                            {labelTipoEquipo(t)}
+                        </option>
+                    ))}
+                </select>
+            </FiltersRow>
+
+            <h3 className={`${sectionTitle} mt-0`}>Equipos ({lista.length})</h3>
+
+            <TableWrap>
+                <Table>
+                    <Thead>
+                        <tr>
+                            <Th>IP</Th>
+                            <Th>Nombre</Th>
+                            <Th>MAC</Th>
+                            <Th>Conectado</Th>
+                            <Th>Wazuh</Th>
+                            <Th>Tráfico</Th>
+                        </tr>
+                    </Thead>
+                    <tbody className="md:divide-y md:divide-gray-100">
+                        {lista.map((e) => (
+                            <Tr key={e.mac || e.ip}>
+                                <Td label="IP">{e.ip}</Td>
+                                <Td label="Nombre">
+                                    {e.nombre ? (
+                                        e.nombre
+                                    ) : (
+                                        <span className={muted}>sin nombre</span>
+                                    )}
+                                    {e.sugerido ? (
+                                        <div className={muted}>se puede cargar en Omada</div>
+                                    ) : null}
+                                </Td>
+                                <Td label="MAC" className={muted}>
+                                    {e.mac || '—'}
+                                </Td>
+                                <Td label="Conectado">
+                                    {e.conectado ? (
+                                        <span className={`${pillBase} bg-emerald-100 text-emerald-700`}>
+                                            conectado
+                                        </span>
+                                    ) : (
+                                        <span className={`${pillBase} bg-gray-100 text-gray-600`}>
+                                            sin actividad
+                                        </span>
+                                    )}
+                                </Td>
+                                <Td label="Wazuh">
+                                    {e.wazuh ? (
+                                        <>
+                                            <span
+                                                className={
+                                                    e.wazuh.estado === 'active'
+                                                        ? `${pillBase} bg-emerald-100 text-emerald-700`
+                                                        : `${pillBase} bg-red-100 text-red-700`
+                                                }
+                                            >
+                                                {e.wazuh.estado === 'active'
+                                                    ? 'activo'
+                                                    : e.wazuh.estado}
+                                            </span>
+                                            <div className={muted}>{e.wazuh.so}</div>
+                                            <div className={muted}>
+                                                última conexión {formatFecha(e.wazuh.ultimo)}
+                                            </div>
+                                        </>
+                                    ) : (
+                                        <span className={`${pillBase} bg-amber-100 text-amber-700`}>
+                                            sin agente
+                                        </span>
+                                    )}
+                                </Td>
+                                <Td label="Tráfico" className={muted}>
+                                    {e.trafico_mb
+                                        ? `${e.trafico_mb.toLocaleString('es-AR')} MB`
+                                        : '—'}
+                                </Td>
+                            </Tr>
+                        ))}
+                    </tbody>
+                </Table>
+            </TableWrap>
+
+            {lista.length === 0 ? (
+                <div className={emptyBox}>Ningún equipo coincide con el filtro.</div>
+            ) : null}
+
+            <p className={noteFooter}>{ACTIONS_FOOTER}</p>
+        </div>
+    );
+};
+
+export default EquiposTab;

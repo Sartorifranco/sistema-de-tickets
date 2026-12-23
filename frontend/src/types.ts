@@ -237,6 +237,7 @@ export interface ApiResponseError {
     message: string;
     details?: string;
     statusCode?: number;
+    code?: string;
 }
 
 export interface Feedback {

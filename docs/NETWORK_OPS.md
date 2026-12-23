@@ -1,0 +1,152 @@
+# Operaciones de red IT (Victor Bravo / n8n etapa 1)
+
+Módulo para el área IT. El frontend nunca habla con n8n: el backend en `192.168.0.9` hace de proxy (lectura y acciones).
+
+## Flujo
+
+```
+[Usuario IT en red interna/VPN]
+        │  JWT + permiso monitoring.network_ops (+ MFA en recursos/acciones)
+        ▼
+[Backend tickets :5040]  ──x-api-token + x-usuario──►  [n8n 192.168.0.8:5678/webhook/api/v1?recurso=…]
+                                                     └─ POST …/api/v1/accion
+```
+
+## Endpoints del backend
+
+| Método | Ruta | Red interna | Descripción |
+|--------|------|-------------|-------------|
+| GET | `/api/network-ops/access` | no (informa) | ¿Puede ver el módulo? Devuelve IP y CIDR |
+| GET | `/api/network-ops` | sí | Lista recursos |
+| GET | `/api/network-ops/:recurso` | sí | `resumen` \| `red` \| `wifi` \| `seguridad` |
+| POST | `/api/network-ops/acciones/wifi-codigo` | sí | Generar código Wi-Fi (`codigo_nuevo`) |
+| POST | `/api/network-ops/acciones/alerta-estado` | sí | Cambiar estado de alerta (`accion: alerta`) |
+| POST | `/api/network-ops/acciones/alerta-detalle` | sí | Pedir detalle de alerta (`accion: detalle`) |
+| POST | `/api/network-ops/acciones/alerta-reavisar` | sí | Volver a avisar (`accion: alerta_reavisar`) |
+
+## Variables de entorno (`backend/.env`)
+
+```env
+N8N_NETWORK_OPS_BASE_URL=http://192.168.0.8:5678/webhook/api/v1
+VICTOR_BRAVO_API_TOKEN=  # valor del archivo "API Victor Bravo - token tickets.txt" (también se acepta N8N_NETWORK_OPS_API_TOKEN)
+# N8N_NETWORK_OPS_ACCION_URL=http://192.168.0.8:5678/webhook/api/v1/accion
+# N8N_NETWORK_OPS_TIMEOUT_MS=12000
+# NETWORK_OPS_ALLOWED_CIDRS=192.168.0.0/16,10.0.0.0/8,10.8.0.0/24,172.16.0.0/12
+# NETWORK_OPS_TRUSTED_PROXIES=   # solo si Caddy corre en otra máquina
+# VICTOR_BRAVO_ALLOWED_IPS=192.168.0.8   # IPs para el endpoint entrante de estado (sin proxy)
+```
+
+## Permiso y menú
+
+- Permiso: `monitoring.network_ops` (asignable a admin/agente IT).
+- Menú: **Operaciones de Red** (`/admin/red` o `/agent/red`), módulo `monitoring` habilitado.
+- Super admin tiene acceso automático; al resto hay que otorgar el permiso.
+- Quien tiene el permiso necesita sesión con doble factor (`mfa: true` en el JWT) para listar/consultar recursos. `GET /access` no lo exige e informa el estado MFA. Ver `docs/DOBLE_FACTOR.md`.
+- Desde fuera de la red interna/VPN **todo** `/api/network-ops/*` responde `404` (igual que una ruta inexistente), el módulo no aparece en el menú y `/admin/red` muestra "Página no encontrada".
+- Con `NETWORK_OPS_ALLOWED_CIDRS=*` no hay control de red: el módulo se ve desde cualquier lugar (también desde internet) y el acceso depende solo del permiso y del doble factor.
+- IP del cliente: `X-Forwarded-For` solo se tiene en cuenta si el pedido llega desde un proxy de confianza (loopback o una IP de este servidor, donde corre Caddy) y se lee de derecha a izquierda. Un cliente que mande su propio `X-Forwarded-For` no puede hacerse pasar por la red interna.
+
+## Acciones
+
+El backend hace de proxy hacia `POST {getAccionUrl()}` con headers `x-api-token`, `x-usuario` (saneado: solo `[A-Za-z0-9.@_-]`, máx. 60) y `Content-Type: application/json`. Override de URL: `N8N_NETWORK_OPS_ACCION_URL`.
+
+Errores comunes del panel → navegador (`{ ok: false, error, message }`):
+
+| n8n | Backend → navegador |
+|-----|---------------------|
+| 400 | 400 con el `msg` de n8n |
+| 401 / 403 | 502 «El panel rechazó la acción (configuración).» |
+| 404 | 404 con el `msg` de n8n |
+| 429 | 429 (texto según la acción; ver abajo) |
+| 503 | 503 «Las acciones están deshabilitadas en el panel.» |
+
+### Código de Wi-Fi (`op: codigo_nuevo`)
+
+| | |
+|--|--|
+| Backend | `POST /api/network-ops/acciones/wifi-codigo` con body `{ ssid }` |
+| Cuerpo a n8n | `{ op: "codigo_nuevo", ssid }` |
+
+**SSID:** el backend no valida contra una lista fija; envía el valor tal cual (1–64 caracteres, sin controles). Hoy las redes que usan códigos son Prueba_IT y Bacar sa; si n8n rechaza, se muestra su `msg`.
+
+**Respuesta al navegador (éxito):** solo `{ ok, msg, codigo, ssid, vence }`. Nunca se reenvía la vista Wi-Fi ni headers de n8n. El código no se loguea ni se guarda en storage del navegador (solo estado del modal).
+
+**Límite propio:** máx. 3 generadas por minuto por usuario (Map en memoria) → 429 «Ya se generaron 3 códigos en este minuto. Esperá un momento.» antes de llamar a n8n. El 429 del panel usa el mismo texto.
+
+**Auditoría:** `activityLog` con acción `network_ops_wifi_codigo`, usuario, ssid y resultado (`ok` / código de error), **sin** el código.
+
+El código sirve una vez y vence a los 15 minutos (según el panel).
+
+### Alertas (`accion`: alerta / detalle / alerta_reavisar)
+
+Usan el campo `accion` (no `op`). **Silenciar no está disponible.** El ticket asociado lo actualiza el panel (el frontend de tickets no cambia el estado por su cuenta).
+
+| Acción n8n | Ruta backend | Body al backend | Body a n8n | Límite / min / usuario |
+|------------|--------------|-----------------|------------|-------------------------|
+| `alerta` | `POST /api/network-ops/acciones/alerta-estado` | `{ id, estado, notas? }` | `{ accion: "alerta", id, estado, notas? }` | 20 |
+| `detalle` | `POST /api/network-ops/acciones/alerta-detalle` | `{ id }` | `{ accion: "detalle", id }` | 30 |
+| `alerta_reavisar` | `POST /api/network-ops/acciones/alerta-reavisar` | `{ id }` | `{ accion: "alerta_reavisar", id }` | 3 |
+
+- **Estados** (exactos, con tildes): `Nueva` \| `En revisión` \| `Resuelta` \| `Falso positivo`.
+- **id:** entero positivo (también acepta string numérica).
+- **notas:** opcional, máx. 500 caracteres, sin controles salvo salto de línea; si viene vacía no se envía.
+- **Límite propio** (Map en memoria, ventana 60 s) → 429 «Llegaste al límite de N por minuto para esta acción. Esperá un momento.» antes de llamar al panel. El 429 del panel usa el mismo texto.
+- **Éxito al navegador:** `{ ok: true, msg }` para estado/reavisar; `{ ok: true, detalle }` para detalle (cuerpo del panel **sin** `ok` ni `code`). El formato exacto de éxito del panel **está a confirmar en la prueba en vivo**; hoy se trata como éxito HTTP 2xx con `ok !== false`.
+- **Auditoría:** `network_ops_alerta_estado` (id, estado, si hubo notas sí/no, resultado) y `network_ops_alerta_reavisar` (id, resultado). `detalle` no se registra.
+
+## Avisos que abren tickets (etapa 2)
+
+
+Pendiente del lado n8n. El contrato de alta ya existe:
+
+`POST /api/integrations/bacarnet/tickets` con header `X-Api-Key` (ver mensaje de integración Bacarnet).
+
+## Aviso de cambio de estado a n8n
+
+Cuando un ticket creado por n8n (Victor Bravo) cambia de estado, el backend hace `POST` a `VICTOR_BRAVO_STATUS_WEBHOOK_URL` (por defecto `http://192.168.0.8:5678/webhook/api/v1/ticket-estado`). Si la variable existe y está vacía, el aviso queda desactivado.
+
+**Reconocimiento del ticket:** `tickets.integration_source = 'ciberseguridad'` **o** el email del solicitante está en `VICTOR_BRAVO_REQUESTER_EMAILS` (por defecto `aut.bacar@bacarsa.com.ar,avisos-n8n@bacarsa.com.ar`). Esos tickets **no** se avisan a Bacarnet.
+
+**Headers:** `Content-Type` / `Accept: application/json` y `x-api-token` (mismo token que la API de lectura, vía `getApiToken()`). No enviar `x-forwarded-for`, `x-real-ip` ni `via`.
+
+**Cuerpo:** `{ stTicketId, status, previousStatus, changedAt, title, source }` (sin email ni ids de usuario).
+
+**Reintentos:** si no hay 200 por red/timeout, 404, 408, 429 o 5xx; delays en `VICTOR_BRAVO_STATUS_RETRY_DELAYS_MS` (por defecto `30000,120000,600000,1800000`). 400/401/403 no se reintentan. Un estado nuevo del mismo ticket cancela el reintento pendiente del anterior.
+
+Enganche único: `notifyBacarnetTicketStatusChangeSafe` también dispara `notifyVictorBravoTicketStatusChangeSafe`.
+
+## Cambio de estado desde Victor Bravo
+
+Camino inverso: n8n (192.168.0.8) puede leer y cambiar el estado de **sus** tickets (los que reconoce `isVictorBravoTicket`).
+
+| Método | Ruta |
+|--------|------|
+| POST | `/api/integrations/victor-bravo/tickets/:id/estado` |
+| GET | `/api/integrations/victor-bravo/tickets/:id` |
+
+**Acceso (en este orden):**
+
+1. **IP:** solo `req.socket.remoteAddress` (normalizando `::ffff:`) incluida en `VICTOR_BRAVO_ALLOWED_IPS` (por defecto `192.168.0.8`). Si el pedido trae `x-forwarded-for`, `x-real-ip`, `forwarded` o `via` → **403** `{ ok: false, error: 'forbidden' }` (no debe pasar por Caddy ni por la IP pública).
+2. **Token:** header `x-api-token` igual a `getApiToken()` (`VICTOR_BRAVO_API_TOKEN`). Sin token en el servidor → **503**. Ausente o distinto → **401** `{ ok: false, error: 'unauthorized' }`.
+
+**POST cuerpo:** `{ status, source?, changedBy, note? }`
+
+- `status`: `resolved`, `in_progress`, `in-progress` o `in progress` (interno: `in-progress` / `resolved`).
+- `changedBy`: texto obligatorio (máx. 100).
+- `note`: opcional (máx. 2000).
+- Datos inválidos → **400** `{ ok: false, error: 'invalid', message }`.
+
+**Reglas de transición:**
+
+- Ticket inexistente o que no es de n8n → **404** `{ ok: false, error: 'not_found' }`.
+- Actual `resolved` / `closed` → no se reabre; **200** `changed: false`.
+- Actual igual al pedido → **200** `changed: false`.
+- `open` → `in-progress` o `resolved`; `in-progress` → `resolved`: cambia.
+- Otro estado actual / transición no listada → **409** `{ ok: false, error: 'transition_not_allowed' }`.
+- A `resolved` con horas reales obligatorias faltantes → **409** con `message`.
+
+Al cambiar: mismos efectos que el cambio de estado interno (UPDATE/`closed_at`, notificación, push, `dashboard_update`). Comentario interno con `note` o texto por defecto; si no hay cambio pero viene `note`, también se registra. El aviso saliente a n8n **no** se envía cuando `source: 'victor-bravo'` (evita bucle).
+
+**POST 200:** `{ ok: true, ticketId, status, previousStatus, changed }`
+
+**GET 200:** `{ ok: true, ticketId, status, title, updatedAt, closedAt }` (sin descripción, emails ni usuarios).

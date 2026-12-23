@@ -19,7 +19,8 @@ const SYSTEM_MODULES = [
     {
         key: 'monitoring',
         label: 'Monitoreo',
-        description: 'Monitoreo de equipos HWAgente y monitoreo en tiempo real.',
+        description:
+            'Operaciones de red IT (Victor Bravo).',
     },
     {
         key: 'locations',

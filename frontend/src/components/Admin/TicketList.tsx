@@ -5,7 +5,6 @@ import { useNotification } from '../../context/NotificationContext';
 import { isAxiosErrorTypeGuard, ApiResponseError } from '../../utils/typeGuards';
 import { TicketData, TicketStatus } from '../../types';
 import { ticketPriorityTranslations } from '../../utils/traslations';
-import { formatLocalDate } from '../../utils/dateFormatter';
 import StatusBadge from '../Tickets/StatusBadge';
 import { clCard, clTd, clTh, clThRight, priorityPillClass } from '../../utils/cleanLightUi';
 

@@ -5,6 +5,8 @@
 
 # Archivos de build y cache
 /build
+# El frontend se compila en el servidor (npm run build); no versionar el resultado.
+/frontend/build
 /dist
 .cache
 *.pack
@@ -22,6 +24,9 @@ e2e-tests/.env.e2e
 firebase-service-account.json
 backend/firebase-service-account.json
 
+# Respuestas crudas de Victor Bravo (datos reales de red)
+backend/private/
+
 # Playwright - artefactos de ejecución (no tienen valor en el repo)
 node_modules/
 /test-results/
@@ -31,3 +36,8 @@ node_modules/
 /playwright/.auth/
 e2e-tests/test-results/
 e2e-tests/playwright-report/
+
+# Material interno de referencia (diseño del panel Victor Bravo)
+docs/privado/
+
+herramientas/servidor/arranque-pm2.log

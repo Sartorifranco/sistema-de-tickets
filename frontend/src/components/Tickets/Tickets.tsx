@@ -57,13 +57,6 @@ const Tickets: React.FC<TicketsProps> = ({ onEditTicket, onCreateTicket, departm
         fetchTickets();
     }, [fetchTickets]);
 
-    // Estas funciones de manejo de acciones se mantienen por si se necesitan en el futuro,
-    // aunque la tabla actual no las use directamente.
-    const handleDeleteTicket = async (ticketId: number) => { /* ... */ };
-    const handleAssignTicket = async (ticketId: number, agentId: number | null) => { /* ... */ };
-    const handleStatusChange = async (ticketId: number, newStatus: string) => { /* ... */ };
-    
-    const getDepartmentName = (id: number | null) => departments.find(d => d.id === id)?.name || 'N/A';
     const getUserUsername = (id: number | null) => users.find(u => u.id === id)?.username || 'Sin Asignar';
 
     const isAdmin = user?.role === 'admin';

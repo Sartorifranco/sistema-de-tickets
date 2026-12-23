@@ -126,6 +126,7 @@ const PurchaseDetailPage: React.FC = () => {
 
     useEffect(() => {
         fetchData();
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchData se recrea en cada render; agregarla recargaría en bucle
     }, [purchaseId]);
 
     useEffect(() => {

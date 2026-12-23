@@ -13,6 +13,7 @@ import StatusBadge from '../components/Tickets/StatusBadge';
 import { clCard, clInput, priorityPillClass } from '../utils/cleanLightUi';
 import { ticketPriorityTranslations } from '../utils/traslations';
 import { WorldCupDashboardBanner } from '../components/Common/WorldCupArgentinaTheme';
+import { ChristmasDashboardBanner } from '../components/Common/ChristmasTheme';
 import { AlertTriangle, ArrowRight, CheckCircle2, Clock, Inbox, ListTodo } from 'lucide-react';
 
 interface AgentWork {
@@ -155,6 +156,7 @@ const AgentDashboard: React.FC = () => {
 
     return (
         <div className="container mx-auto p-4 sm:p-6 lg:p-8 min-w-0">
+            <ChristmasDashboardBanner pageTitle="Dashboard de Agente" userName={user?.username} />
             <WorldCupDashboardBanner pageTitle="Dashboard de Agente" userName={user?.username} />
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
                 <div className="min-w-0">

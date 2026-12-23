@@ -31,7 +31,7 @@ const PurchaseRequestForm: React.FC<PurchaseRequestFormProps> = ({ onSuccess }) 
     const [rubro, setRubro] = useState<string>('');
     const [referenceLink, setReferenceLink] = useState('');
     const [deliveryDeadline, setDeliveryDeadline] = useState('');
-    const [image, setImage] = useState<File | null>(null);
+    const [, setImage] = useState<File | null>(null);
     const [isRecurring, setIsRecurring] = useState(false);
 
     const handleItemChange = (index: number, field: keyof PurchaseItem, value: string | number) => {
