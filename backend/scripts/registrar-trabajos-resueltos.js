@@ -1,5 +1,5 @@
 /**
- * Carga como tickets RESUELTOS (tareas internas) los trabajos de sistemas ya terminados
+ * Carga como tickets RESUELTOS (no como tarea interna) los trabajos de sistemas ya terminados
  * entre el 2026-12-11 y el 2026-12-23 (los anteriores ya tienen ticket, #2737 y #1981).
  * No manda avisos ni webhooks.
  *
@@ -331,7 +331,7 @@ async function main() {
                     `INSERT INTO tickets (
                         user_id, title, description, priority, category_id, department_id, status,
                         es_tarea_interna, horas_reales, assigned_to_user_id, assigned_at, created_at, closed_at
-                    ) VALUES (?, ?, ?, 'medium', ?, ?, 'resolved', 1, ?, ?, ?, ?, ?)`,
+                    ) VALUES (?, ?, ?, 'medium', ?, ?, 'resolved', 0, ?, ?, ?, ?, ?)`,
                     [user.id, t.titulo, t.descripcion, categoriaId, dep.id, t.horas, user.id, momento, momento, momento]
                 );
                 await conn.execute(
