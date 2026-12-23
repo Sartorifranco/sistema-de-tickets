@@ -39,3 +39,5 @@ e2e-tests/playwright-report/
 
 # Material interno de referencia (diseño del panel Victor Bravo)
 docs/privado/
+
+herramientas/servidor/arranque-pm2.log
