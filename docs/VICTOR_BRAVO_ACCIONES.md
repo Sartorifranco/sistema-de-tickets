@@ -73,7 +73,7 @@ Cualquier otra acción: 400 `Accion no permitida desde tickets: <accion>`. 429: 
 ### Orden de trabajo acordado
 1. Alertas: validación de notas, silenciar, Autorizar/Rechazar puerto. **Hecho (28/12, rama `feat/network-ops-roles-y-alertas`)**, junto con los dos permisos de rol y `x-rol`.
 2. `red_buscar` (búsqueda e historial), `switch` (puertos), `red_equipo` (vigilar y nota). **Hecho (28/12).**
-3. Subvistas de Red que faltan (Infra, Internet con `uso_internet`, Navegación), ficha del equipo, Teléfonos, Incidentes, VPN solo lectura.
+3. Subvistas de Red que faltan (Infra, Internet con `uso_internet`, Navegación), ficha del equipo, Teléfonos, Incidentes, VPN solo lectura. **Hecho (28/12, rama `feat/network-ops-lecturas-tel-inc-vpn`), solo lectura; los botones que modifican quedan deshabilitados ("Disponible en una próxima etapa").**
 4. Botones deshabilitados para todo lo que modifica.
 
 ### Respuestas reales y significado de campos (28/12/2026)

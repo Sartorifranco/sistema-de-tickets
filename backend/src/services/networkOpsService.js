@@ -9,6 +9,19 @@ const { PERMISSION_KEYS } = require('../constants/permissions');
 
 const ALLOWED_RECURSOS = Object.freeze(['resumen', 'red', 'wifi', 'seguridad']);
 const ALLOWED_OPS = Object.freeze(['codigo_nuevo']);
+/** Lecturas del panel sin parámetros: el cuerpo es solo `{ accion }`. */
+const PANEL_LECTURAS = Object.freeze([
+    'equipos',
+    'telefonos_leer',
+    'incidentes_leer',
+    'autorizaciones_leer',
+    'mapa_leer',
+    'sitios_resumen',
+    'prog_bloq_leer',
+    'tipos_listar',
+    'nombres_pc_leer',
+    'mensajes_resumen',
+]);
 const ALLOWED_PANEL_ACCIONES = Object.freeze([
     'alerta',
     'detalle',
@@ -16,6 +29,7 @@ const ALLOWED_PANEL_ACCIONES = Object.freeze([
     'red_buscar',
     'switch',
     'red_equipo',
+    ...PANEL_LECTURAS,
 ]);
 const ACCIONES_CON_ID = Object.freeze(['alerta', 'detalle', 'alerta_reavisar', 'red_equipo']);
 const ALERTA_ESTADOS = Object.freeze(['Nueva', 'En revisión', 'Resuelta', 'Falso positivo']);
@@ -58,6 +72,16 @@ const PANEL_ACCION_RATE_LIMITS = Object.freeze({
     red_buscar: 30,
     switch: 10,
     red_equipo: 10,
+    equipos: 6,
+    telefonos_leer: 20,
+    incidentes_leer: 20,
+    autorizaciones_leer: 20,
+    mapa_leer: 20,
+    sitios_resumen: 20,
+    prog_bloq_leer: 20,
+    tipos_listar: 20,
+    nombres_pc_leer: 20,
+    mensajes_resumen: 20,
 });
 
 /** @type {Map<string, number[]>} */
@@ -99,6 +123,10 @@ function isAllowedOp(op) {
 
 function isAllowedPanelAccion(accion) {
     return ALLOWED_PANEL_ACCIONES.includes(String(accion || ''));
+}
+
+function isPanelLectura(accion) {
+    return PANEL_LECTURAS.includes(String(accion || ''));
 }
 
 function panelAccionRateLimitMessage(accion) {
@@ -985,7 +1013,7 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
             return { ok: true, detalle };
         }
 
-        if (accionKey === 'red_buscar' || accionKey === 'switch') {
+        if (accionKey === 'red_buscar' || accionKey === 'switch' || isPanelLectura(accionKey)) {
             return { ok: true, data: unwrapPanelData(body) };
         }
 
@@ -1011,6 +1039,7 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
 module.exports = {
     ALLOWED_RECURSOS,
     ALLOWED_OPS,
+    PANEL_LECTURAS,
     ALLOWED_PANEL_ACCIONES,
     ALERTA_ESTADOS,
     PANEL_ACCION_RATE_LIMITS,
@@ -1020,6 +1049,7 @@ module.exports = {
     isAllowedRecurso,
     isAllowedOp,
     isAllowedPanelAccion,
+    isPanelLectura,
     sanitizeUsuario,
     validateSsid,
     validateAlertaId,

@@ -1,6 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import type { InventarioItem, SeguridadData, SeguridadEquipo } from './types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import EquipoFicha from './EquipoFicha';
+import type {
+    EquiposLeerData,
+    InventarioItem,
+    PanelEquipo,
+    SeguridadData,
+    SeguridadEquipo,
+} from './types';
 import {
+    btnSecondary,
     emptyBox,
     FiltersRow,
     KpiCard,
@@ -15,18 +23,23 @@ import {
     Thead,
     Tr,
 } from './ui';
+import { usePanelLectura } from './usePanelLectura';
 import {
     ACTIONS_FOOTER,
+    buscarEquipoPorMac,
     formatFecha,
     labelTipoEquipo,
     normalizarMac,
     ordenTipoEquipo,
 } from './utils';
 
+const EQUIPOS_CACHE_MS = 10 * 60_000;
+
 interface Props {
     seguridad: SeguridadData | null;
     inventario: InventarioItem[];
     isLoading: boolean;
+    refreshNonce?: number;
 }
 
 type EquipoFila = SeguridadEquipo & {
@@ -34,9 +47,53 @@ type EquipoFila = SeguridadEquipo & {
     red: string;
 };
 
-const EquiposTab: React.FC<Props> = ({ seguridad, inventario, isLoading }) => {
+function fichaDesdeFila(
+    fila: SeguridadEquipo,
+    equipos: PanelEquipo[] | undefined
+): PanelEquipo | null {
+    const found = buscarEquipoPorMac(equipos, fila.mac);
+    if (found) return found;
+    return {
+        mac: fila.mac,
+        sitio: fila.sitio,
+        ip: fila.ip,
+        nombre: fila.nombre,
+        nombre_omada: fila.nombre_omada,
+        sugerido: fila.sugerido,
+        conectado: fila.conectado,
+        trafico_mb: fila.trafico_mb,
+        wazuh: fila.wazuh,
+        energia: '',
+        tipo: '',
+    };
+}
+
+const EquiposTab: React.FC<Props> = ({
+    seguridad,
+    inventario,
+    isLoading,
+    refreshNonce = 0,
+}) => {
     const [q, setQ] = useState('');
     const [tipoFiltro, setTipoFiltro] = useState('');
+    const [ficha, setFicha] = useState<PanelEquipo | null>(null);
+    const { data: equiposData, recargar } = usePanelLectura<EquiposLeerData>('equipos', {
+        auto: true,
+        cacheMs: EQUIPOS_CACHE_MS,
+    });
+    const nonceVisto = useRef(refreshNonce);
+
+    useEffect(() => {
+        if (refreshNonce === nonceVisto.current) return;
+        nonceVisto.current = refreshNonce;
+        void recargar();
+    }, [refreshNonce, recargar]);
+
+    useEffect(() => {
+        if (!ficha?.mac) return;
+        const found = buscarEquipoPorMac(equiposData?.equipos, ficha.mac);
+        if (found && found !== ficha) setFicha(found);
+    }, [equiposData, ficha]);
 
     const invByMac = useMemo(() => {
         const m = new Map<string, InventarioItem>();
@@ -151,6 +208,16 @@ const EquiposTab: React.FC<Props> = ({ seguridad, inventario, isLoading }) => {
                 </>
             ) : null}
 
+            <div className="mb-4">
+                <button
+                    type="button"
+                    className={btnSecondary}
+                    onClick={() => void recargar()}
+                >
+                    Actualizar
+                </button>
+            </div>
+
             <FiltersRow>
                 <input
                     type="search"
@@ -189,7 +256,10 @@ const EquiposTab: React.FC<Props> = ({ seguridad, inventario, isLoading }) => {
                     </Thead>
                     <tbody className="md:divide-y md:divide-gray-100">
                         {lista.map((e) => (
-                            <Tr key={e.mac || e.ip}>
+                            <Tr
+                                key={e.mac || e.ip}
+                                onClick={() => setFicha(fichaDesdeFila(e, equiposData?.equipos))}
+                            >
                                 <Td label="IP">{e.ip}</Td>
                                 <Td label="Nombre">
                                     {e.nombre ? (
@@ -256,6 +326,8 @@ const EquiposTab: React.FC<Props> = ({ seguridad, inventario, isLoading }) => {
             ) : null}
 
             <p className={noteFooter}>{ACTIONS_FOOTER}</p>
+
+            {ficha ? <EquipoFicha equipo={ficha} onClose={() => setFicha(null)} /> : null}
         </div>
     );
 };

@@ -7,7 +7,9 @@ import {
     KeyRound,
     Monitor,
     Network,
+    Phone,
     RefreshCw,
+    ShieldAlert,
     ShieldOff,
 } from 'lucide-react';
 import api from '../../config/axiosConfig';
@@ -16,9 +18,11 @@ import AlertasTab from './AlertasTab';
 import BloqueosTab from './BloqueosTab';
 import EquiposTab from './EquiposTab';
 import HistorialTab from './HistorialTab';
+import IncidentesTab from './IncidentesTab';
 import InicioTab from './InicioTab';
 import MfaSetup from './MfaSetup';
 import RedTab from './RedTab';
+import TelefonosTab from './TelefonosTab';
 import type { NetworkOpsTab } from './types';
 import {
     btnPrimary,
@@ -41,6 +45,8 @@ const TABS: { id: NetworkOpsTab; label: string; icon: React.ReactNode }[] = [
     { id: 'vpn', label: 'VPN', icon: <KeyRound className="w-4 h-4" /> },
     { id: 'bloqueos', label: 'Bloqueos', icon: <ShieldOff className="w-4 h-4" /> },
     { id: 'equipos', label: 'Equipos', icon: <Monitor className="w-4 h-4" /> },
+    { id: 'telefonos', label: 'Teléfonos', icon: <Phone className="w-4 h-4" /> },
+    { id: 'incidentes', label: 'Incidentes', icon: <ShieldAlert className="w-4 h-4" /> },
     { id: 'historial', label: 'Historial', icon: <History className="w-4 h-4" /> },
 ];
 
@@ -82,6 +88,7 @@ const NetworkOpsPage: React.FC = () => {
         typeof window !== 'undefined' ? tabFromHash() : 'resumen'
     );
     const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
+    const [refreshNonce, setRefreshNonce] = useState(0);
     const [mfaGate, setMfaGate] = useState<MfaGate>('loading');
     const [accessError, setAccessError] = useState<string | null>(null);
 
@@ -223,7 +230,10 @@ const NetworkOpsPage: React.FC = () => {
                     <button
                         type="button"
                         className={`${btnSecondary} self-start`}
-                        onClick={() => actualizar()}
+                        onClick={() => {
+                            actualizar();
+                            setRefreshNonce((n) => n + 1);
+                        }}
                         disabled={isLoading}
                     >
                         <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
@@ -290,6 +300,7 @@ const NetworkOpsPage: React.FC = () => {
                                     openIds={openIds}
                                     onToggleOpen={onToggleOpen}
                                     onRefresh={actualizar}
+                                    refreshNonce={refreshNonce}
                                 />
                             )}
                             {tab === 'vpn' && <VpnTab resumen={resumen} />}
@@ -305,8 +316,11 @@ const NetworkOpsPage: React.FC = () => {
                                     seguridad={seguridad}
                                     inventario={resumen.inventario || []}
                                     isLoading={isLoading && !seguridad}
+                                    refreshNonce={refreshNonce}
                                 />
                             )}
+                            {tab === 'telefonos' && <TelefonosTab refreshNonce={refreshNonce} />}
+                            {tab === 'incidentes' && <IncidentesTab refreshNonce={refreshNonce} />}
                             {tab === 'historial' && <HistorialTab resumen={resumen} />}
                         </>
                     )}

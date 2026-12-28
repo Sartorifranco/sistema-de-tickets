@@ -110,6 +110,12 @@ Usan el campo `accion` (no `op`). **Silenciar no está disponible.** El ticket a
 - Pantallas: buscador arriba en Red; en la ficha del equipo historial "Dónde estuvo conectado" (salvo switch/AP/router, se cachea por MAC), casilla "Avisar si se cae", botón "Nota" y "Ver puertos" (switch en línea, en Red → Cable).
 - Auditoría: solo `network_ops_red_equipo` (id, vigilado, nota sí/no, resultado; sin el texto).
 
+## Lecturas del panel
+
+- `POST /api/network-ops/acciones/lectura` con `{ accion }`, una de: `equipos`, `telefonos_leer`, `incidentes_leer`, `autorizaciones_leer`, `mapa_leer`, `sitios_resumen`, `prog_bloq_leer`, `tipos_listar`, `nombres_pc_leer`, `mensajes_resumen`. Cuerpo al panel: solo `{ accion }`. Responde `{ ok, data }`. Límite 20/min (`equipos` 6). No se audita.
+- Frontend: hook `usePanelLectura` (cache 60 s; `equipos` 10 min). Pantallas: pestañas Teléfonos e Incidentes, sesiones en VPN (`resumen.vpn_sesiones`), Red → Infra (`equipos`), Internet (`resumen.uso_internet`), Navegación (`sitios_resumen`) y ficha del equipo (desde Infra y Equipos; solapas Datos, Salud, Herramientas, Mensajes, Inventario).
+- Todo lo que modifica se ve deshabilitado ("Disponible en una próxima etapa").
+
 ## Avisos que abren tickets (etapa 2)
 
 

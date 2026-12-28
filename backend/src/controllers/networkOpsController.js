@@ -18,6 +18,7 @@ const {
     getBaseUrl,
     getApiToken,
     isAllowedRecurso,
+    isPanelLectura,
 } = require('../services/networkOpsService');
 const { getClientIp, isInternalNetworkRequest } = require('../utils/clientIp');
 const { getMfaStatusForUser } = require('../services/mfaService');
@@ -641,6 +642,46 @@ const postRedEquipo = asyncHandler(async (req, res) => {
     }
 });
 
+/**
+ * @desc    Lectura del panel sin parámetros (telefonos_leer, incidentes_leer, …)
+ * @route   POST /api/network-ops/acciones/lectura
+ */
+const postLecturaPanel = asyncHandler(async (req, res) => {
+    const accion = String((req.body && req.body.accion) || '');
+    if (!isPanelLectura(accion)) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_ACCION',
+            message: `Lectura no permitida: ${accion}`,
+        });
+    }
+
+    const usuario = resolveUsuarioHeader(req.user);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    try {
+        const result = await runPanelAccion(accion, {}, usuario, resolveNetworkOpsRol(req.user));
+        return res.status(200).json({
+            ok: true,
+            data: result.data || {},
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al leer el panel.',
+        });
+    }
+});
+
 module.exports = {
     getNetworkOpsAccess,
     getNetworkOpsResource,
@@ -652,4 +693,5 @@ module.exports = {
     postRedBuscar,
     postSwitch,
     postRedEquipo,
+    postLecturaPanel,
 };

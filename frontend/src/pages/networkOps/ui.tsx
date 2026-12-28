@@ -107,13 +107,27 @@ export const Tr: React.FC<{
     className?: string;
     warn?: boolean;
     id?: string;
+    onClick?: () => void;
     children: React.ReactNode;
-}> = ({ className = '', warn, id, children }) => (
+}> = ({ className = '', warn, id, onClick, children }) => (
     <tr
         id={id}
         className={`mb-3 block rounded-xl border border-gray-100 bg-white p-3 md:mb-0 md:table-row md:rounded-none md:border-0 md:border-b md:border-gray-100 md:p-0 ${
             warn ? 'bg-amber-50 md:bg-amber-50' : ''
-        } ${className}`}
+        } ${onClick ? 'cursor-pointer hover:bg-red-50/40' : ''} ${className}`}
+        onClick={onClick}
+        onKeyDown={
+            onClick
+                ? (e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onClick();
+                      }
+                  }
+                : undefined
+        }
+        role={onClick ? 'button' : undefined}
+        tabIndex={onClick ? 0 : undefined}
     >
         {children}
     </tr>
@@ -180,6 +194,7 @@ export const KpiCard: React.FC<{
     onKeyDown?: (e: React.KeyboardEvent) => void;
     role?: string;
     tabIndex?: number;
+    className?: string;
 }> = ({
     label,
     value,
@@ -189,9 +204,10 @@ export const KpiCard: React.FC<{
     onKeyDown,
     role,
     tabIndex,
+    className = '',
 }) => (
     <div
-        className={`${clCard} p-4 ${onClick ? 'cursor-pointer hover:border-red-200' : ''}`}
+        className={`${clCard} p-4 ${onClick ? 'cursor-pointer hover:border-red-200' : ''} ${className}`}
         onClick={onClick}
         onKeyDown={onKeyDown}
         role={role}
