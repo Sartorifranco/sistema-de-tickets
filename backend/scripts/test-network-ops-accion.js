@@ -40,6 +40,24 @@ async function main() {
     console.log('OK saneo x-usuario');
 
     // --- Validación SSID ---
+    // --- Rol del panel desde permisos ---
+    section('resolveNetworkOpsRol');
+    {
+        const rol = svc.resolveNetworkOpsRol;
+        const OPS = 'monitoring.network_ops';
+        const SUP = 'monitoring.network_ops_supervisor';
+        const ADM = 'monitoring.network_ops_admin';
+        assert(rol(null) === null, 'sin usuario');
+        assert(rol({ role: 'agent', permissions: [OPS] }) === null, 'solo Operaciones de Red');
+        assert(rol({ role: 'agent', permissions: [OPS, SUP] }) === 'supervisor', 'supervisor');
+        assert(rol({ role: 'admin', permissions: [OPS, ADM] }) === 'administrador', 'administrador');
+        assert(rol({ role: 'agent', permissions: [OPS, SUP, ADM] }) === 'administrador', 'ambos → administrador');
+        assert(rol({ role: 'admin', is_super_admin: true, permissions: [] }) === 'administrador', 'super admin');
+        assert(rol({ role: 'client', permissions: [ADM] }) === null, 'cliente nunca');
+        assert(rol({ role: 'agent' }) === null, 'sin lista de permisos');
+        console.log('OK resolveNetworkOpsRol');
+    }
+
     section('Validación SSID');
     assert(validateSsid('Prueba_IT').ok === true, 'Prueba_IT ok');
     assert(validateSsid('Bacar sa').ok === true, 'Bacar sa ok');
@@ -81,8 +99,8 @@ async function main() {
     }
     {
         const m403 = mapAccionError(403, { ok: false, code: 2, msg: 'ip' });
-        assert(m403.statusCode === 502, '403 → 502');
-        assert(m403.message === 'El panel rechazó la acción (configuración).', '403 msg');
+        assert(m403.statusCode === 403, '403 → 403');
+        assert(m403.message === 'ip', '403 muestra el msg del panel');
     }
     {
         const m503 = mapAccionError(503, { ok: false, code: 3, msg: 'off' });

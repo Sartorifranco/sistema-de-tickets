@@ -71,7 +71,7 @@ Cualquier otra acción: 400 `Accion no permitida desde tickets: <accion>`. 429: 
 - Diseño: copiar la estructura (ancho 1180 px, tarjetas radio 16 px y relleno 16x18, grilla `minmax(160px,1fr)` con separación 12, píldoras de estado de 11 px) con los colores Tailwind del sistema, no los del panel.
 
 ### Orden de trabajo acordado
-1. Alertas: validación de notas, silenciar, Autorizar/Rechazar puerto.
+1. Alertas: validación de notas, silenciar, Autorizar/Rechazar puerto. **Hecho (28/12, rama `feat/network-ops-roles-y-alertas`)**, junto con los dos permisos de rol y `x-rol`.
 2. `red_buscar` (búsqueda e historial), `switch` (puertos), `red_equipo` (vigilar y nota).
 3. Subvistas de Red que faltan (Infra, Internet con `uso_internet`, Navegación), ficha del equipo, Teléfonos, Incidentes, VPN solo lectura.
 4. Botones deshabilitados para todo lo que modifica.

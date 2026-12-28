@@ -22,6 +22,8 @@ const PERMISSION_KEYS = {
     MONITORING_EQUIPOS: 'monitoring.equipos',
     MONITORING_REALTIME: 'monitoring.realtime',
     MONITORING_NETWORK_OPS: 'monitoring.network_ops',
+    MONITORING_NETWORK_OPS_SUPERVISOR: 'monitoring.network_ops_supervisor',
+    MONITORING_NETWORK_OPS_ADMIN: 'monitoring.network_ops_admin',
     LOCATIONS_MANAGE: 'locations.manage',
     PROBLEMS_MANAGE: 'problems.manage',
     REPORTS_VIEW: 'reports.view',
@@ -98,6 +100,14 @@ const PERMISSION_GROUPS = [
                 key: PERMISSION_KEYS.MONITORING_NETWORK_OPS,
                 label: 'Operaciones de red (IT / Victor Bravo)',
             },
+            {
+                key: PERMISSION_KEYS.MONITORING_NETWORK_OPS_SUPERVISOR,
+                label: 'Operaciones de Red: supervisor',
+            },
+            {
+                key: PERMISSION_KEYS.MONITORING_NETWORK_OPS_ADMIN,
+                label: 'Operaciones de Red: administrador',
+            },
         ],
     },
     {
@@ -169,10 +179,13 @@ const AGENT_PERMISSION_GROUPS = filterPermissionGroups(PERMISSION_GROUPS, AGENT_
 
 /**
  * Agente sin filas en user_permissions: acceso operativo completo (compatibilidad),
- * salvo Operaciones de Red, que se otorga solo a mano (equipo IT).
+ * salvo Operaciones de Red (y sus roles supervisor/administrador), que se otorgan solo a mano (equipo IT).
  */
 const AGENT_DEFAULT_PRESET = AGENT_ASSIGNABLE_KEYS.filter(
-    (k) => k !== PERMISSION_KEYS.MONITORING_NETWORK_OPS
+    (k) =>
+        k !== PERMISSION_KEYS.MONITORING_NETWORK_OPS &&
+        k !== PERMISSION_KEYS.MONITORING_NETWORK_OPS_SUPERVISOR &&
+        k !== PERMISSION_KEYS.MONITORING_NETWORK_OPS_ADMIN
 );
 
 const LIMITED_AGENT_PRESET = [

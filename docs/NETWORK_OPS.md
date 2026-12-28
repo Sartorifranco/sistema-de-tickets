@@ -39,6 +39,7 @@ VICTOR_BRAVO_API_TOKEN=  # valor del archivo "API Victor Bravo - token tickets.t
 ## Permiso y menú
 
 - Permiso: `monitoring.network_ops` (asignable a admin/agente IT).
+- Roles en el panel (se dan a mano, nadie los recibe por defecto): `monitoring.network_ops_supervisor` ("Operaciones de Red: supervisor") → `x-rol: supervisor`; `monitoring.network_ops_admin` ("Operaciones de Red: administrador") → `x-rol: administrador` (incluye lo de supervisor). Sin ninguno: sin `x-rol` (usuario común). Super admin → `administrador`. El navegador no puede elegir el rol; `GET /access` informa `rol`.
 - Menú: **Operaciones de Red** (`/admin/red` o `/agent/red`), módulo `monitoring` habilitado.
 - Super admin tiene acceso automático; al resto hay que otorgar el permiso.
 - Quien tiene el permiso necesita sesión con doble factor (`mfa: true` en el JWT) para listar/consultar recursos. `GET /access` no lo exige e informa el estado MFA. Ver `docs/DOBLE_FACTOR.md`.
@@ -83,16 +84,19 @@ Usan el campo `accion` (no `op`). **Silenciar no está disponible.** El ticket a
 
 | Acción n8n | Ruta backend | Body al backend | Body a n8n | Límite / min / usuario |
 |------------|--------------|-----------------|------------|-------------------------|
-| `alerta` | `POST /api/network-ops/acciones/alerta-estado` | `{ id, estado, notas? }` | `{ accion: "alerta", id, estado, notas? }` | 20 |
+| `alerta` | `POST /api/network-ops/acciones/alerta-estado` | `{ id, estado, notas?, silenciar?, ticket_id? }` | `{ accion: "alerta", id, estado, notas?, silenciar? }` | 20 |
 | `detalle` | `POST /api/network-ops/acciones/alerta-detalle` | `{ id }` | `{ accion: "detalle", id }` | 30 |
 | `alerta_reavisar` | `POST /api/network-ops/acciones/alerta-reavisar` | `{ id }` | `{ accion: "alerta_reavisar", id }` | 3 |
 
 - **Estados** (exactos, con tildes): `Nueva` \| `En revisión` \| `Resuelta` \| `Falso positivo`.
 - **id:** entero positivo (también acepta string numérica).
-- **notas:** opcional, máx. 500 caracteres, sin controles salvo salto de línea; si viene vacía no se envía.
+- **notas:** opcional, máx. 500 caracteres, sin controles salvo salto de línea; si viene vacía no se envía. **Al cerrar** (`Resuelta` o `Falso positivo`) son obligatorias: al menos 8 caracteres y no solo ok/okey/revisado/listo/visto/nada/resuelto/chequeado/normal/falso positivo (400 `INVALID_NOTAS`, mismo texto que el panel).
+- **silenciar** ("No volver a avisar de esto"): `{ alcance: equipo|todos, regla, programa, pc, titulo }`, solo con `Falso positivo`, notas de 5+ caracteres, `regla` y `pc` obligatorios (cada campo máx. 200). Error: 400 `INVALID_SILENCIAR`. Respuesta OK: `Listo: no se va a volver a avisar de este caso` o `Alerta actualizada`.
+- **Autorizar / Rechazar puerto** (alertas `INV-PUERTO`): solo frontend, usan `alerta` (Falso positivo / En revisión) con el texto de notas del panel y las notas previas al final.
+- **x-rol:** el backend lo calcula desde los permisos de la sesión (ver "Permiso y menú") y lo manda en todas las llamadas al panel. Un 403 del panel se devuelve como 403 con su `msg` tal cual.
 - **Límite propio** (Map en memoria, ventana 60 s) → 429 «Llegaste al límite de N por minuto para esta acción. Esperá un momento.» antes de llamar al panel. El 429 del panel usa el mismo texto.
 - **Éxito al navegador:** `{ ok: true, msg }` para estado/reavisar; `{ ok: true, detalle }` para detalle (cuerpo del panel **sin** `ok` ni `code`). El formato exacto de éxito del panel **está a confirmar en la prueba en vivo**; hoy se trata como éxito HTTP 2xx con `ok !== false`.
-- **Auditoría:** `network_ops_alerta_estado` (id, estado, si hubo notas sí/no, resultado) y `network_ops_alerta_reavisar` (id, resultado). `detalle` no se registra.
+- **Auditoría:** `network_ops_alerta_estado` (id, estado, si hubo notas sí/no, silenciar: alcance o no, resultado) y `network_ops_alerta_reavisar` (id, resultado). `detalle` no se registra.
 
 ## Avisos que abren tickets (etapa 2)
 

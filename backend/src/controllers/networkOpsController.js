@@ -9,6 +9,9 @@ const {
     validateAlertaId,
     validateAlertaEstado,
     validateAlertaNotas,
+    validateNotasCierre,
+    validateSilenciar,
+    resolveNetworkOpsRol,
     getBaseUrl,
     getApiToken,
     isAllowedRecurso,
@@ -41,6 +44,7 @@ const getNetworkOpsAccess = asyncHandler(async (req, res) => {
         recursos: ALLOWED_RECURSOS,
         tokenConfigured: Boolean(getApiToken()),
         baseUrlConfigured: Boolean(getBaseUrl()),
+        rol: resolveNetworkOpsRol(req.user),
         mfa: {
             required: mfaStatus.required,
             enabled: mfaStatus.enabled,
@@ -68,7 +72,7 @@ const getNetworkOpsResource = asyncHandler(async (req, res) => {
 
     try {
         const usuario = resolveUsuarioLabel(req.user);
-        const result = await fetchNetworkOpsResource(recurso, usuario);
+        const result = await fetchNetworkOpsResource(recurso, usuario, resolveNetworkOpsRol(req.user));
 
         return res.status(200).json({
             success: true,
@@ -131,7 +135,8 @@ const postWifiCodigo = asyncHandler(async (req, res) => {
         const result = await runNetworkOpsAction(
             'codigo_nuevo',
             { ssid: ssidCheck.ssid },
-            usuario
+            usuario,
+            resolveNetworkOpsRol(req.user)
         );
 
         await logActivity(
@@ -209,6 +214,29 @@ const postAlertaEstado = asyncHandler(async (req, res) => {
         });
     }
 
+    const cierreCheck = validateNotasCierre(estadoCheck.estado, notasCheck.notas);
+    if (!cierreCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_NOTAS',
+            message: cierreCheck.message,
+        });
+    }
+
+    const silCheck = validateSilenciar(
+        req.body && req.body.silenciar,
+        estadoCheck.estado,
+        notasCheck.notas
+    );
+    if (!silCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_SILENCIAR',
+            message: silCheck.message,
+        });
+    }
+    const silenciar = silCheck.silenciar;
+
     const usuario = resolveUsuarioHeader(req.user);
     if (!usuario) {
         return res.status(400).json({
@@ -225,14 +253,16 @@ const postAlertaEstado = asyncHandler(async (req, res) => {
     const ticketId = parseTicketId(req.body && req.body.ticket_id);
 
     try {
-        const result = await runPanelAccion(
+        await runPanelAccion(
             'alerta',
             {
                 id: idCheck.id,
                 estado: estadoCheck.estado,
                 notas: notasCheck.notas,
+                silenciar,
             },
-            usuario
+            usuario,
+            resolveNetworkOpsRol(req.user)
         );
 
         let asignacion = null;
@@ -259,6 +289,7 @@ const postAlertaEstado = asyncHandler(async (req, res) => {
                 id: idCheck.id,
                 estado: estadoCheck.estado,
                 notas: tuvoNotas ? 'sí' : 'no',
+                silenciar: silenciar ? silenciar.alcance : 'no',
                 resultado: 'ok',
                 ticket_id: ticketId,
                 asignado: asignacion ? asignacion.asignado : false,
@@ -267,7 +298,7 @@ const postAlertaEstado = asyncHandler(async (req, res) => {
 
         const body = {
             ok: true,
-            msg: result.msg || 'Listo',
+            msg: silenciar ? 'Listo: no se va a volver a avisar de este caso' : 'Alerta actualizada',
         };
         if (asignacion) body.asignacion = asignacion;
         return res.status(200).json(body);
@@ -288,6 +319,7 @@ const postAlertaEstado = asyncHandler(async (req, res) => {
                 id: idCheck.id,
                 estado: estadoCheck.estado,
                 notas: tuvoNotas ? 'sí' : 'no',
+                silenciar: silenciar ? silenciar.alcance : 'no',
                 resultado: String(errorCode),
             }
         );
@@ -324,7 +356,7 @@ const postAlertaDetalle = asyncHandler(async (req, res) => {
     }
 
     try {
-        const result = await runPanelAccion('detalle', { id: idCheck.id }, usuario);
+        const result = await runPanelAccion('detalle', { id: idCheck.id }, usuario, resolveNetworkOpsRol(req.user));
         return res.status(200).json({
             ok: true,
             detalle: result.detalle || {},
@@ -368,7 +400,12 @@ const postAlertaReavisar = asyncHandler(async (req, res) => {
     const userRole = req.user?.role || null;
 
     try {
-        const result = await runPanelAccion('alerta_reavisar', { id: idCheck.id }, usuario);
+        const result = await runPanelAccion(
+            'alerta_reavisar',
+            { id: idCheck.id },
+            usuario,
+            resolveNetworkOpsRol(req.user)
+        );
 
         await logActivity(
             userId,

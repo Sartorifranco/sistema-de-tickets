@@ -2,8 +2,10 @@
  * Proxy hacia la API Victor Bravo (n8n).
  * Lectura: GET {N8N_NETWORK_OPS_BASE_URL}?recurso=resumen|red|wifi|seguridad
  * Acciones: POST {base}/accion  (override: N8N_NETWORK_OPS_ACCION_URL)
- * Headers: x-api-token, x-usuario
+ * Headers: x-api-token, x-usuario y, si corresponde, x-rol (supervisor | administrador).
  */
+
+const { PERMISSION_KEYS } = require('../constants/permissions');
 
 const ALLOWED_RECURSOS = Object.freeze(['resumen', 'red', 'wifi', 'seguridad']);
 const ALLOWED_OPS = Object.freeze(['codigo_nuevo']);
@@ -14,6 +16,20 @@ const USUARIO_MAX = 60;
 const USUARIO_SAFE_RE = /[^A-Za-z0-9.@_-]/g;
 const SSID_MAX = 64;
 const NOTAS_MAX = 500;
+const NOTAS_CIERRE_MIN = 8;
+const NOTAS_SILENCIAR_MIN = 5;
+const SILENCIAR_CAMPO_MAX = 200;
+const SILENCIAR_ALCANCES = Object.freeze(['equipo', 'todos']);
+const ESTADOS_CIERRE = Object.freeze(['Resuelta', 'Falso positivo']);
+const NOTAS_GENERICAS_RE =
+    /^(ok|okey|revisado|listo|visto|nada|resuelto|chequeado|normal|falso positivo)[.!]*$/i;
+const MSG_NOTAS_CIERRE =
+    'Antes de cerrarla, escribí en Notas qué era en concreto (por ejemplo: backup nocturno de Cobian). La IA aprende de eso.';
+const MSG_SILENCIAR_NOTAS =
+    'Para no volver a avisar, escribí en Notas qué es (por ejemplo: es el backup nocturno de Cobian).';
+const MSG_SILENCIAR_DATOS = 'Faltan datos de la alerta para aprender el caso.';
+const MSG_SILENCIAR_ESTADO = '"No volver a avisar" solo se puede con Falso positivo.';
+const NETWORK_OPS_ROLES = Object.freeze(['supervisor', 'administrador']);
 const ACTION_RATE_LIMIT = 3;
 const ACTION_RATE_WINDOW_MS = 60_000;
 const WIFI_RATE_LIMIT_MSG = 'Ya se generaron 3 códigos en este minuto. Esperá un momento.';
@@ -70,6 +86,34 @@ function panelAccionRateLimitMessage(accion) {
     const limit = PANEL_ACCION_RATE_LIMITS[accion];
     const n = limit != null ? limit : '?';
     return `Llegaste al límite de ${n} por minuto para esta acción. Esperá un momento.`;
+}
+
+/**
+ * Rol del usuario en el panel, calculado SOLO desde los permisos de la sesión
+ * (misma regla que userHasPermission, sin tocar la BD). El navegador no lo elige.
+ * @param {{ is_super_admin?: boolean, role?: string, permissions?: string[] } | null | undefined} user
+ * @returns {'administrador' | 'supervisor' | null}
+ */
+function resolveNetworkOpsRol(user) {
+    if (!user) return null;
+    if (user.is_super_admin) return 'administrador';
+    if (user.role !== 'admin' && user.role !== 'agent') return null;
+    const list = Array.isArray(user.permissions) ? user.permissions : [];
+    if (list.includes(PERMISSION_KEYS.MONITORING_NETWORK_OPS_ADMIN)) return 'administrador';
+    if (list.includes(PERMISSION_KEYS.MONITORING_NETWORK_OPS_SUPERVISOR)) return 'supervisor';
+    return null;
+}
+
+/**
+ * Agrega x-rol solo si es uno de los valores exactos permitidos.
+ * @param {Record<string, string>} headers
+ * @param {unknown} rol
+ */
+function withRolHeader(headers, rol) {
+    if (typeof rol === 'string' && NETWORK_OPS_ROLES.includes(rol)) {
+        return { ...headers, 'x-rol': rol };
+    }
+    return headers;
 }
 
 /**
@@ -218,6 +262,81 @@ function validateAlertaNotas(notas) {
 }
 
 /**
+ * Al cerrar (Resuelta / Falso positivo) las notas deben decir qué era en concreto.
+ * @param {string} estado
+ * @param {string|null|undefined} notas — ya recortadas
+ * @returns {{ ok: true } | { ok: false, message: string }}
+ */
+function validateNotasCierre(estado, notas) {
+    if (!ESTADOS_CIERRE.includes(estado)) return { ok: true };
+    const t = String(notas || '').trim();
+    if (t.length < NOTAS_CIERRE_MIN || NOTAS_GENERICAS_RE.test(t)) {
+        return { ok: false, message: MSG_NOTAS_CIERRE };
+    }
+    return { ok: true };
+}
+
+function cleanSilenciarCampo(value) {
+    if (value == null) return { ok: true, value: '' };
+    if (typeof value !== 'string') return { ok: false };
+    const t = value.trim();
+    if (t.length > SILENCIAR_CAMPO_MAX) return { ok: false };
+    for (let i = 0; i < t.length; i += 1) {
+        const code = t.charCodeAt(i);
+        if (code < 32 || code === 127) return { ok: false };
+    }
+    return { ok: true, value: t };
+}
+
+/**
+ * Valida "No volver a avisar" (silenciar). Ausente o null → no se manda.
+ * @param {unknown} silenciar
+ * @param {string} estado
+ * @param {string|null|undefined} notas — ya recortadas
+ * @returns {{ ok: true, silenciar: null | { alcance: string, regla: string, programa: string, pc: string, titulo: string } } | { ok: false, message: string }}
+ */
+function validateSilenciar(silenciar, estado, notas) {
+    if (silenciar == null) return { ok: true, silenciar: null };
+    if (typeof silenciar !== 'object' || Array.isArray(silenciar)) {
+        return { ok: false, message: 'silenciar inválido.' };
+    }
+    if (estado !== 'Falso positivo') {
+        return { ok: false, message: MSG_SILENCIAR_ESTADO };
+    }
+    if (typeof silenciar.alcance !== 'string' || !SILENCIAR_ALCANCES.includes(silenciar.alcance)) {
+        return { ok: false, message: 'alcance debe ser "equipo" o "todos".' };
+    }
+    /** @type {Record<string, string>} */
+    const out = { alcance: silenciar.alcance };
+    for (const campo of ['regla', 'programa', 'pc', 'titulo']) {
+        const c = cleanSilenciarCampo(silenciar[campo]);
+        if (!c.ok) {
+            return {
+                ok: false,
+                message: `${campo} debe ser un texto de hasta ${SILENCIAR_CAMPO_MAX} caracteres, sin caracteres de control.`,
+            };
+        }
+        out[campo] = c.value;
+    }
+    if (!out.regla || !out.pc) {
+        return { ok: false, message: MSG_SILENCIAR_DATOS };
+    }
+    if (String(notas || '').trim().length < NOTAS_SILENCIAR_MIN) {
+        return { ok: false, message: MSG_SILENCIAR_NOTAS };
+    }
+    return {
+        ok: true,
+        silenciar: {
+            alcance: out.alcance,
+            regla: out.regla,
+            programa: out.programa,
+            pc: out.pc,
+            titulo: out.titulo,
+        },
+    };
+}
+
+/**
  * Mapea respuesta de error de n8n al formato del navegador.
  * @param {number} httpStatus
  * @param {object|null} body
@@ -228,11 +347,19 @@ function mapAccionError(httpStatus, body, rateLimitMessage) {
     const upstreamCode = body && body.code != null ? body.code : httpStatus;
     const upstreamMsg = body && typeof body.msg === 'string' ? body.msg : null;
 
-    if (httpStatus === 401 || httpStatus === 403) {
+    if (httpStatus === 401) {
         return {
             statusCode: 502,
             code: upstreamCode,
             message: 'El panel rechazó la acción (configuración).',
+        };
+    }
+    if (httpStatus === 403) {
+        // Con x-rol, 403 puede ser falta de rol: se muestra el texto del panel tal cual.
+        return {
+            statusCode: 403,
+            code: upstreamCode,
+            message: upstreamMsg || 'No tenés permiso en el panel para esta acción.',
         };
     }
     if (httpStatus === 503) {
@@ -273,8 +400,9 @@ function mapAccionError(httpStatus, body, rateLimitMessage) {
 /**
  * @param {string} recurso
  * @param {string} usuarioLabel — email o username del usuario de tickets
+ * @param {'supervisor'|'administrador'|null} [rol] — de resolveNetworkOpsRol(req.user)
  */
-async function fetchNetworkOpsResource(recurso, usuarioLabel) {
+async function fetchNetworkOpsResource(recurso, usuarioLabel, rol = null) {
     const key = String(recurso || '').toLowerCase();
     if (!isAllowedRecurso(key)) {
         const err = new Error(`Recurso no permitido: ${recurso}`);
@@ -310,11 +438,14 @@ async function fetchNetworkOpsResource(recurso, usuarioLabel) {
     try {
         const response = await fetch(url, {
             method: 'GET',
-            headers: {
-                Accept: 'application/json',
-                'x-api-token': token,
-                'x-usuario': usuario,
-            },
+            headers: withRolHeader(
+                {
+                    Accept: 'application/json',
+                    'x-api-token': token,
+                    'x-usuario': usuario,
+                },
+                rol
+            ),
             signal: controller.signal,
         });
 
@@ -376,9 +507,10 @@ async function fetchNetworkOpsResource(recurso, usuarioLabel) {
  * @param {string} op
  * @param {{ ssid?: string }} payload
  * @param {string} usuario — ya saneado para x-usuario
+ * @param {'supervisor'|'administrador'|null} [rol]
  * @returns {Promise<{ ok: true, msg: string, codigo: string, ssid: string, vence: string }>}
  */
-async function runNetworkOpsAction(op, payload, usuario) {
+async function runNetworkOpsAction(op, payload, usuario, rol = null) {
     const opKey = String(op || '');
     if (!isAllowedOp(opKey)) {
         const err = new Error(`Operación no permitida: ${op}`);
@@ -423,12 +555,15 @@ async function runNetworkOpsAction(op, payload, usuario) {
     try {
         const response = await fetch(url, {
             method: 'POST',
-            headers: {
-                Accept: 'application/json',
-                'Content-Type': 'application/json',
-                'x-api-token': token,
-                'x-usuario': usuarioHeader,
-            },
+            headers: withRolHeader(
+                {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'x-api-token': token,
+                    'x-usuario': usuarioHeader,
+                },
+                rol
+            ),
             body: JSON.stringify({ op: opKey, ssid: ssidCheck.ssid }),
             signal: controller.signal,
         });
@@ -494,11 +629,12 @@ async function runNetworkOpsAction(op, payload, usuario) {
  * NUNCA loguear el token ni la respuesta completa.
  *
  * @param {string} accion
- * @param {{ id?: unknown, estado?: unknown, notas?: unknown }} payload
+ * @param {{ id?: unknown, estado?: unknown, notas?: unknown, silenciar?: unknown }} payload
  * @param {string} usuario — ya saneado o label crudo (se sanea acá)
+ * @param {'supervisor'|'administrador'|null} [rol]
  * @returns {Promise<{ ok: true, msg?: string, detalle?: object }>}
  */
-async function runPanelAccion(accion, payload, usuario) {
+async function runPanelAccion(accion, payload, usuario, rol = null) {
     const accionKey = String(accion || '');
     if (!isAllowedPanelAccion(accionKey)) {
         const err = new Error(`Acción no permitida: ${accion}`);
@@ -546,6 +682,25 @@ async function runPanelAccion(accion, payload, usuario) {
         if (notasCheck.notas != null) {
             bodyOut.notas = notasCheck.notas;
         }
+
+        const cierreCheck = validateNotasCierre(estadoCheck.estado, notasCheck.notas);
+        if (!cierreCheck.ok) {
+            const err = new Error(cierreCheck.message);
+            err.code = 'INVALID_NOTAS';
+            err.statusCode = 400;
+            throw err;
+        }
+
+        const silCheck = validateSilenciar(payload && payload.silenciar, estadoCheck.estado, notasCheck.notas);
+        if (!silCheck.ok) {
+            const err = new Error(silCheck.message);
+            err.code = 'INVALID_SILENCIAR';
+            err.statusCode = 400;
+            throw err;
+        }
+        if (silCheck.silenciar) {
+            bodyOut.silenciar = silCheck.silenciar;
+        }
     }
 
     const token = getApiToken();
@@ -569,12 +724,15 @@ async function runPanelAccion(accion, payload, usuario) {
     try {
         const response = await fetch(url, {
             method: 'POST',
-            headers: {
-                Accept: 'application/json',
-                'Content-Type': 'application/json',
-                'x-api-token': token,
-                'x-usuario': usuarioHeader,
-            },
+            headers: withRolHeader(
+                {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'x-api-token': token,
+                    'x-usuario': usuarioHeader,
+                },
+                rol
+            ),
             body: JSON.stringify(bodyOut),
             signal: controller.signal,
         });
@@ -665,6 +823,12 @@ module.exports = {
     validateAlertaId,
     validateAlertaEstado,
     validateAlertaNotas,
+    validateNotasCierre,
+    validateSilenciar,
+    resolveNetworkOpsRol,
+    MSG_NOTAS_CIERRE,
+    MSG_SILENCIAR_NOTAS,
+    MSG_SILENCIAR_DATOS,
     mapAccionError,
     checkAndRecordActionRate,
     checkAndRecordPanelAccionRate,
