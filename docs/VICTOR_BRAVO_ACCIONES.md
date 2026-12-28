@@ -1,6 +1,6 @@
 # Operaciones de Red: acciones del panel (Victor Bravo) y plan de réplica
 
-Fuente: catálogo del compañero (Claude Doc "Panel de Seguridad: catálogo de acciones para tickets", 2026-12-16) y la copia del diseño del panel (`docs/privado/panel-victor-bravo-diseno.html`, fuera de git). Campos de respuesta: usar solo los confirmados con una respuesta real.
+Fuentes: especificación v1 del panel (28/12/2026, `docs/privado/Especificacion del panel Victor Bravo v1.md`, fuera de git), respuestas del compañero del 28/12 (abajo), catálogo del compañero (Claude Doc "Panel de Seguridad: catálogo de acciones para tickets", 2026-12-16) y la copia del diseño del panel (`docs/privado/panel-victor-bravo-diseno.html`, fuera de git). Campos de respuesta: usar solo los confirmados con una respuesta real.
 
 ## Cómo se llama
 - `POST {N8N_NETWORK_OPS_BASE_URL}/accion` con `x-api-token` (token de tickets) y header `x-usuario`. Cuerpo JSON con `accion` y parámetros (Wi-Fi sigue con `op`).
@@ -13,7 +13,7 @@ Replicar en tickets todo el panel (9 pestañas, 27 acciones), credenciales inclu
 ## Etapas
 | Etapa | Acciones | Estado |
 |---|---|---|
-| 1. Alertas | `alerta` (id, estado: Nueva / En revisión / Resuelta / Falso positivo, notas), `detalle` (id), `alerta_reavisar` (id); Wi-Fi `codigo_nuevo` | Hecha y probada (2026-12-18, alerta 134 / ticket 2845), con auto-asignación del ticket a quien cambia la alerta. Falta del compañero: que las alertas reales encuentren su ticket (se abren con clave `wazuh|…` y el panel busca `alerta|…`). |
+| 1. Alertas | `alerta` (id, estado: Nueva / En revisión / Resuelta / Falso positivo, notas), `detalle` (id), `alerta_reavisar` (id); Wi-Fi `codigo_nuevo` | Hecha y probada (2026-12-18, alerta 134 / ticket 2845), con auto-asignación del ticket a quien cambia la alerta. Clave de alerta resuelta (28/12): los tickets de alertas usan `alerta|<id>`; los `wazuh|EQUIPO…` son avisos por equipo sin estado que sincronizar. |
 | 2. Red | `red_buscar` (q o mac), `switch` (mac, sitio), `red_equipo` (id, nombre, nota, vigilado) | Aprobada por Mauro. Falta que el compañero las habilite y mande respuestas reales. |
 | 3. Wi-Fi, bloqueos, aislar | `wifi` (op: bloquear, desbloquear, limite, autorizar, quitar), `bloqueo`, `desbloquear`, `filtro_ya`, `aislar` | Pendiente |
 | 4. VPN | `vpn_alta`, `vpn_baja` | Pendiente |
@@ -27,3 +27,51 @@ Replicar en tickets todo el panel (9 pestañas, 27 acciones), credenciales inclu
 - **Ver puertos**: botón solo en equipos tipo switch y en línea → `{accion:'switch', mac, sitio}` (sitio por defecto "Bacar"). Formato de respuesta: a confirmar.
 - **Vigilar** ("Avisar si se cae"): casilla → `{accion:'red_equipo', id, nombre, vigilado: true|false}`.
 - **Nota** (qué es, dónde está): `{accion:'red_equipo', id, nombre, nota}`.
+
+## Estado al 28/12/2026 (especificación v1 y respuestas del compañero)
+
+### Habilitado para el token de tickets
+| Acción | Parámetros | Límite/min (global) |
+|---|---|---|
+| `alerta` | `id`, `estado`, `notas`, `silenciar` | 20 |
+| `detalle` | `id` | 30 |
+| `alerta_reavisar` | `id` | 3 |
+| `red_buscar` | `q` (mín. 2 caracteres) o `mac` | 30 |
+| `switch` | `mac`, `sitio` | 10 |
+| `red_equipo` | `id` y `vigilado` (booleano) y/o `nota` (hasta 300). **No acepta `nombre`** | 10 |
+| `wifi` `op: codigo_nuevo` | `ssid` | 3 |
+| Lecturas sin parámetros: `equipos` | - | 6 (tarda ~2,5 s: no llamarla en cada refresco; el panel la renueva cada 10 min) |
+| `telefonos_leer`, `incidentes_leer`, `autorizaciones_leer`, `mapa_leer`, `prog_bloq_leer`, `nombres_pc_leer`, `mensajes_resumen` | - | 20 c/u |
+| `sitios_resumen`, `tipos_listar` | - | 10 c/u |
+
+Cualquier otra acción: 400 `Accion no permitida desde tickets: <accion>`. 429: `Demasiados pedidos de <accion> en el ultimo minuto`. Mostrar los mensajes de error tal cual los devuelve la API.
+
+### Respuestas
+- `alerta` y `red_equipo` OK: `{"ok":true}` sin más datos; para ver el resultado se vuelve a leer.
+- Errores: `{"ok":false,"code":<número>,"msg":"<texto>"}`, por ejemplo `Estado inválido`, `Nada para cambiar`.
+- `red_buscar`, `switch` y las lecturas: muestras reales con `node scripts/guardar-muestras-victor-bravo.js --solo-acciones` en el servidor (quedan en `docs/victor-bravo-muestras/accion-*.json`, tapadas).
+
+### Alertas: validación de notas y "silenciar"
+- **Cerrar** (Resuelta o Falso positivo): notas de al menos 8 caracteres y que no sean solo ok, okey, revisado, listo, visto, nada, resuelto, chequeado, normal o falso positivo. Mensaje: `Antes de cerrarla, escribí en Notas qué era en concreto (por ejemplo: backup nocturno de Cobian). La IA aprende de eso.`
+- **`silenciar`** es un objeto, solo con estado `Falso positivo`: `{ alcance, regla, programa, pc, titulo }`.
+  - `alcance`: `equipo` (solo esa PC) o `todos` (todos los equipos). `regla`, `programa`, `pc` y `titulo` se copian de la alerta.
+  - Efecto: el panel aprende el caso y no vuelve a avisar de algo igual. Vence a los 90 días; se quita desde "Lo que el sistema aprendió".
+  - Notas de al menos 5 caracteres; si no: `Para no volver a avisar, escribí en Notas qué es (por ejemplo: es el backup nocturno de Cobian).` Si faltan regla o pc: `Faltan datos de la alerta para aprender el caso.`
+  - En la tarjeta: al elegir Falso positivo aparece la casilla `No volver a avisar de esto` y un selector `Solo en <PC>` / `En todos los equipos`, con el texto `Vence en 90 días y se puede quitar.`
+  - Mensaje al guardar: con silenciar `Listo: no se va a volver a avisar de este caso`; sin silenciar `Alerta actualizada`.
+- **Autorizar puerto / Rechazar puerto**: solo en alertas con regla `INV-PUERTO`; usan `alerta`.
+  - Autorizar: estado `Falso positivo`, sin silenciar, notas `Puerto autorizado por IT: <titulo sin el prefijo>.`
+  - Rechazar: estado `En revisión`, notas `PUERTO RECHAZADO por IT: <titulo>. No esta autorizado: hay que cerrarlo o desinstalar el programa en el equipo.`
+  - Si la alerta ya tenía notas, se agregan al final. Resuelta no autoriza el puerto: solo Falso positivo.
+
+### Pantallas
+- Pestañas del panel: Resumen, Alertas, Red (Cable, Infra, Wi-Fi, Internet, Servicios; Navegación por confirmar), VPN, Bloqueos, Equipos (tabla + ficha lateral: Datos, Salud, Herramientas, Mensajes, Inventario), Teléfonos, Incidentes (pasos + mapa de red), Historial. Refresco cada 60 s, sin redibujar si no cambió, con la pestaña oculta o mientras se escribe.
+- **Usuarios y Configuración: en pausa** hasta que lo decida Mauro (administran los usuarios del panel; `usuarios_full` no llega al token). No construirlas.
+- Acciones que modifican PCs, red o usuarios: **botón visible y deshabilitado** con el texto `Disponible cuando se active el doble factor`. Las pruebas de acciones que mandan órdenes a las PCs las hace Mauro.
+- Diseño: copiar la estructura (ancho 1180 px, tarjetas radio 16 px y relleno 16x18, grilla `minmax(160px,1fr)` con separación 12, píldoras de estado de 11 px) con los colores Tailwind del sistema, no los del panel.
+
+### Orden de trabajo acordado
+1. Alertas: validación de notas, silenciar, Autorizar/Rechazar puerto.
+2. `red_buscar` (búsqueda e historial), `switch` (puertos), `red_equipo` (vigilar y nota).
+3. Subvistas de Red que faltan (Infra, Internet con `uso_internet`, Navegación), ficha del equipo, Teléfonos, Incidentes, VPN solo lectura.
+4. Botones deshabilitados para todo lo que modifica.
