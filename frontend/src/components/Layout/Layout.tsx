@@ -26,6 +26,12 @@ import {
     ChristmasHeaderRibbon,
     ChristmasSidebarFestive,
 } from '../Common/ChristmasTheme';
+import { isNewYearThemeActive } from '../../config/newYearTheme';
+import {
+    NewYearAppGlitter,
+    NewYearHeaderRibbon,
+    NewYearSidebarFestive,
+} from '../Common/NewYearTheme';
 
 const iconClass = 'w-5 h-5 flex-shrink-0';
 
@@ -52,7 +58,8 @@ const Layout: React.FC = () => {
         return () => { cancelled = true; };
     }, [canRequestNetworkOps]);
     const christmas = isChristmasThemeActive();
-    const worldCup = !christmas && isWorldCupThemeActive();
+    const newYear = !christmas && isNewYearThemeActive();
+    const worldCup = !christmas && !newYear && isWorldCupThemeActive();
 
     const handleLogout = () => {
         logout();
@@ -203,7 +210,7 @@ const Layout: React.FC = () => {
         <>
             <FcmTokenHandler />
             <AlertSetupWizard />
-        <div className={`flex h-screen overflow-hidden bg-slate-50 font-sans antialiased ${christmas ? 'xmas-layout-festive xmas-root' : worldCup ? 'wc-layout-festive wc-argentina-root' : ''}`}>
+        <div className={`flex h-screen overflow-hidden bg-slate-50 font-sans antialiased ${christmas ? 'xmas-layout-festive xmas-root' : newYear ? 'ny-layout-festive ny-root' : worldCup ? 'wc-layout-festive wc-argentina-root' : ''}`}>
             <aside className={`fixed inset-y-0 left-0 z-40 w-64 h-full bg-white border-r border-gray-100 text-gray-800 flex flex-col shadow-sm 
                                 transform transition-transform duration-300 ease-in-out 
                                 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} 
@@ -212,6 +219,7 @@ const Layout: React.FC = () => {
                     {christmas && <ChristmasSidebarFestive />}
                     {worldCup && <WorldCupSidebarFestive />}
                     <img src="/images/logo-b-sola.png" alt="BACAR Logo" className="h-12 w-auto" />
+                    {newYear && <NewYearSidebarFestive />}
                 </div>
                 <nav className="flex-1 min-h-0 overflow-y-auto p-3 [scrollbar-width:none] [&::-webkit-scrollbar]:[display:none]">
                     <ul className="space-y-2">
@@ -234,6 +242,7 @@ const Layout: React.FC = () => {
                     </button>
 
                     {christmas && <ChristmasHeaderRibbon userName={user?.username} />}
+                    {newYear && <NewYearHeaderRibbon userName={user?.username} />}
                     {worldCup && <WorldCupHeaderRibbon userName={user?.username} />}
 
                     <div className="flex items-center gap-3 ml-auto flex-shrink-0">
@@ -252,6 +261,7 @@ const Layout: React.FC = () => {
                             <ChristmasAppCorners />
                         </>
                     )}
+                    {newYear && <NewYearAppGlitter />}
                     {worldCup && (
                         <>
                             <WorldCupAppConfetti />
