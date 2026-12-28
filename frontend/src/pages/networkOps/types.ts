@@ -301,3 +301,82 @@ export interface BloqueoAgrupado extends Bloqueo {
     hasta: string | null;
     por: string;
 }
+
+/** Cambio de lugar de un equipo (historial de red_buscar). */
+export interface RedHistorialItem {
+    fecha: string;
+    ip: string;
+    switch: string;
+    puerto: string;
+    red: string;
+    vlan: number;
+    nombre: string;
+    conexion: string;
+}
+
+/** Un resultado de red_buscar (q o mac). */
+export interface RedBuscarResultado {
+    mac: string;
+    nombre: string;
+    estado: string;
+    tipo: string;
+    ip: string;
+    vlan: number;
+    red: string;
+    switch: string;
+    puerto: string;
+    conexion: string;
+    ultimo_visto: string;
+    primero_visto: string;
+    historial: RedHistorialItem[];
+}
+
+export interface RedBuscarData {
+    q?: string;
+    total?: number;
+    resultados?: RedBuscarResultado[];
+}
+
+export interface SwitchInfo {
+    nombre: string;
+    modelo: string;
+    ip: string;
+    mac: string;
+    uptime: string;
+    cpu: number;
+    mem: number;
+    firmware: string;
+    uplink: string;
+}
+
+export interface SwitchPuertoEquipo {
+    nombre: string;
+    ip: string;
+    tipo: string;
+    vlan: number;
+    mac: string;
+    estado: string;
+}
+
+export interface SwitchPuerto {
+    sin_identificar: boolean;
+    puerto: number;
+    nombre: string;
+    activo: boolean;
+    velocidad: string;
+    lenta: boolean;
+    poe: boolean;
+    deshabilitado: boolean;
+    perfil: string;
+    bloqueado_stp: boolean;
+    tx_gb: number;
+    rx_gb: number;
+    uplink: string;
+    equipos: SwitchPuertoEquipo[];
+    mas: number;
+}
+
+export interface SwitchData {
+    sw?: SwitchInfo;
+    puertos?: SwitchPuerto[];
+}

@@ -9,7 +9,15 @@ const { PERMISSION_KEYS } = require('../constants/permissions');
 
 const ALLOWED_RECURSOS = Object.freeze(['resumen', 'red', 'wifi', 'seguridad']);
 const ALLOWED_OPS = Object.freeze(['codigo_nuevo']);
-const ALLOWED_PANEL_ACCIONES = Object.freeze(['alerta', 'detalle', 'alerta_reavisar']);
+const ALLOWED_PANEL_ACCIONES = Object.freeze([
+    'alerta',
+    'detalle',
+    'alerta_reavisar',
+    'red_buscar',
+    'switch',
+    'red_equipo',
+]);
+const ACCIONES_CON_ID = Object.freeze(['alerta', 'detalle', 'alerta_reavisar', 'red_equipo']);
 const ALERTA_ESTADOS = Object.freeze(['Nueva', 'En revisión', 'Resuelta', 'Falso positivo']);
 
 const USUARIO_MAX = 60;
@@ -29,16 +37,27 @@ const MSG_SILENCIAR_NOTAS =
     'Para no volver a avisar, escribí en Notas qué es (por ejemplo: es el backup nocturno de Cobian).';
 const MSG_SILENCIAR_DATOS = 'Faltan datos de la alerta para aprender el caso.';
 const MSG_SILENCIAR_ESTADO = '"No volver a avisar" solo se puede con Falso positivo.';
+const MSG_Q_CORTA = 'Escribí al menos 2 caracteres';
+const MSG_NADA_PARA_CAMBIAR = 'Nada para cambiar';
+const Q_MIN = 2;
+const Q_MAX = 100;
+const SITIO_MAX = 60;
+const SITIO_DEFAULT = 'Bacar';
+const NOTA_EQUIPO_MAX = 300;
+const MAC_RE = /^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$/;
 const NETWORK_OPS_ROLES = Object.freeze(['supervisor', 'administrador']);
 const ACTION_RATE_LIMIT = 3;
 const ACTION_RATE_WINDOW_MS = 60_000;
 const WIFI_RATE_LIMIT_MSG = 'Ya se generaron 3 códigos en este minuto. Esperá un momento.';
 
-/** Límites por acción de panel (alerta / detalle / reavisar), por usuario y minuto. */
+/** Límites por acción de panel, por usuario y minuto. */
 const PANEL_ACCION_RATE_LIMITS = Object.freeze({
     alerta: 20,
     detalle: 30,
     alerta_reavisar: 3,
+    red_buscar: 30,
+    switch: 10,
+    red_equipo: 10,
 });
 
 /** @type {Map<string, number[]>} */
@@ -214,6 +233,146 @@ function validateAlertaId(id) {
         return { ok: true, id: n };
     }
     return { ok: false, message: 'id debe ser un entero positivo.' };
+}
+
+function hasControlChars(text, allowNewline) {
+    for (let i = 0; i < text.length; i += 1) {
+        const code = text.charCodeAt(i);
+        if (allowNewline && code === 10) continue;
+        if (code < 32 || code === 127) return true;
+    }
+    return false;
+}
+
+/**
+ * Valida MAC: XX:XX:XX:XX:XX:XX o XX-XX-XX-XX-XX-XX.
+ * @param {unknown} mac
+ * @returns {{ ok: true, mac: string } | { ok: false, message: string }}
+ */
+function validateMac(mac) {
+    if (typeof mac !== 'string') {
+        return { ok: false, message: 'mac debe ser un texto.' };
+    }
+    const t = mac.trim();
+    if (!MAC_RE.test(t)) {
+        return { ok: false, message: 'mac inválida.' };
+    }
+    return { ok: true, mac: t };
+}
+
+/**
+ * Buscar en la red: exactamente uno de q o mac.
+ * @param {{ q?: unknown, mac?: unknown }} payload
+ * @returns {{ ok: true, q?: string, mac?: string } | { ok: false, message: string }}
+ */
+function validateRedBuscar(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    const hasQ = src.q !== undefined && src.q !== null;
+    const hasMac = src.mac !== undefined && src.mac !== null;
+    if (hasQ === hasMac) {
+        return {
+            ok: false,
+            message: hasQ ? 'Indicá q o mac, no los dos.' : 'Indicá q o mac.',
+        };
+    }
+    if (hasQ) {
+        if (typeof src.q !== 'string') {
+            return { ok: false, message: 'q debe ser un texto.' };
+        }
+        const q = src.q.trim();
+        if (q.length < Q_MIN) {
+            return { ok: false, message: MSG_Q_CORTA };
+        }
+        if (q.length > Q_MAX) {
+            return { ok: false, message: `La búsqueda no puede superar ${Q_MAX} caracteres.` };
+        }
+        if (hasControlChars(q, false)) {
+            return { ok: false, message: 'q no puede contener caracteres de control.' };
+        }
+        return { ok: true, q };
+    }
+    const macCheck = validateMac(src.mac);
+    if (!macCheck.ok) return macCheck;
+    return { ok: true, mac: macCheck.mac };
+}
+
+/**
+ * Consultar puertos de un switch. sitio opcional, por defecto Bacar.
+ * @param {{ mac?: unknown, sitio?: unknown }} payload
+ * @returns {{ ok: true, mac: string, sitio: string } | { ok: false, message: string }}
+ */
+function validateSwitch(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    const macCheck = validateMac(src.mac);
+    if (!macCheck.ok) return macCheck;
+    if (src.sitio === undefined || src.sitio === null) {
+        return { ok: true, mac: macCheck.mac, sitio: SITIO_DEFAULT };
+    }
+    if (typeof src.sitio !== 'string') {
+        return { ok: false, message: 'sitio debe ser un texto.' };
+    }
+    const sitio = src.sitio.trim();
+    if (sitio.length < 1 || sitio.length > SITIO_MAX) {
+        return { ok: false, message: `sitio debe tener entre 1 y ${SITIO_MAX} caracteres.` };
+    }
+    if (hasControlChars(sitio, false)) {
+        return { ok: false, message: 'sitio no puede contener caracteres de control.' };
+    }
+    return { ok: true, mac: macCheck.mac, sitio };
+}
+
+/**
+ * Cambiar vigilado y/o nota de un equipo. No acepta nombre.
+ * Nota vacía (tras recortar) se manda como "" para borrarla.
+ * @param {{ vigilado?: unknown, nota?: unknown }} payload
+ * @returns {{ ok: true, vigilado?: boolean, nota?: string } | { ok: false, message: string }}
+ */
+function validateRedEquipo(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    const hasVigilado = src.vigilado !== undefined && src.vigilado !== null;
+    const hasNota = src.nota !== undefined && src.nota !== null;
+    if (!hasVigilado && !hasNota) {
+        return { ok: false, message: MSG_NADA_PARA_CAMBIAR };
+    }
+    /** @type {{ ok: true, vigilado?: boolean, nota?: string }} */
+    const out = { ok: true };
+    if (hasVigilado) {
+        if (typeof src.vigilado !== 'boolean') {
+            return { ok: false, message: 'vigilado debe ser verdadero o falso.' };
+        }
+        out.vigilado = src.vigilado;
+    }
+    if (hasNota) {
+        if (typeof src.nota !== 'string') {
+            return { ok: false, message: 'nota debe ser un texto.' };
+        }
+        const nota = src.nota.trim();
+        if (nota.length > NOTA_EQUIPO_MAX) {
+            return { ok: false, message: `nota no puede superar ${NOTA_EQUIPO_MAX} caracteres.` };
+        }
+        if (hasControlChars(nota, true)) {
+            return { ok: false, message: 'nota no puede contener caracteres de control.' };
+        }
+        out.nota = nota;
+    }
+    return out;
+}
+
+/**
+ * Cuerpo del panel sin ok ni code.
+ * @param {unknown} body
+ * @returns {Record<string, unknown>}
+ */
+function unwrapPanelData(body) {
+    /** @type {Record<string, unknown>} */
+    const data = {};
+    if (body && typeof body === 'object' && !Array.isArray(body)) {
+        for (const [k, v] of Object.entries(body)) {
+            if (k === 'ok' || k === 'code') continue;
+            data[k] = v;
+        }
+    }
+    return data;
 }
 
 /**
@@ -625,14 +784,14 @@ async function runNetworkOpsAction(op, payload, usuario, rol = null) {
 }
 
 /**
- * Ejecuta una acción de panel con campo `accion` (alerta / detalle / alerta_reavisar).
+ * Ejecuta una acción de panel con campo `accion`.
  * NUNCA loguear el token ni la respuesta completa.
  *
  * @param {string} accion
- * @param {{ id?: unknown, estado?: unknown, notas?: unknown, silenciar?: unknown }} payload
+ * @param {{ id?: unknown, estado?: unknown, notas?: unknown, silenciar?: unknown, q?: unknown, mac?: unknown, sitio?: unknown, vigilado?: unknown, nota?: unknown }} payload
  * @param {string} usuario — ya saneado o label crudo (se sanea acá)
  * @param {'supervisor'|'administrador'|null} [rol]
- * @returns {Promise<{ ok: true, msg?: string, detalle?: object }>}
+ * @returns {Promise<{ ok: true, msg?: string, detalle?: object, data?: object }>}
  */
 async function runPanelAccion(accion, payload, usuario, rol = null) {
     const accionKey = String(accion || '');
@@ -651,16 +810,19 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
         throw err;
     }
 
-    const idCheck = validateAlertaId(payload && payload.id);
-    if (!idCheck.ok) {
-        const err = new Error(idCheck.message);
-        err.code = 'INVALID_ID';
-        err.statusCode = 400;
-        throw err;
-    }
-
     /** @type {Record<string, unknown>} */
-    const bodyOut = { accion: accionKey, id: idCheck.id };
+    const bodyOut = { accion: accionKey };
+
+    if (ACCIONES_CON_ID.includes(accionKey)) {
+        const idCheck = validateAlertaId(payload && payload.id);
+        if (!idCheck.ok) {
+            const err = new Error(idCheck.message);
+            err.code = 'INVALID_ID';
+            err.statusCode = 400;
+            throw err;
+        }
+        bodyOut.id = idCheck.id;
+    }
 
     if (accionKey === 'alerta') {
         const estadoCheck = validateAlertaEstado(payload && payload.estado);
@@ -701,6 +863,42 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
         if (silCheck.silenciar) {
             bodyOut.silenciar = silCheck.silenciar;
         }
+    }
+
+    if (accionKey === 'red_buscar') {
+        const buscarCheck = validateRedBuscar(payload);
+        if (!buscarCheck.ok) {
+            const err = new Error(buscarCheck.message);
+            err.code = 'INVALID_RED_BUSCAR';
+            err.statusCode = 400;
+            throw err;
+        }
+        if (buscarCheck.q != null) bodyOut.q = buscarCheck.q;
+        if (buscarCheck.mac != null) bodyOut.mac = buscarCheck.mac;
+    }
+
+    if (accionKey === 'switch') {
+        const switchCheck = validateSwitch(payload);
+        if (!switchCheck.ok) {
+            const err = new Error(switchCheck.message);
+            err.code = 'INVALID_SWITCH';
+            err.statusCode = 400;
+            throw err;
+        }
+        bodyOut.mac = switchCheck.mac;
+        bodyOut.sitio = switchCheck.sitio;
+    }
+
+    if (accionKey === 'red_equipo') {
+        const equipoCheck = validateRedEquipo(payload);
+        if (!equipoCheck.ok) {
+            const err = new Error(equipoCheck.message);
+            err.code = 'INVALID_RED_EQUIPO';
+            err.statusCode = 400;
+            throw err;
+        }
+        if (equipoCheck.vigilado != null) bodyOut.vigilado = equipoCheck.vigilado;
+        if (equipoCheck.nota != null) bodyOut.nota = equipoCheck.nota;
     }
 
     const token = getApiToken();
@@ -787,6 +985,10 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
             return { ok: true, detalle };
         }
 
+        if (accionKey === 'red_buscar' || accionKey === 'switch') {
+            return { ok: true, data: unwrapPanelData(body) };
+        }
+
         return {
             ok: true,
             msg: (body && typeof body.msg === 'string' && body.msg) || 'Listo',
@@ -825,10 +1027,15 @@ module.exports = {
     validateAlertaNotas,
     validateNotasCierre,
     validateSilenciar,
+    validateRedBuscar,
+    validateSwitch,
+    validateRedEquipo,
     resolveNetworkOpsRol,
     MSG_NOTAS_CIERRE,
     MSG_SILENCIAR_NOTAS,
     MSG_SILENCIAR_DATOS,
+    MSG_Q_CORTA,
+    MSG_NADA_PARA_CAMBIAR,
     mapAccionError,
     checkAndRecordActionRate,
     checkAndRecordPanelAccionRate,

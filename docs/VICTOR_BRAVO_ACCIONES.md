@@ -14,7 +14,7 @@ Replicar en tickets todo el panel (9 pestañas, 27 acciones), credenciales inclu
 | Etapa | Acciones | Estado |
 |---|---|---|
 | 1. Alertas | `alerta` (id, estado: Nueva / En revisión / Resuelta / Falso positivo, notas), `detalle` (id), `alerta_reavisar` (id); Wi-Fi `codigo_nuevo` | Hecha y probada (2026-12-18, alerta 134 / ticket 2845), con auto-asignación del ticket a quien cambia la alerta. Clave de alerta resuelta (28/12): los tickets de alertas usan `alerta|<id>`; los `wazuh|EQUIPO…` son avisos por equipo sin estado que sincronizar. |
-| 2. Red | `red_buscar` (q o mac), `switch` (mac, sitio), `red_equipo` (id, nombre, nota, vigilado) | Aprobada por Mauro. Falta que el compañero las habilite y mande respuestas reales. |
+| 2. Red | `red_buscar` (q o mac), `switch` (mac, sitio), `red_equipo` (id, nombre, nota, vigilado) | Programada (28/12, rama `feat/network-ops-etapa2-red`): buscador en Red, historial en la ficha, Avisar si se cae, Nota y Ver puertos. Falta probarla en producción. |
 | 3. Wi-Fi, bloqueos, aislar | `wifi` (op: bloquear, desbloquear, limite, autorizar, quitar), `bloqueo`, `desbloquear`, `filtro_ya`, `aislar` | Pendiente |
 | 4. VPN | `vpn_alta`, `vpn_baja` | Pendiente |
 | 5. Navegación | `sitios`, `sitios_resumen`, `categoria`, `reglas`, `regla_nueva`, `regla_quitar`; lecturas nuevas `aislados`, `navegacion`, `conexiones` (no existen todavía) | Pendiente |
@@ -72,7 +72,7 @@ Cualquier otra acción: 400 `Accion no permitida desde tickets: <accion>`. 429: 
 
 ### Orden de trabajo acordado
 1. Alertas: validación de notas, silenciar, Autorizar/Rechazar puerto. **Hecho (28/12, rama `feat/network-ops-roles-y-alertas`)**, junto con los dos permisos de rol y `x-rol`.
-2. `red_buscar` (búsqueda e historial), `switch` (puertos), `red_equipo` (vigilar y nota).
+2. `red_buscar` (búsqueda e historial), `switch` (puertos), `red_equipo` (vigilar y nota). **Hecho (28/12).**
 3. Subvistas de Red que faltan (Infra, Internet con `uso_internet`, Navegación), ficha del equipo, Teléfonos, Incidentes, VPN solo lectura.
 4. Botones deshabilitados para todo lo que modifica.
 

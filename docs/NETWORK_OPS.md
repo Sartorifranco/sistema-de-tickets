@@ -98,6 +98,18 @@ Usan el campo `accion` (no `op`). **Silenciar no está disponible.** El ticket a
 - **Éxito al navegador:** `{ ok: true, msg }` para estado/reavisar; `{ ok: true, detalle }` para detalle (cuerpo del panel **sin** `ok` ni `code`). El formato exacto de éxito del panel **está a confirmar en la prueba en vivo**; hoy se trata como éxito HTTP 2xx con `ok !== false`.
 - **Auditoría:** `network_ops_alerta_estado` (id, estado, si hubo notas sí/no, silenciar: alcance o no, resultado) y `network_ops_alerta_reavisar` (id, resultado). `detalle` no se registra.
 
+## Acciones de red (red_buscar, switch, red_equipo)
+
+| Panel | Ruta tickets | Body navegador | Límite/min |
+|---|---|---|---|
+| `red_buscar` | `POST /api/network-ops/acciones/red-buscar` | `{ q }` (2–100) o `{ mac }`, uno solo | 30 |
+| `switch` | `POST /api/network-ops/acciones/switch` | `{ mac, sitio? }` (sitio por defecto `Bacar`) | 10 |
+| `red_equipo` | `POST /api/network-ops/acciones/red-equipo` | `{ id, vigilado?, nota? }` (nota hasta 300; `""` la borra). **No se manda `nombre`.** | 10 |
+
+- `red_buscar` y `switch` responden `{ ok, data }` (cuerpo del panel sin `ok`/`code`); `red_equipo` `{ ok, msg }`.
+- Pantallas: buscador arriba en Red; en la ficha del equipo historial "Dónde estuvo conectado" (salvo switch/AP/router, se cachea por MAC), casilla "Avisar si se cae", botón "Nota" y "Ver puertos" (switch en línea, en Red → Cable).
+- Auditoría: solo `network_ops_red_equipo` (id, vigilado, nota sí/no, resultado; sin el texto).
+
 ## Avisos que abren tickets (etapa 2)
 
 

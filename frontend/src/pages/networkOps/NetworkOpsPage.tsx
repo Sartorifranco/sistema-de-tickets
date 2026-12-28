@@ -289,6 +289,7 @@ const NetworkOpsPage: React.FC = () => {
                                     wifiLoading={isLoading && !wifi}
                                     openIds={openIds}
                                     onToggleOpen={onToggleOpen}
+                                    onRefresh={actualizar}
                                 />
                             )}
                             {tab === 'vpn' && <VpnTab resumen={resumen} />}
