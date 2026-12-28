@@ -309,6 +309,7 @@ const NetworkOpsPage: React.FC = () => {
                                     resumen={resumen}
                                     openIds={openIds}
                                     onToggleOpen={onToggleOpen}
+                                    onRefresh={actualizar}
                                 />
                             )}
                             {tab === 'equipos' && (

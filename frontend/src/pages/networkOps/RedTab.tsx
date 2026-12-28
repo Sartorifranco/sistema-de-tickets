@@ -213,6 +213,7 @@ const RedTab: React.FC<Props> = ({
                 openIds={openIds}
                 onToggleOpen={onToggleOpen}
                 onBack={() => goSub('')}
+                onRefresh={onRefresh}
             />
         );
     }

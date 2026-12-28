@@ -135,6 +135,12 @@ Usan el campo `accion` (no `op`). **Silenciar no está disponible.** El ticket a
 - Auditoría: `network_ops_telefono_guardar` (interno), `network_ops_incidente_abrir` (tipo, gravedad, codigo), `network_ops_incidente_guardar` (codigo, estado, evento), `network_ops_nombrar` (cantidad), `network_ops_conocimiento_quitar` (id), más `resultado`. Sin textos libres.
 - Siguen deshabilitadas las órdenes a PCs, autorizaciones, bloqueos, VPN, Wi-Fi (salvo código nuevo), categorías y usuarios. Esos botones se ven con el texto "Disponible en una próxima etapa".
 
+## Wi-Fi y bloqueos
+
+- `POST /api/network-ops/acciones/wifi` `{ op, ... }` con `op` en bloquear, desbloquear, limite, autorizar, quitar, desconectar, filtro, aprobar, rechazar (`codigo_nuevo` sigue por `/acciones/wifi-codigo`). Responde `{ ok, msg, data }`. 15/min.
+- `POST /api/network-ops/acciones/desbloquear` `{ id, ip, agente, agente_id }` (orden al equipo) y `POST /api/network-ops/acciones/bloqueo` `{ id, ip, agente, notas? }` (marcar desbloqueado a mano). 15/min.
+- Confirmaciones con los textos del panel. Auditoría `network_ops_wifi_<op>`, `network_ops_desbloquear`, `network_ops_bloqueo` sin nombres libres ni notas.
+
 ## Avisos que abren tickets (etapa 2)
 
 

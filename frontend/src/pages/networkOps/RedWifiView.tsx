@@ -1,8 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { toast } from 'react-toastify';
+import api from '../../config/axiosConfig';
+import { clInput } from '../../utils/cleanLightUi';
 import RedWifiSerie from './RedWifiSerie';
 import WifiCodigoModal from './WifiCodigoModal';
-import type { WifiConsumo, WifiConsumoTop, WifiData } from './types';
+import type {
+    WifiConsumo,
+    WifiConsumoTop,
+    WifiData,
+    WifiLimite,
+    WifiOtro,
+    WifiRed,
+} from './types';
 import {
     btnPrimary,
     btnSecondary,
@@ -14,13 +24,12 @@ import {
     KvDt,
     KvList,
     muted,
-    noteFooter,
     pillBase,
     sectionTitle,
     StatusDot,
     SubCab,
 } from './ui';
-import { ACTIONS_FOOTER, formatFecha, formatMbps, limTxt } from './utils';
+import { extractErrorMessage, formatFecha, formatMbps, limTxt, macConSeparadores } from './utils';
 
 interface Props {
     wifi: WifiData | null;
@@ -28,14 +37,32 @@ interface Props {
     openIds: Record<string, boolean>;
     onToggleOpen: (id: string, open: boolean) => void;
     onBack: () => void;
+    onRefresh?: () => void;
 }
 
 type OrdMode = 'ahora' | 'total';
+type LimTipo = 'cliente' | 'red';
+
+interface WifiOpBody {
+    op: string;
+    ssid?: string;
+    mac?: string;
+    id?: number;
+    nombre?: string;
+    bajada?: number;
+    subida?: number;
+    tipo?: LimTipo;
+    on?: boolean;
+}
 
 function eqOrdenados(top: WifiConsumoTop[], ord: OrdMode): WifiConsumoTop[] {
     return top.slice().sort((a, b) =>
         ord === 'total' ? b.gb - a.gb : b.mbps - a.mbps || b.gb - a.gb
     );
+}
+
+function limLbl(v: number): string {
+    return v ? `${v} Mbps` : 'Sin límite';
 }
 
 const RedWifiView: React.FC<Props> = ({
@@ -44,15 +71,114 @@ const RedWifiView: React.FC<Props> = ({
     openIds,
     onToggleOpen,
     onBack,
+    onRefresh,
 }) => {
     const [eqOrd, setEqOrd] = useState<Record<string, OrdMode>>({});
     const [eqTodos, setEqTodos] = useState<Record<string, boolean>>({});
     const [codigoModalOpen, setCodigoModalOpen] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [nuevoSsid, setNuevoSsid] = useState('');
+    const [nuevoMac, setNuevoMac] = useState('');
+    const [nuevoNombre, setNuevoNombre] = useState('');
 
     const consumo = wifi?.consumo || [];
     const redes = wifi?.redes || [];
     const bloqueados = wifi?.bloqueados || [];
     const pendientes = wifi?.pendientes || [];
+    const otros = wifi?.otros || [];
+
+    const ssidNuevo = nuevoSsid || redes[0]?.ssid || '';
+
+    const wifiOp = async (body: WifiOpBody, conf?: string) => {
+        if (busy) return;
+        if (conf && !window.confirm(conf)) return;
+        setBusy(true);
+        try {
+            const res = await api.post<{ ok?: boolean; msg?: string }>(
+                '/api/network-ops/acciones/wifi',
+                body
+            );
+            toast.success(res.data?.msg || 'Listo');
+            onRefresh?.();
+        } catch (err) {
+            toast.error(extractErrorMessage(err));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleAutorizar = (r: WifiRed, c: { mac: string; nombre: string }) => {
+        const n = window.prompt(
+            `Nombre para identificarlo en ${r.ssid} (ej. CAM Depósito):`,
+            c.nombre === c.mac ? '' : c.nombre
+        );
+        if (n === null) return;
+        void wifiOp({
+            op: 'autorizar',
+            ssid: r.ssid,
+            mac: c.mac,
+            nombre: n.trim() || c.nombre,
+        });
+    };
+
+    const handleDesconectarSinAut = (r: WifiRed, c: { mac: string; nombre: string }) => {
+        void wifiOp(
+            { op: 'desconectar', ssid: r.ssid, mac: c.mac, nombre: c.nombre },
+            `¿Desconectar ${c.nombre} de ${r.ssid}?${
+                r.filtro
+                    ? ''
+                    : '\n\nOjo: la red no tiene el filtro activo, así que puede volver a conectarse.'
+            }`
+        );
+    };
+
+    const handleQuitar = (
+        r: WifiRed,
+        a: { mac: string; nombre: string; conectado: boolean }
+    ) => {
+        void wifiOp(
+            { op: 'quitar', ssid: r.ssid, mac: a.mac, nombre: a.nombre },
+            `¿Quitar la autorización de ${a.nombre} en ${r.ssid}?${
+                r.filtro && a.conectado ? '\n\nSe va a desconectar y no podrá volver a entrar.' : ''
+            }`
+        );
+    };
+
+    const handleFiltro = (r: WifiRed, on: boolean) => {
+        const n = r.sin_autorizar.length;
+        void wifiOp(
+            { op: 'filtro', ssid: r.ssid, on },
+            on
+                ? `¿Activar "solo autorizados" en ${r.ssid}?\n\nSolo podrán conectarse los ${r.autorizados.length} equipos de la lista.${
+                      n ? ` Los ${n} conectados sin autorización se van a desconectar.` : ''
+                  }`
+                : `¿Desactivar el filtro en ${r.ssid}?\n\nPodrá conectarse cualquiera que tenga la clave.`
+        );
+    };
+
+    const handleNuevo = () => {
+        const m = nuevoMac.trim();
+        const n = nuevoNombre.trim();
+        if (!m) {
+            toast.error('Falta la MAC');
+            return;
+        }
+        if (!n) {
+            toast.error('Poné un nombre para identificarlo');
+            return;
+        }
+        const mac = macConSeparadores(m);
+        void wifiOp({ op: 'autorizar', ssid: ssidNuevo, mac, nombre: n });
+    };
+
+    const handleMacNuevo = (valor: string) => {
+        setNuevoMac(valor);
+        const m = valor.trim().toUpperCase();
+        const o = otros.find((x) => String(x.mac || '').toUpperCase() === m);
+        if (o && !nuevoNombre) {
+            setNuevoNombre(o.nombre === o.mac ? '' : o.nombre);
+        }
+    };
 
     if (wifiLoading && !wifi) {
         return (
@@ -76,11 +202,14 @@ const RedWifiView: React.FC<Props> = ({
         <div>
             <SubCab title="Wi-Fi" onBack={onBack} />
 
+            {busy ? <p className={`${muted} mb-3`}>Aplicando en Omada…</p> : null}
+
             <div className="mb-4">
                 <button
                     type="button"
                     className={btnPrimary}
                     onClick={() => setCodigoModalOpen(true)}
+                    disabled={busy}
                 >
                     Generar código de Wi-Fi
                 </button>
@@ -135,7 +264,7 @@ const RedWifiView: React.FC<Props> = ({
                     {pendientes.map((p) => (
                         <div
                             key={p.id || `${p.mac}-${p.fecha}`}
-                            className="mt-2 border-t border-gray-100 pt-2"
+                            className="mt-2 flex flex-wrap items-start justify-between gap-2 border-t border-gray-100 pt-2"
                         >
                             <div>
                                 <b className="text-sm text-gray-900">{p.nombre}</b>
@@ -148,6 +277,46 @@ const RedWifiView: React.FC<Props> = ({
                                     {p.detalle ? <br /> : null}
                                     {p.mac} · {p.ssid} · {formatFecha(p.fecha)}
                                 </span>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                                <button
+                                    type="button"
+                                    className={btnPrimary}
+                                    disabled={busy}
+                                    onClick={() =>
+                                        void wifiOp(
+                                            {
+                                                op: 'aprobar',
+                                                id: p.id,
+                                                mac: p.mac,
+                                                ssid: p.ssid,
+                                                nombre: p.nombre,
+                                            },
+                                            `¿Aprobar a ${p.nombre}? Va a tener internet en ${p.ssid}.`
+                                        )
+                                    }
+                                >
+                                    Aprobar
+                                </button>
+                                <button
+                                    type="button"
+                                    className={btnSecondary}
+                                    disabled={busy}
+                                    onClick={() =>
+                                        void wifiOp(
+                                            {
+                                                op: 'rechazar',
+                                                id: p.id,
+                                                mac: p.mac,
+                                                ssid: p.ssid,
+                                                nombre: p.nombre,
+                                            },
+                                            `¿Rechazar el registro de ${p.nombre}? No va a tener internet.`
+                                        )
+                                    }
+                                >
+                                    Rechazar
+                                </button>
                             </div>
                         </div>
                     ))}
@@ -165,6 +334,8 @@ const RedWifiView: React.FC<Props> = ({
                     onOrd={(o) => setEqOrd((prev) => ({ ...prev, [c.ssid]: o }))}
                     verTodos={!!eqTodos[c.ssid]}
                     onVerTodos={() => setEqTodos((prev) => ({ ...prev, [c.ssid]: true }))}
+                    busy={busy}
+                    onWifiOp={wifiOp}
                 />
             ))}
 
@@ -179,7 +350,7 @@ const RedWifiView: React.FC<Props> = ({
                                 <b className="text-sm text-gray-900">{r.ssid}</b>{' '}
                                 <span className={muted}>· {r.uso}</span>
                             </div>
-                            <div>
+                            <div className="flex flex-wrap items-center gap-2">
                                 {r.filtro ? (
                                     <span className={`${pillBase} bg-emerald-100 text-emerald-700`}>
                                         Solo autorizados
@@ -189,6 +360,14 @@ const RedWifiView: React.FC<Props> = ({
                                         Entra cualquiera con la clave
                                     </span>
                                 )}
+                                <button
+                                    type="button"
+                                    className={btnSecondary}
+                                    disabled={busy}
+                                    onClick={() => handleFiltro(r, !r.filtro)}
+                                >
+                                    {r.filtro ? 'Desactivar filtro' : 'Activar: solo autorizados'}
+                                </button>
                             </div>
                         </div>
 
@@ -200,7 +379,7 @@ const RedWifiView: React.FC<Props> = ({
                                 {r.sin_autorizar.map((c) => (
                                     <div
                                         key={c.mac}
-                                        className="border-t border-gray-100 py-2"
+                                        className="flex flex-wrap items-start justify-between gap-2 border-t border-gray-100 py-2"
                                     >
                                         <div>
                                             <b className="text-sm text-gray-900">{c.nombre}</b>
@@ -212,6 +391,24 @@ const RedWifiView: React.FC<Props> = ({
                                                 {c.host ? ` · se presenta como ${c.host}` : ''}
                                                 {c.sin_nombre ? ' · no envía nombre' : ''}
                                             </span>
+                                        </div>
+                                        <div className="flex flex-wrap gap-2">
+                                            <button
+                                                type="button"
+                                                className={btnPrimary}
+                                                disabled={busy}
+                                                onClick={() => handleAutorizar(r, c)}
+                                            >
+                                                Autorizar
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className={btnSecondary}
+                                                disabled={busy}
+                                                onClick={() => handleDesconectarSinAut(r, c)}
+                                            >
+                                                Desconectar
+                                            </button>
                                         </div>
                                     </div>
                                 ))}
@@ -243,27 +440,95 @@ const RedWifiView: React.FC<Props> = ({
                             {r.autorizados.map((a) => (
                                 <div
                                     key={a.mac}
-                                    className="flex items-start gap-2 border-t border-gray-100 py-2"
+                                    className="flex flex-wrap items-start justify-between gap-2 border-t border-gray-100 py-2"
                                 >
-                                    <StatusDot
-                                        tone={a.conectado ? 'ok' : 'gris'}
-                                        className="mt-1.5"
-                                    />
-                                    <div>
-                                        <b className="text-sm text-gray-900">{a.nombre}</b>
-                                        <br />
-                                        <span className={muted}>
-                                            {a.mac}
-                                            {a.ip && a.conectado ? ` · ${a.ip}` : ''}
-                                            {a.en_otra ? ` · ahora en ${a.en_otra}` : ''}
-                                        </span>
+                                    <div className="flex items-start gap-2">
+                                        <StatusDot
+                                            tone={a.conectado ? 'ok' : 'gris'}
+                                            className="mt-1.5"
+                                        />
+                                        <div>
+                                            <b className="text-sm text-gray-900">{a.nombre}</b>
+                                            <br />
+                                            <span className={muted}>
+                                                {a.mac}
+                                                {a.ip && a.conectado ? ` · ${a.ip}` : ''}
+                                                {a.en_otra ? ` · ahora en ${a.en_otra}` : ''}
+                                            </span>
+                                        </div>
                                     </div>
+                                    <button
+                                        type="button"
+                                        className={btnSecondary}
+                                        disabled={busy}
+                                        onClick={() => handleQuitar(r, a)}
+                                    >
+                                        Quitar
+                                    </button>
                                 </div>
                             ))}
                         </details>
                     </div>
                 );
             })}
+
+            {redes.length ? (
+                <div className={`${clCard} mb-3 overflow-hidden p-4`}>
+                    <b className="text-sm text-gray-900">Autorizar un equipo</b>
+                    <p className={`${muted} mt-1`}>
+                        Cámara nueva: cargala acá antes de conectarla (la MAC está en la etiqueta
+                        del equipo). También podés elegir un equipo que hoy está en otra red Wi-Fi.
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                        <select
+                            className={`${clInput} w-full sm:w-auto sm:min-w-[10rem]`}
+                            value={ssidNuevo}
+                            onChange={(e) => setNuevoSsid(e.target.value)}
+                            disabled={busy}
+                            aria-label="Red Wi-Fi"
+                        >
+                            {redes.map((r) => (
+                                <option key={r.ssid} value={r.ssid}>
+                                    {r.ssid}
+                                </option>
+                            ))}
+                        </select>
+                        <input
+                            className={`${clInput} w-full sm:w-auto sm:min-w-[12rem]`}
+                            list="wfotros"
+                            placeholder="MAC: AA-BB-CC-DD-EE-FF"
+                            value={nuevoMac}
+                            onChange={(e) => handleMacNuevo(e.target.value)}
+                            disabled={busy}
+                            aria-label="MAC"
+                        />
+                        <input
+                            className={`${clInput} w-full sm:w-auto sm:min-w-[12rem]`}
+                            maxLength={32}
+                            placeholder="Nombre (ej. CAM Depósito)"
+                            value={nuevoNombre}
+                            onChange={(e) => setNuevoNombre(e.target.value)}
+                            disabled={busy}
+                            aria-label="Nombre"
+                        />
+                        <button
+                            type="button"
+                            className={btnPrimary}
+                            disabled={busy}
+                            onClick={handleNuevo}
+                        >
+                            Autorizar
+                        </button>
+                    </div>
+                    <datalist id="wfotros">
+                        {otros.map((o: WifiOtro) => (
+                            <option key={`${o.mac}-${o.ssid}`} value={o.mac}>
+                                {`${o.nombre} · ${o.ssid}`}
+                            </option>
+                        ))}
+                    </datalist>
+                </div>
+            ) : null}
 
             <CollapsibleSection
                 id="secbloq"
@@ -274,7 +539,10 @@ const RedWifiView: React.FC<Props> = ({
             >
                 {bloqueados.length ? (
                     bloqueados.map((b) => (
-                        <div key={b.mac} className="border-t border-gray-100 py-2 first:border-0">
+                        <div
+                            key={b.mac}
+                            className="flex flex-wrap items-start justify-between gap-2 border-t border-gray-100 py-2 first:border-0"
+                        >
                             <div>
                                 <b className="text-sm text-gray-900">{b.nombre || 'Sin nombre'}</b>
                                 <br />
@@ -285,14 +553,29 @@ const RedWifiView: React.FC<Props> = ({
                                         : ''}
                                 </span>
                             </div>
+                            <button
+                                type="button"
+                                className={btnSecondary}
+                                disabled={busy}
+                                onClick={() =>
+                                    void wifiOp(
+                                        {
+                                            op: 'desbloquear',
+                                            mac: b.mac,
+                                            nombre: b.nombre || b.mac,
+                                        },
+                                        `¿Desbloquear ${b.nombre || b.mac}?`
+                                    )
+                                }
+                            >
+                                Desbloquear
+                            </button>
                         </div>
                     ))
                 ) : (
                     <p className={muted}>No hay equipos bloqueados.</p>
                 )}
             </CollapsibleSection>
-
-            <p className={noteFooter}>{ACTIONS_FOOTER}</p>
         </div>
     );
 };
@@ -305,6 +588,8 @@ interface SsidProps {
     onOrd: (o: OrdMode) => void;
     verTodos: boolean;
     onVerTodos: () => void;
+    busy: boolean;
+    onWifiOp: (body: WifiOpBody, conf?: string) => Promise<void>;
 }
 
 const SsidSection: React.FC<SsidProps> = ({
@@ -315,12 +600,32 @@ const SsidSection: React.FC<SsidProps> = ({
     onOrd,
     verTodos,
     onVerTodos,
+    busy,
+    onWifiOp,
 }) => {
     const hay = c.muestras > 0;
     const lista = useMemo(() => eqOrdenados(c.top || [], ord), [c.top, ord]);
     const key = ord === 'total' ? 'gb' : 'mbps';
     const mx = Math.max(0.1, ...lista.map((e) => e[key]));
     const ver = verTodos ? lista : lista.slice(0, 15);
+
+    const handleDesc = (e: WifiConsumoTop) => {
+        void onWifiOp(
+            { op: 'desconectar', ssid: c.ssid, mac: e.mac, nombre: e.nombre },
+            `¿Sacar a ${e.nombre} de ${c.ssid}?${
+                e.reg && e.reg.vigente
+                    ? ' Se le quita el registro: para volver a navegar tiene que completar el formulario otra vez.'
+                    : ' Puede volver a conectarse si tiene la clave; para que no pueda, usá Bloquear.'
+            }`
+        );
+    };
+
+    const handleBloq = (e: WifiConsumoTop) => {
+        void onWifiOp(
+            { op: 'bloquear', ssid: c.ssid, mac: e.mac, nombre: e.nombre },
+            `¿Bloquear ${e.nombre}?\n\nNo va a poder conectarse a ninguna red Wi-Fi de la empresa hasta que lo desbloquees.`
+        );
+    };
 
     return (
         <details
@@ -424,7 +729,7 @@ const SsidSection: React.FC<SsidProps> = ({
                             return (
                                 <div
                                     key={e.mac}
-                                    className="mt-2 grid grid-cols-1 items-center gap-2 border-t border-gray-100 pt-2 sm:grid-cols-[minmax(0,1fr)_120px_4.5rem]"
+                                    className="mt-2 grid grid-cols-1 items-center gap-2 border-t border-gray-100 pt-2 sm:grid-cols-[minmax(0,1fr)_120px_4.5rem_auto]"
                                 >
                                     <div className="min-w-0">
                                         <b className="text-sm text-gray-900">
@@ -481,6 +786,26 @@ const SsidSection: React.FC<SsidProps> = ({
                                     <div className="text-right text-sm font-semibold tabular-nums text-gray-900">
                                         {key === 'gb' ? `${v} GB` : formatMbps(v)}
                                     </div>
+                                    <div className="flex flex-wrap justify-end gap-1">
+                                        <button
+                                            type="button"
+                                            className={btnSecondary}
+                                            title="Sacar de la red (en redes con formulario, le quita el registro)"
+                                            disabled={busy}
+                                            onClick={() => handleDesc(e)}
+                                        >
+                                            ✕
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={btnSecondary}
+                                            title="Bloquear en todo el Wi-Fi"
+                                            disabled={busy}
+                                            onClick={() => handleBloq(e)}
+                                        >
+                                            ⊘
+                                        </button>
+                                    </div>
                                 </div>
                             );
                         })}
@@ -497,8 +822,116 @@ const SsidSection: React.FC<SsidProps> = ({
                         ) : null}
                     </>
                 )}
+
+                <h4 className="mt-4 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Límite de velocidad
+                </h4>
+                <p className={muted}>
+                    Mové el control y tocá Aplicar. Todo a la izquierda = sin límite. Total
+                    disponible: RT02 600 Mbps (IPLAN + Starlink), RT01 1000 Mbps.
+                </p>
+                <LimiteForm
+                    key={`${c.ssid}-cliente-${c.lim_equipo?.propio}-${c.lim_equipo?.bajada}-${c.lim_equipo?.subida}`}
+                    ssid={c.ssid}
+                    tipo="cliente"
+                    limite={c.lim_equipo}
+                    titulo="Por equipo"
+                    max={100}
+                    busy={busy}
+                    onWifiOp={onWifiOp}
+                />
+                <LimiteForm
+                    key={`${c.ssid}-red-${c.lim_red?.propio}-${c.lim_red?.bajada}-${c.lim_red?.subida}`}
+                    ssid={c.ssid}
+                    tipo="red"
+                    limite={c.lim_red}
+                    titulo="Toda la red junta"
+                    max={600}
+                    busy={busy}
+                    onWifiOp={onWifiOp}
+                />
             </div>
         </details>
+    );
+};
+
+interface LimiteProps {
+    ssid: string;
+    tipo: LimTipo;
+    limite: WifiLimite;
+    titulo: string;
+    max: number;
+    busy: boolean;
+    onWifiOp: (body: WifiOpBody, conf?: string) => Promise<void>;
+}
+
+const LimiteForm: React.FC<LimiteProps> = ({
+    ssid,
+    tipo,
+    limite,
+    titulo,
+    max,
+    busy,
+    onWifiOp,
+}) => {
+    const inicialB = limite?.propio ? limite.bajada || 0 : 0;
+    const inicialS = limite?.propio ? limite.subida || 0 : 0;
+    const [bajada, setBajada] = useState(Math.min(max, inicialB));
+    const [subida, setSubida] = useState(Math.min(max, inicialS));
+    const step = max > 100 ? 5 : 1;
+    const que = tipo === 'red' ? 'toda la red' : 'cada equipo';
+
+    const aplicar = () => {
+        const b = Number(bajada) || 0;
+        const s = Number(subida) || 0;
+        void onWifiOp(
+            { op: 'limite', ssid, tipo, bajada: b, subida: s },
+            `¿Aplicar en ${ssid} para ${que}: ${b ? `${b} Mbps de bajada` : 'bajada sin límite'} y ${
+                s ? `${s} Mbps de subida` : 'subida sin límite'
+            }?`
+        );
+    };
+
+    return (
+        <div className="mt-3 rounded-xl border border-gray-100 bg-gray-50 p-3">
+            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                <b className="text-sm text-gray-900">{titulo}</b>
+                <span className={muted}>ahora: {limTxt(limite)}</span>
+            </div>
+            <label className="mb-2 flex flex-wrap items-center gap-2 text-sm text-gray-700">
+                <span className="w-20 shrink-0">↓ Bajada</span>
+                <input
+                    type="range"
+                    min={0}
+                    max={max}
+                    step={step}
+                    value={bajada}
+                    disabled={busy}
+                    onChange={(e) => setBajada(Number(e.target.value) || 0)}
+                    className="min-w-[8rem] flex-1"
+                />
+                <b className="w-24 text-right text-sm tabular-nums">{limLbl(bajada)}</b>
+            </label>
+            <label className="mb-2 flex flex-wrap items-center gap-2 text-sm text-gray-700">
+                <span className="w-20 shrink-0">↑ Subida</span>
+                <input
+                    type="range"
+                    min={0}
+                    max={max}
+                    step={step}
+                    value={subida}
+                    disabled={busy}
+                    onChange={(e) => setSubida(Number(e.target.value) || 0)}
+                    className="min-w-[8rem] flex-1"
+                />
+                <b className="w-24 text-right text-sm tabular-nums">{limLbl(subida)}</b>
+            </label>
+            <div className="text-right">
+                <button type="button" className={btnPrimary} disabled={busy} onClick={aplicar}>
+                    Aplicar
+                </button>
+            </div>
+        </div>
     );
 };
 

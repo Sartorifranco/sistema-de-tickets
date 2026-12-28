@@ -17,6 +17,9 @@ const {
     postIncidenteGuardar,
     postNombrar,
     postConocimientoQuitar,
+    postWifiAccion,
+    postDesbloquear,
+    postBloqueo,
 } = require('../controllers/networkOpsController');
 const { authenticateToken, authorizeAccess } = require('../middleware/authMiddleware');
 const { requireInternalNetwork } = require('../middleware/internalNetworkMiddleware');
@@ -127,6 +130,27 @@ router.post(
     staffNetworkOps,
     requireMfaSession,
     postConocimientoQuitar
+);
+router.post(
+    '/acciones/wifi',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postWifiAccion
+);
+router.post(
+    '/acciones/desbloquear',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postDesbloquear
+);
+router.post(
+    '/acciones/bloqueo',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postBloqueo
 );
 
 router.get('/:recurso', authenticateToken, staffNetworkOps, requireMfaSession, getNetworkOpsResource);
