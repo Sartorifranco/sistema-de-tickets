@@ -34,9 +34,25 @@ const ALLOWED_PANEL_ACCIONES = Object.freeze([
     'incidente_guardar',
     'nombrar',
     'conocimiento_quitar',
+    'wifi',
+    'bloqueo',
+    'desbloquear',
     ...PANEL_LECTURAS,
 ]);
 const ACCIONES_CON_ID = Object.freeze(['alerta', 'detalle', 'alerta_reavisar', 'red_equipo']);
+/** Ops de `wifi` habilitadas en esta ruta. `codigo_nuevo` sigue por `/acciones/wifi-codigo`. */
+const WIFI_OPS = Object.freeze([
+    'bloquear',
+    'desbloquear',
+    'limite',
+    'autorizar',
+    'quitar',
+    'desconectar',
+    'filtro',
+    'aprobar',
+    'rechazar',
+]);
+const MSG_OPERACION_INVALIDA = 'Operación inválida';
 const ALERTA_ESTADOS = Object.freeze(['Nueva', 'En revisión', 'Resuelta', 'Falso positivo']);
 
 const USUARIO_MAX = 60;
@@ -94,6 +110,12 @@ const NOMBRAR_MIN = 1;
 const NOMBRAR_MAX = 200;
 const NOMBRAR_NOMBRE_MAX = 60;
 const CONOCIMIENTO_TEXTO_MAX = 300;
+const WIFI_NOMBRE_MAX = 80;
+const WIFI_LIMITE_MAX = 10000;
+const WIFI_TIPOS_LIMITE = Object.freeze(['cliente', 'red']);
+const AGENTE_MAX = 80;
+const AGENTE_ID_RE = /^[A-Za-z0-9_-]{1,20}$/;
+const BLOQUEO_NOTAS_MAX = 300;
 const NETWORK_OPS_ROLES = Object.freeze(['supervisor', 'administrador']);
 const ACTION_RATE_LIMIT = 3;
 const ACTION_RATE_WINDOW_MS = 60_000;
@@ -112,6 +134,9 @@ const PANEL_ACCION_RATE_LIMITS = Object.freeze({
     incidente_guardar: 15,
     nombrar: 15,
     conocimiento_quitar: 15,
+    wifi: 15,
+    bloqueo: 15,
+    desbloquear: 15,
     equipos: 6,
     telefonos_leer: 20,
     incidentes_leer: 20,
@@ -656,6 +681,198 @@ function validateConocimientoQuitar(payload) {
     });
     if (!textoCheck.ok) return textoCheck;
     return { ok: true, id: idCheck.id, texto: textoCheck.value };
+}
+
+/**
+ * Entero en rango. Acepta número o texto numérico.
+ * @param {unknown} value
+ * @param {string} campo
+ * @param {number} min
+ * @param {number} max
+ * @returns {{ ok: true, value: number } | { ok: false, message: string }}
+ */
+function validateEnteroRango(value, campo, min, max) {
+    let n = value;
+    if (typeof n === 'string' && /^-?\d+$/.test(n.trim())) {
+        n = Number(n.trim());
+    }
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < min || n > max) {
+        return { ok: false, message: `${campo} debe ser un entero entre ${min} y ${max}.` };
+    }
+    return { ok: true, value: n };
+}
+
+/**
+ * IPv4: cuatro octetos 0–255.
+ * @param {unknown} ip
+ * @returns {{ ok: true, ip: string } | { ok: false, message: string }}
+ */
+function validateIpv4(ip) {
+    if (typeof ip !== 'string') {
+        return { ok: false, message: 'IP inválida.' };
+    }
+    const t = ip.trim();
+    const partes = t.split('.');
+    if (partes.length !== 4) {
+        return { ok: false, message: 'IP inválida.' };
+    }
+    for (let i = 0; i < partes.length; i += 1) {
+        const p = partes[i];
+        if (!/^\d{1,3}$/.test(p)) {
+            return { ok: false, message: 'IP inválida.' };
+        }
+        const n = Number(p);
+        if (n > 255) {
+            return { ok: false, message: 'IP inválida.' };
+        }
+    }
+    return { ok: true, ip: t };
+}
+
+/**
+ * Nombre libre de Wi-Fi: opcional, hasta 80, sin controles.
+ * @param {unknown} nombre
+ * @returns {{ ok: true, nombre: string } | { ok: false, message: string }}
+ */
+function validateWifiNombre(nombre) {
+    const check = validateTextoCampo(nombre, { campo: 'nombre', max: WIFI_NOMBRE_MAX });
+    if (!check.ok) return check;
+    return { ok: true, nombre: check.value };
+}
+
+/**
+ * Acción wifi. Valida solo los campos que usa el panel en cada op.
+ * @param {object} payload
+ * @returns {{ ok: true, op: string, campos: Record<string, unknown> } | { ok: false, message: string }}
+ */
+function validateWifiAccion(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    const op = src.op;
+    if (typeof op !== 'string' || !WIFI_OPS.includes(op)) {
+        return { ok: false, message: MSG_OPERACION_INVALIDA };
+    }
+
+    /** @type {Record<string, unknown>} */
+    const campos = {};
+
+    if (op === 'bloquear' || op === 'autorizar' || op === 'quitar' || op === 'desconectar') {
+        const ssidCheck = validateSsid(src.ssid);
+        if (!ssidCheck.ok) return ssidCheck;
+        const macCheck = validateMac(src.mac);
+        if (!macCheck.ok) return macCheck;
+        const nomCheck = validateWifiNombre(src.nombre);
+        if (!nomCheck.ok) return nomCheck;
+        campos.ssid = ssidCheck.ssid;
+        campos.mac = macCheck.mac;
+        campos.nombre = nomCheck.nombre;
+        return { ok: true, op, campos };
+    }
+
+    if (op === 'desbloquear') {
+        const macCheck = validateMac(src.mac);
+        if (!macCheck.ok) return macCheck;
+        const nomCheck = validateWifiNombre(src.nombre);
+        if (!nomCheck.ok) return nomCheck;
+        campos.mac = macCheck.mac;
+        campos.nombre = nomCheck.nombre;
+        return { ok: true, op, campos };
+    }
+
+    if (op === 'limite') {
+        const ssidCheck = validateSsid(src.ssid);
+        if (!ssidCheck.ok) return ssidCheck;
+        if (typeof src.tipo !== 'string' || !WIFI_TIPOS_LIMITE.includes(src.tipo)) {
+            return { ok: false, message: 'tipo debe ser cliente o red.' };
+        }
+        const bajadaCheck = validateEnteroRango(src.bajada, 'bajada', 0, WIFI_LIMITE_MAX);
+        if (!bajadaCheck.ok) return bajadaCheck;
+        const subidaCheck = validateEnteroRango(src.subida, 'subida', 0, WIFI_LIMITE_MAX);
+        if (!subidaCheck.ok) return subidaCheck;
+        campos.ssid = ssidCheck.ssid;
+        campos.tipo = src.tipo;
+        campos.bajada = bajadaCheck.value;
+        campos.subida = subidaCheck.value;
+        return { ok: true, op, campos };
+    }
+
+    if (op === 'filtro') {
+        const ssidCheck = validateSsid(src.ssid);
+        if (!ssidCheck.ok) return ssidCheck;
+        if (typeof src.on !== 'boolean') {
+            return { ok: false, message: 'on debe ser verdadero o falso.' };
+        }
+        campos.ssid = ssidCheck.ssid;
+        campos.on = src.on;
+        return { ok: true, op, campos };
+    }
+
+    // aprobar / rechazar
+    const idCheck = validateAlertaId(src.id);
+    if (!idCheck.ok) return idCheck;
+    const ssidCheck = validateSsid(src.ssid);
+    if (!ssidCheck.ok) return ssidCheck;
+    const macCheck = validateMac(src.mac);
+    if (!macCheck.ok) return macCheck;
+    const nomCheck = validateWifiNombre(src.nombre);
+    if (!nomCheck.ok) return nomCheck;
+    campos.id = idCheck.id;
+    campos.ssid = ssidCheck.ssid;
+    campos.mac = macCheck.mac;
+    campos.nombre = nomCheck.nombre;
+    return { ok: true, op, campos };
+}
+
+/**
+ * Desbloquear una IP en el firewall de un equipo.
+ * @param {object} payload
+ * @returns {{ ok: true, id: number, ip: string, agente: string, agente_id: string } | { ok: false, message: string }}
+ */
+function validateDesbloquear(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    const idCheck = validateAlertaId(src.id);
+    if (!idCheck.ok) return idCheck;
+    const ipCheck = validateIpv4(src.ip);
+    if (!ipCheck.ok) return ipCheck;
+    const agenteCheck = validateTextoCampo(src.agente, { campo: 'agente', max: AGENTE_MAX });
+    if (!agenteCheck.ok) return agenteCheck;
+    if (typeof src.agente_id !== 'string' || !AGENTE_ID_RE.test(src.agente_id.trim())) {
+        return { ok: false, message: 'agente_id inválido.' };
+    }
+    return {
+        ok: true,
+        id: idCheck.id,
+        ip: ipCheck.ip,
+        agente: agenteCheck.value,
+        agente_id: src.agente_id.trim(),
+    };
+}
+
+/**
+ * Marcar un bloqueo como desbloqueado a mano.
+ * @param {object} payload
+ * @returns {{ ok: true, id: number, ip: string, agente: string, notas: string } | { ok: false, message: string }}
+ */
+function validateBloqueo(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    const idCheck = validateAlertaId(src.id);
+    if (!idCheck.ok) return idCheck;
+    const ipCheck = validateIpv4(src.ip);
+    if (!ipCheck.ok) return ipCheck;
+    const agenteCheck = validateTextoCampo(src.agente, { campo: 'agente', max: AGENTE_MAX });
+    if (!agenteCheck.ok) return agenteCheck;
+    const notasCheck = validateTextoCampo(src.notas, {
+        campo: 'notas',
+        max: BLOQUEO_NOTAS_MAX,
+        allowNewline: true,
+    });
+    if (!notasCheck.ok) return notasCheck;
+    return {
+        ok: true,
+        id: idCheck.id,
+        ip: ipCheck.ip,
+        agente: agenteCheck.value,
+        notas: notasCheck.value,
+    };
 }
 
 /**
@@ -1308,6 +1525,46 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
         bodyOut.texto = conCheck.texto;
     }
 
+    if (accionKey === 'wifi') {
+        const wifiCheck = validateWifiAccion(payload);
+        if (!wifiCheck.ok) {
+            const err = new Error(wifiCheck.message);
+            err.code = 'INVALID_WIFI';
+            err.statusCode = 400;
+            throw err;
+        }
+        bodyOut.op = wifiCheck.op;
+        Object.assign(bodyOut, wifiCheck.campos);
+    }
+
+    if (accionKey === 'desbloquear') {
+        const desCheck = validateDesbloquear(payload);
+        if (!desCheck.ok) {
+            const err = new Error(desCheck.message);
+            err.code = 'INVALID_DESBLOQUEAR';
+            err.statusCode = 400;
+            throw err;
+        }
+        bodyOut.id = desCheck.id;
+        bodyOut.ip = desCheck.ip;
+        bodyOut.agente = desCheck.agente;
+        bodyOut.agente_id = desCheck.agente_id;
+    }
+
+    if (accionKey === 'bloqueo') {
+        const bloqCheck = validateBloqueo(payload);
+        if (!bloqCheck.ok) {
+            const err = new Error(bloqCheck.message);
+            err.code = 'INVALID_BLOQUEO';
+            err.statusCode = 400;
+            throw err;
+        }
+        bodyOut.id = bloqCheck.id;
+        bodyOut.ip = bloqCheck.ip;
+        bodyOut.agente = bloqCheck.agente;
+        bodyOut.notas = bloqCheck.notas;
+    }
+
     const token = getApiToken();
     if (!token) {
         const err = new Error(
@@ -1402,6 +1659,14 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
             return { ok: true, data: unwrapPanelData(body) };
         }
 
+        if (accionKey === 'wifi') {
+            return {
+                ok: true,
+                msg: (body && typeof body.msg === 'string' && body.msg) || 'Listo',
+                data: unwrapPanelData(body),
+            };
+        }
+
         return {
             ok: true,
             msg: (body && typeof body.msg === 'string' && body.msg) || 'Listo',
@@ -1451,6 +1716,12 @@ module.exports = {
     validateIncidenteGuardar,
     validateNombrar,
     validateConocimientoQuitar,
+    validateWifiAccion,
+    validateDesbloquear,
+    validateBloqueo,
+    validateIpv4,
+    WIFI_OPS,
+    MSG_OPERACION_INVALIDA,
     resolveNetworkOpsRol,
     MSG_NOTAS_CIERRE,
     MSG_SILENCIAR_NOTAS,

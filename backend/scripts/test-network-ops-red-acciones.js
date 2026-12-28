@@ -79,7 +79,7 @@ async function main() {
         assert(ALLOWED_PANEL_ACCIONES.includes('switch'), 'switch en lista');
         assert(ALLOWED_PANEL_ACCIONES.includes('red_equipo'), 'red_equipo en lista');
         assert(isAllowedPanelAccion('red_buscar') === true, 'red_buscar permitida');
-        assert(isAllowedPanelAccion('wifi') === false, 'wifi no permitida');
+        assert(isAllowedPanelAccion('wifi') === true, 'wifi permitida');
         console.log('OK whitelist');
 
         section('Validación red_buscar');
@@ -398,7 +398,7 @@ async function main() {
             );
         }
         assert(isPanelLectura('red_buscar') === false, 'red_buscar no es lectura');
-        assert(isAllowedPanelAccion('wifi') === false, 'wifi sigue sin permitirse');
+        assert(isAllowedPanelAccion('vpn_alta') === false, 'vpn_alta sigue sin permitirse');
 
         panel = {
             status: 200,

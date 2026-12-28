@@ -78,10 +78,10 @@ Cualquier otra acción: 400 `Accion no permitida desde tickets: <accion>`. 429: 
 
 ### Habilitar lo que modifica (orden acordado con el usuario, 28/12)
 1. Sin tocar PCs: `telefono_guardar`, `incidente_abrir`, `incidente_guardar`, `nombrar`, `conocimiento_quitar`. **Programado (rama `feat/network-ops-acciones-sin-pc`).** `telefono_guardar` manda `tip` (como el código del panel), no `tipo`. Incidentes: antes de guardar se relee el incidente y se aplica solo el cambio.
-2. Wi-Fi y bloqueos (`wifi` op, `bloqueo`, `desbloquear`, `filtro_ya`, `prog_bloq_*`).
+2. Wi-Fi y bloqueos: `wifi` (bloquear, desbloquear, limite, autorizar, quitar, desconectar, filtro, aprobar, rechazar), `bloqueo`, `desbloquear`. **Programado (rama `feat/network-ops-wifi-bloqueos`).** `filtro_ya` pasa a la etapa 4 (Navegación) y `prog_bloq_*` a la 5 (órdenes a PCs, nivel 3).
 3. VPN (`vpn_alta`, `vpn_baja`).
-4. Navegación (`sitios`, `categoria`, `reglas`, `regla_nueva`, `regla_quitar`).
-5. Órdenes a PCs (aislar, reiniciar, apagar, cerrar sesión, procesos, desinstalar, cuarentena, mensajes, `autorizacion_resolver`): confirmación visible, `x-rol`, las prueba Mauro.
+4. Navegación (`sitios`, `categoria`, `reglas`, `regla_nueva`, `regla_quitar`, `filtro_ya`).
+5. Órdenes a PCs (`prog_bloq_*`, aislar, reiniciar, apagar, cerrar sesión, procesos, desinstalar, cuarentena, mensajes, `autorizacion_resolver`): confirmación visible, `x-rol`, las prueba Mauro.
 6. Configuración y Usuarios (solo administradores; Usuarios a confirmar con Mauro).
 
 ### Respuestas reales y significado de campos (28/12/2026)

@@ -89,10 +89,10 @@ async function main() {
             assert(ALLOWED_PANEL_ACCIONES.includes(acc), `${acc} en lista`);
             assert(isAllowedPanelAccion(acc) === true, `${acc} permitida`);
         }
-        assert(isAllowedPanelAccion('wifi') === false, 'wifi no permitida');
+        assert(isAllowedPanelAccion('wifi') === true, 'wifi permitida');
         assert(isAllowedPanelAccion('autorizacion_resolver') === false, 'autorizacion_resolver no permitida');
         assert(isAllowedPanelAccion('vpn_alta') === false, 'vpn_alta no permitida');
-        assert(isAllowedPanelAccion('bloqueo') === false, 'bloqueo no permitida');
+        assert(isAllowedPanelAccion('bloqueo') === true, 'bloqueo permitida');
         console.log('OK whitelist');
 
         section('Validación telefono_guardar');
@@ -426,14 +426,14 @@ async function main() {
         }
         assert(nombrarVacio, 'nombrar vacío debe fallar');
 
-        let wifi = false;
+        let vpn = false;
         try {
-            await runPanelAccion('wifi', { op: 'bloquear' }, 'admin');
+            await runPanelAccion('vpn_alta', { nombre: 'x' }, 'admin');
         } catch (err) {
-            wifi = true;
-            assert(err.statusCode === 400, 'wifi 400');
+            vpn = true;
+            assert(err.statusCode === 400, 'vpn_alta 400');
         }
-        assert(wifi, 'wifi sigue bloqueada');
+        assert(vpn, 'vpn_alta sigue bloqueada');
         console.log('OK validaciones locales');
 
         section('x-rol');

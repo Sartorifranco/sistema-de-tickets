@@ -19,6 +19,9 @@ const {
     validateIncidenteGuardar,
     validateNombrar,
     validateConocimientoQuitar,
+    validateWifiAccion,
+    validateDesbloquear,
+    validateBloqueo,
     resolveNetworkOpsRol,
     getBaseUrl,
     getApiToken,
@@ -1096,6 +1099,261 @@ const postConocimientoQuitar = asyncHandler(async (req, res) => {
     }
 });
 
+function auditWifiDetalle(check, resultado) {
+    /** @type {Record<string, unknown>} */
+    const detalle = { op: check.op, resultado };
+    if (check.campos.ssid != null) detalle.ssid = check.campos.ssid;
+    if (check.campos.mac != null) detalle.mac = check.campos.mac;
+    if (check.campos.id != null) detalle.id = check.campos.id;
+    return detalle;
+}
+
+/**
+ * @desc    Operación Wi-Fi (acción wifi en n8n, salvo codigo_nuevo)
+ * @route   POST /api/network-ops/acciones/wifi
+ */
+const postWifiAccion = asyncHandler(async (req, res) => {
+    const wifiCheck = validateWifiAccion(req.body);
+    if (!wifiCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_WIFI',
+            message: wifiCheck.message,
+        });
+    }
+
+    const { usuario, userId, username, userRole } = auditUser(req);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    const payload = { op: wifiCheck.op, ...wifiCheck.campos };
+
+    try {
+        const result = await runPanelAccion(
+            'wifi',
+            payload,
+            usuario,
+            resolveNetworkOpsRol(req.user)
+        );
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            `network_ops_wifi_${wifiCheck.op}`,
+            `Wi-Fi ${wifiCheck.op}`,
+            'network_ops',
+            null,
+            null,
+            auditWifiDetalle(wifiCheck, 'ok')
+        );
+
+        return res.status(200).json({
+            ok: true,
+            msg: result.msg || 'Listo',
+            data: result.data || {},
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            `network_ops_wifi_${wifiCheck.op}`,
+            `Wi-Fi ${wifiCheck.op} falló (${errorCode})`,
+            'network_ops',
+            null,
+            null,
+            auditWifiDetalle(wifiCheck, String(errorCode))
+        );
+
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al aplicar la operación de Wi-Fi.',
+        });
+    }
+});
+
+/**
+ * @desc    Desbloquear una IP en un equipo (acción desbloquear en n8n)
+ * @route   POST /api/network-ops/acciones/desbloquear
+ */
+const postDesbloquear = asyncHandler(async (req, res) => {
+    const desCheck = validateDesbloquear(req.body);
+    if (!desCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_DESBLOQUEAR',
+            message: desCheck.message,
+        });
+    }
+
+    const { usuario, userId, username, userRole } = auditUser(req);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    try {
+        const result = await runPanelAccion(
+            'desbloquear',
+            {
+                id: desCheck.id,
+                ip: desCheck.ip,
+                agente: desCheck.agente,
+                agente_id: desCheck.agente_id,
+            },
+            usuario,
+            resolveNetworkOpsRol(req.user)
+        );
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_desbloquear',
+            `Desbloquear ${desCheck.ip} en ${desCheck.agente}`,
+            'network_ops',
+            null,
+            null,
+            {
+                id: desCheck.id,
+                ip: desCheck.ip,
+                agente: desCheck.agente,
+                resultado: 'ok',
+            }
+        );
+
+        return res.status(200).json({
+            ok: true,
+            msg: result.msg || 'Listo',
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_desbloquear',
+            `Desbloquear ${desCheck.ip} falló (${errorCode})`,
+            'network_ops',
+            null,
+            null,
+            {
+                id: desCheck.id,
+                ip: desCheck.ip,
+                agente: desCheck.agente,
+                resultado: String(errorCode),
+            }
+        );
+
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al desbloquear la IP.',
+        });
+    }
+});
+
+/**
+ * @desc    Marcar un bloqueo como desbloqueado a mano (acción bloqueo en n8n)
+ * @route   POST /api/network-ops/acciones/bloqueo
+ */
+const postBloqueo = asyncHandler(async (req, res) => {
+    const bloqCheck = validateBloqueo(req.body);
+    if (!bloqCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_BLOQUEO',
+            message: bloqCheck.message,
+        });
+    }
+
+    const { usuario, userId, username, userRole } = auditUser(req);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    try {
+        const result = await runPanelAccion(
+            'bloqueo',
+            {
+                id: bloqCheck.id,
+                ip: bloqCheck.ip,
+                agente: bloqCheck.agente,
+                notas: bloqCheck.notas,
+            },
+            usuario,
+            resolveNetworkOpsRol(req.user)
+        );
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_bloqueo',
+            `Bloqueo #${bloqCheck.id} marcado como desbloqueado`,
+            'network_ops',
+            null,
+            null,
+            {
+                id: bloqCheck.id,
+                ip: bloqCheck.ip,
+                agente: bloqCheck.agente,
+                resultado: 'ok',
+            }
+        );
+
+        return res.status(200).json({
+            ok: true,
+            msg: result.msg || 'Listo',
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_bloqueo',
+            `Bloqueo #${bloqCheck.id} falló (${errorCode})`,
+            'network_ops',
+            null,
+            null,
+            {
+                id: bloqCheck.id,
+                ip: bloqCheck.ip,
+                agente: bloqCheck.agente,
+                resultado: String(errorCode),
+            }
+        );
+
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al marcar el bloqueo.',
+        });
+    }
+});
+
 module.exports = {
     getNetworkOpsAccess,
     getNetworkOpsResource,
@@ -1113,4 +1371,7 @@ module.exports = {
     postIncidenteGuardar,
     postNombrar,
     postConocimientoQuitar,
+    postWifiAccion,
+    postDesbloquear,
+    postBloqueo,
 };
