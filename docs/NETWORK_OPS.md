@@ -30,7 +30,7 @@ Módulo para el área IT. El frontend nunca habla con n8n: el backend en `192.16
 N8N_NETWORK_OPS_BASE_URL=http://192.168.0.8:5678/webhook/api/v1
 VICTOR_BRAVO_API_TOKEN=  # valor del archivo "API Victor Bravo - token tickets.txt" (también se acepta N8N_NETWORK_OPS_API_TOKEN)
 # N8N_NETWORK_OPS_ACCION_URL=http://192.168.0.8:5678/webhook/api/v1/accion
-# N8N_NETWORK_OPS_TIMEOUT_MS=12000
+# N8N_NETWORK_OPS_TIMEOUT_MS=30000   # por defecto 30 s (resumen y equipos tardan)
 # NETWORK_OPS_ALLOWED_CIDRS=192.168.0.0/16,10.0.0.0/8,10.8.0.0/24,172.16.0.0/12
 # NETWORK_OPS_TRUSTED_PROXIES=   # solo si Caddy corre en otra máquina
 # VICTOR_BRAVO_ALLOWED_IPS=192.168.0.8   # IPs para el endpoint entrante de estado (sin proxy)

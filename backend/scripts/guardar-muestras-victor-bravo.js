@@ -138,7 +138,7 @@ async function consultarAccion(cuerpo) {
     const token = getApiToken();
     if (!token) throw new Error('Falta VICTOR_BRAVO_API_TOKEN en el .env del backend.');
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), Number(process.env.N8N_NETWORK_OPS_TIMEOUT_MS) || 20_000);
+    const timer = setTimeout(() => controller.abort(), Number(process.env.N8N_NETWORK_OPS_TIMEOUT_MS) || 30_000);
     try {
         const res = await fetch(getAccionUrl(), {
             method: 'POST',

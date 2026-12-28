@@ -51,7 +51,7 @@ function getApiToken() {
 }
 
 function getTimeoutMs() {
-    return Number(process.env.N8N_NETWORK_OPS_TIMEOUT_MS) || 12_000;
+    return Number(process.env.N8N_NETWORK_OPS_TIMEOUT_MS) || 30_000; // resumen y equipos pueden tardar varios segundos
 }
 
 function isAllowedRecurso(recurso) {
