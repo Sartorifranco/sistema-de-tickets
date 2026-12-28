@@ -38,6 +38,7 @@ async function main() {
                 headers: {
                     'x-api-token': req.headers['x-api-token'],
                     'x-usuario': req.headers['x-usuario'],
+                    'x-rol': req.headers['x-rol'],
                     'content-type': req.headers['content-type'],
                 },
                 body: parsed,
@@ -141,8 +142,13 @@ async function main() {
         }
         {
             const m403 = mapAccionError(403, { ok: false, code: 2, msg: 'ip' });
-            assert(m403.statusCode === 502, '403 → 502');
-            assert(m403.message === 'El panel rechazó la acción (configuración).', '403 msg');
+            assert(m403.statusCode === 403, '403 → 403');
+            assert(m403.message === 'ip', '403 muestra el msg del panel');
+            const m403b = mapAccionError(403, { ok: false });
+            assert(m403b.message === 'No tenés permiso en el panel para esta acción.', '403 sin msg');
+            const m401 = mapAccionError(401, { ok: false, msg: 'x' });
+            assert(m401.statusCode === 502, '401 → 502');
+            assert(m401.message === 'El panel rechazó la acción (configuración).', '401 msg');
         }
         {
             const m400 = mapAccionError(400, { ok: false, code: 5, msg: 'estado inválido' });
@@ -319,14 +325,14 @@ async function main() {
         assert(got400, 'propaga 400');
 
         resetActionRateLimitForTests();
-        panel = { status: 403, body: { ok: false, code: 11, msg: 'ip' } };
+        panel = { status: 403, body: { ok: false, code: 11, msg: 'Requiere rol supervisor' } };
         let got403 = false;
         try {
             await runPanelAccion('detalle', { id: 1 }, 'admin');
         } catch (err) {
             got403 = true;
-            assert(err.statusCode === 502, '403→502');
-            assert(err.message === 'El panel rechazó la acción (configuración).', '403 msg');
+            assert(err.statusCode === 403, '403→403');
+            assert(err.message === 'Requiere rol supervisor', '403 msg del panel');
         }
         assert(got403, 'mapea 403');
 
@@ -378,6 +384,100 @@ async function main() {
         assert(rateLocal, '4º reavisar local debe fallar');
         assert(panel.lastReq === lastBefore, 'rate limit no llama al panel');
         console.log('OK rate limit local');
+
+        // --- Notas al cerrar ---
+        section('Notas obligatorias al cerrar');
+        const { validateNotasCierre, validateSilenciar, MSG_NOTAS_CIERRE, MSG_SILENCIAR_NOTAS, MSG_SILENCIAR_DATOS } = svc;
+        assert(validateNotasCierre('En revisión', '').ok === true, 'en revisión sin notas ok');
+        assert(validateNotasCierre('Nueva', undefined).ok === true, 'nueva sin notas ok');
+        for (const mala of [undefined, '', 'corta', 'Revisado.', 'falso positivo!', 'OKEY', 'chequeado']) {
+            const r = validateNotasCierre('Resuelta', mala);
+            assert(r.ok === false && r.message === MSG_NOTAS_CIERRE, `rechaza "${mala}"`);
+        }
+        assert(validateNotasCierre('Falso positivo', 'Falso positivo').ok === false, 'FP genérica');
+        assert(validateNotasCierre('Resuelta', 'backup nocturno de Cobian').ok === true, 'nota concreta ok');
+
+        resetActionRateLimitForTests();
+        panel = { status: 200, body: { ok: true } };
+        panel.lastReq = undefined;
+        let cierreFalla = false;
+        try {
+            await runPanelAccion('alerta', { id: 3, estado: 'Resuelta', notas: 'ok' }, 'admin');
+        } catch (err) {
+            cierreFalla = true;
+            assert(err.code === 'INVALID_NOTAS' && err.statusCode === 400, 'INVALID_NOTAS 400');
+            assert(err.message === MSG_NOTAS_CIERRE, 'mensaje de cierre');
+        }
+        assert(cierreFalla, 'cerrar con "ok" debe fallar');
+        assert(panel.lastReq === undefined, 'cierre inválido no llama al panel');
+        console.log('OK notas al cerrar');
+
+        // --- Silenciar ---
+        section('Silenciar (No volver a avisar)');
+        const silBase = { alcance: 'equipo', regla: '100002', programa: 'cobian.exe', pc: 'PC-01', titulo: 'Proceso raro' };
+        const notasOk = 'backup nocturno de Cobian';
+        assert(validateSilenciar(null, 'Falso positivo', notasOk).silenciar === null, 'null no se manda');
+        assert(validateSilenciar(undefined, 'Resuelta', '').ok === true, 'ausente ok');
+        let r = validateSilenciar(silBase, 'Resuelta', notasOk);
+        assert(r.ok === false && r.message.includes('Falso positivo'), 'solo con FP');
+        r = validateSilenciar({ ...silBase, alcance: 'red' }, 'Falso positivo', notasOk);
+        assert(r.ok === false, 'alcance raro');
+        r = validateSilenciar({ ...silBase, pc: '  ' }, 'Falso positivo', notasOk);
+        assert(r.ok === false && r.message === MSG_SILENCIAR_DATOS, 'sin pc');
+        r = validateSilenciar({ ...silBase, regla: undefined }, 'Falso positivo', notasOk);
+        assert(r.ok === false && r.message === MSG_SILENCIAR_DATOS, 'sin regla');
+        r = validateSilenciar(silBase, 'Falso positivo', 'abc');
+        assert(r.ok === false && r.message === MSG_SILENCIAR_NOTAS, 'notas cortas');
+        r = validateSilenciar({ ...silBase, titulo: 'a\u0001b' }, 'Falso positivo', notasOk);
+        assert(r.ok === false, 'control en titulo');
+        r = validateSilenciar({ ...silBase, programa: 'x'.repeat(201) }, 'Falso positivo', notasOk);
+        assert(r.ok === false, 'programa largo');
+        r = validateSilenciar(['equipo'], 'Falso positivo', notasOk);
+        assert(r.ok === false, 'array');
+        r = validateSilenciar({ ...silBase, programa: undefined, extra: 'no' }, 'Falso positivo', notasOk);
+        assert(r.ok === true && r.silenciar.programa === '' && r.silenciar.extra === undefined, 'programa vacío ok, sin extras');
+
+        resetActionRateLimitForTests();
+        panel = { status: 200, body: { ok: true } };
+        await runPanelAccion(
+            'alerta',
+            { id: 21, estado: 'Falso positivo', notas: notasOk, silenciar: { ...silBase, alcance: 'todos' } },
+            'admin'
+        );
+        assert(panel.lastReq.body.silenciar.alcance === 'todos', 'silenciar llega al panel');
+        assert(panel.lastReq.body.silenciar.pc === 'PC-01', 'silenciar pc');
+        assert(panel.lastReq.body.silenciar.regla === '100002', 'silenciar regla');
+        await runPanelAccion('alerta', { id: 22, estado: 'Falso positivo', notas: notasOk }, 'admin');
+        assert(panel.lastReq.body.silenciar === undefined, 'sin silenciar no se manda');
+
+        panel.lastReq = undefined;
+        let silFalla = false;
+        try {
+            await runPanelAccion('alerta', { id: 23, estado: 'En revisión', notas: notasOk, silenciar: silBase }, 'admin');
+        } catch (err) {
+            silFalla = true;
+            assert(err.code === 'INVALID_SILENCIAR' && err.statusCode === 400, 'INVALID_SILENCIAR 400');
+        }
+        assert(silFalla, 'silenciar con En revisión debe fallar');
+        assert(panel.lastReq === undefined, 'silenciar inválido no llama al panel');
+        console.log('OK silenciar');
+
+        // --- x-rol ---
+        section('Cabecera x-rol');
+        resetActionRateLimitForTests();
+        panel = { status: 200, body: { ok: true } };
+        await runPanelAccion('alerta_reavisar', { id: 1 }, 'admin', 'supervisor');
+        assert(panel.lastReq.headers['x-rol'] === 'supervisor', 'x-rol supervisor');
+        await runPanelAccion('alerta_reavisar', { id: 1 }, 'admin', 'administrador');
+        assert(panel.lastReq.headers['x-rol'] === 'administrador', 'x-rol administrador');
+        await runPanelAccion('alerta_reavisar', { id: 1 }, 'admin', null);
+        assert(panel.lastReq.headers['x-rol'] === undefined, 'sin rol no hay x-rol');
+        resetActionRateLimitForTests();
+        await runPanelAccion('detalle', { id: 1 }, 'admin', 'root');
+        assert(panel.lastReq.headers['x-rol'] === undefined, 'rol inventado no se manda');
+        await runPanelAccion('detalle', { id: 1 }, 'admin');
+        assert(panel.lastReq.headers['x-rol'] === undefined, 'sin parámetro no hay x-rol');
+        console.log('OK x-rol');
 
         console.log('\nTodos los tests de network-ops-alertas pasaron.');
     } finally {

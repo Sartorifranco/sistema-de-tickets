@@ -177,3 +177,43 @@ export function redSubviewFromHash(): RedSubview {
     if (sub === 'internet' || sub === 'servicios' || sub === 'cable' || sub === 'wifi') return sub;
     return '';
 }
+
+/* ---- Alertas: mismas reglas que el panel y el backend ---- */
+
+export const MSG_NOTAS_CIERRE =
+    'Antes de cerrarla, escribí en Notas qué era en concreto (por ejemplo: backup nocturno de Cobian). La IA aprende de eso.';
+export const MSG_SILENCIAR_NOTAS =
+    'Para no volver a avisar, escribí en Notas qué es (por ejemplo: es el backup nocturno de Cobian).';
+export const MSG_SILENCIAR_DATOS = 'Faltan datos de la alerta para aprender el caso.';
+
+const NOTAS_GENERICAS_RE =
+    /^(ok|okey|revisado|listo|visto|nada|resuelto|chequeado|normal|falso positivo)[.!]*$/i;
+
+/** Devuelve el mensaje de error o null si se puede guardar. */
+export function validarGuardarAlerta(
+    estado: string,
+    notas: string,
+    silenciar: boolean,
+    regla: string,
+    pc: string
+): string | null {
+    const t = notas.trim();
+    if ((estado === 'Resuelta' || estado === 'Falso positivo') && (t.length < 8 || NOTAS_GENERICAS_RE.test(t))) {
+        return MSG_NOTAS_CIERRE;
+    }
+    if (silenciar && estado === 'Falso positivo') {
+        if (!String(regla || '').trim() || !String(pc || '').trim()) return MSG_SILENCIAR_DATOS;
+        if (t.length < 5) return MSG_SILENCIAR_NOTAS;
+    }
+    return null;
+}
+
+/** Notas de Autorizar / Rechazar puerto (alertas INV-PUERTO); las notas previas van al final. */
+export function notasPuerto(autorizar: boolean, titulo: string, notasPrevias: string): string {
+    const p = String(titulo || '').replace('Puerto nuevo en escucha en ', '');
+    const tx = autorizar
+        ? `Puerto autorizado por IT: ${p}.`
+        : `PUERTO RECHAZADO por IT: ${p}. No esta autorizado: hay que cerrarlo o desinstalar el programa en el equipo.`;
+    const ant = notasPrevias.trim();
+    return ant ? `${tx} ${ant}` : tx;
+}

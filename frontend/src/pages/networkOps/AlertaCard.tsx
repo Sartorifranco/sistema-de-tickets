@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../../config/axiosConfig';
@@ -15,7 +15,14 @@ import {
     KvList,
     muted,
 } from './ui';
-import { estadoPillClass, extractErrorMessage, formatFecha, gravedadPillClass } from './utils';
+import {
+    estadoPillClass,
+    extractErrorMessage,
+    formatFecha,
+    gravedadPillClass,
+    notasPuerto,
+    validarGuardarAlerta,
+} from './utils';
 
 const ESTADOS = ['Nueva', 'En revisión', 'Resuelta', 'Falso positivo'] as const;
 const NOTAS_MAX = 500;
@@ -33,7 +40,17 @@ interface Props {
     onEstadoCambiado?: (id: number) => void;
 }
 
-type BusyAction = 'detalle' | 'estado' | 'reavisar' | null;
+type BusyAction = 'detalle' | 'estado' | 'reavisar' | 'puerto' | null;
+
+type Alcance = 'equipo' | 'todos';
+
+interface SilenciarBody {
+    alcance: Alcance;
+    regla: string;
+    programa: string;
+    pc: string;
+    titulo: string;
+}
 
 function formatDetalleValue(value: unknown): string {
     if (value === null || value === undefined) return '—';
@@ -63,7 +80,10 @@ const AlertaCard: React.FC<Props> = ({
         : [];
 
     const [draftEstado, setDraftEstado] = useState<string>(() => estadoInicial(a.estado));
-    const [notas, setNotas] = useState('');
+    const [notas, setNotas] = useState<string>(() => (a.notas || '').slice(0, NOTAS_MAX));
+    const [silenciar, setSilenciar] = useState(false);
+    const [alcance, setAlcance] = useState<Alcance>('equipo');
+    const notasRef = useRef<HTMLTextAreaElement>(null);
     const [busy, setBusy] = useState<BusyAction>(null);
     const [actionMsg, setActionMsg] = useState<string | null>(null);
     const [actionError, setActionError] = useState<string | null>(null);
@@ -75,18 +95,24 @@ const AlertaCard: React.FC<Props> = ({
     const alertaId = a.id;
     useEffect(() => {
         setDraftEstado(estadoInicial(a.estado));
-        setNotas('');
+        setNotas((a.notas || '').slice(0, NOTAS_MAX));
+        setSilenciar(false);
+        setAlcance('equipo');
         setBusy(null);
         setActionMsg(null);
         setActionError(null);
         setDetalle(null);
         setDetalleError(null);
         setDetalleLoading(false);
-        // a.estado se lee solo al montar/cambiar id; no depende del polling.
+        // a.estado y a.notas se leen solo al montar/cambiar id; no dependen del polling.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [alertaId]);
 
-    const estadoSinCambio = draftEstado === a.estado;
+    const esFalsoPositivo = draftEstado === 'Falso positivo';
+    const silenciarActivo = silenciar && esFalsoPositivo;
+    const sinCambios =
+        draftEstado === a.estado && notas.trim() === (a.notas || '').trim() && !silenciarActivo;
+    const esPuerto = a.regla === 'INV-PUERTO';
     const anyBusy = busy != null || detalleLoading;
 
     const handleVerDetalle = async () => {
@@ -115,24 +141,26 @@ const AlertaCard: React.FC<Props> = ({
         }
     };
 
-    const handleCambiarEstado = async () => {
-        if (anyBusy || estadoSinCambio) return;
-        const msgConfirm =
-            `¿Cambiar la alerta #${a.id} (${a.pc} – ${a.titulo}) de "${a.estado}" a "${draftEstado}"?` +
-            (a.ticket_id != null ? `\nEl ticket #${a.ticket_id} se va a actualizar.` : '');
-        const ok = window.confirm(msgConfirm);
-        if (!ok) return;
-
-        setBusy('estado');
+    const enviarAlerta = async (
+        estado: string,
+        notasEnviar: string,
+        silenciarBody: SilenciarBody | null,
+        busyKind: 'estado' | 'puerto'
+    ) => {
+        setBusy(busyKind);
         setActionError(null);
         setActionMsg(null);
         try {
-            const body: { id: number; estado: string; notas?: string; ticket_id?: number } = {
-                id: a.id,
-                estado: draftEstado,
-            };
-            const notasTrim = notas.trim();
+            const body: {
+                id: number;
+                estado: string;
+                notas?: string;
+                ticket_id?: number;
+                silenciar?: SilenciarBody;
+            } = { id: a.id, estado };
+            const notasTrim = notasEnviar.trim();
             if (notasTrim) body.notas = notasTrim;
+            if (silenciarBody) body.silenciar = silenciarBody;
             if (Number.isInteger(a.ticket_id) && (a.ticket_id as number) > 0) {
                 body.ticket_id = a.ticket_id as number;
             }
@@ -148,11 +176,13 @@ const AlertaCard: React.FC<Props> = ({
             }
             const asig = res.data.asignacion;
             const msg =
-                (res.data.msg || 'Listo') +
+                (res.data.msg || 'Alerta actualizada') +
                 (asig && asig.asignado === true ? ` · Ticket #${asig.ticket_id} asignado a vos` : '');
             setActionMsg(msg);
             toast.success(`Alerta #${a.id}: ${msg}`);
-            setNotas('');
+            setDraftEstado(estado);
+            setNotas(notasTrim);
+            setSilenciar(false);
             onEstadoCambiado?.(a.id);
             onRefresh?.();
         } catch (err) {
@@ -160,6 +190,52 @@ const AlertaCard: React.FC<Props> = ({
         } finally {
             setBusy(null);
         }
+    };
+
+    const handleGuardar = async () => {
+        if (anyBusy || sinCambios) return;
+        const error = validarGuardarAlerta(draftEstado, notas, silenciarActivo, a.regla, a.pc);
+        if (error) {
+            setActionMsg(null);
+            setActionError(error);
+            notasRef.current?.focus();
+            return;
+        }
+        const cambioEstado = draftEstado !== a.estado;
+        const msgConfirm =
+            (cambioEstado
+                ? `¿Cambiar la alerta #${a.id} (${a.pc} – ${a.titulo}) de "${a.estado}" a "${draftEstado}"?`
+                : `¿Guardar las notas de la alerta #${a.id} (${a.pc} – ${a.titulo})?`) +
+            (silenciarActivo
+                ? `\nNo se va a volver a avisar de este caso ${
+                      alcance === 'todos' ? 'en ningún equipo' : `en ${a.pc}`
+                  } (vence en 90 días).`
+                : '') +
+            (a.ticket_id != null && cambioEstado ? `\nEl ticket #${a.ticket_id} se va a actualizar.` : '');
+        if (!window.confirm(msgConfirm)) return;
+
+        await enviarAlerta(
+            draftEstado,
+            notas,
+            silenciarActivo
+                ? { alcance, regla: a.regla, programa: a.programa || '', pc: a.pc, titulo: a.titulo }
+                : null,
+            'estado'
+        );
+    };
+
+    const handlePuerto = async (autorizar: boolean) => {
+        if (anyBusy) return;
+        const estado = autorizar ? 'Falso positivo' : 'En revisión';
+        const notasNuevas = notasPuerto(autorizar, a.titulo, notas).slice(0, NOTAS_MAX);
+        const msgConfirm = autorizar
+            ? `¿Autorizar el puerto de la alerta #${a.id} (${a.pc})?\nLa alerta queda como Falso positivo.`
+            : `¿Rechazar el puerto de la alerta #${a.id} (${a.pc})?\nLa alerta queda En revisión: hay que cerrarlo o desinstalar el programa.`;
+        if (!window.confirm(msgConfirm)) return;
+        setNotas(notasNuevas);
+        setDraftEstado(estado);
+        setSilenciar(false);
+        await enviarAlerta(estado, notasNuevas, null, 'puerto');
     };
 
     const handleReavisar = async () => {
@@ -350,31 +426,93 @@ const AlertaCard: React.FC<Props> = ({
                                 </option>
                             ))}
                         </select>
+                        <p className={muted}>Queda como responsable quien guarda el cambio.</p>
+
+                        {esFalsoPositivo ? (
+                            <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-3">
+                                <div className="flex flex-wrap items-center gap-3">
+                                    <label className="inline-flex items-center gap-2 text-sm font-medium text-gray-800">
+                                        <input
+                                            type="checkbox"
+                                            className="h-4 w-4 rounded border-gray-300"
+                                            checked={silenciar}
+                                            onChange={(e) => setSilenciar(e.target.checked)}
+                                            disabled={anyBusy}
+                                        />
+                                        No volver a avisar de esto
+                                    </label>
+                                    <select
+                                        className={`${clInput} w-auto`}
+                                        value={alcance}
+                                        onChange={(e) => setAlcance(e.target.value === 'todos' ? 'todos' : 'equipo')}
+                                        disabled={anyBusy || !silenciar}
+                                        aria-label="Alcance de no volver a avisar"
+                                    >
+                                        <option value="equipo">Solo en {a.pc}</option>
+                                        <option value="todos">En todos los equipos</option>
+                                    </select>
+                                </div>
+                                <p className="text-xs text-gray-600">
+                                    Regla {a.regla}
+                                    {a.programa ? ` · ${a.programa}` : ''}. Escribí en Notas qué es: la IA lo usa
+                                    para entender casos parecidos. Vence en 90 días y se puede quitar.
+                                </p>
+                            </div>
+                        ) : null}
 
                         <label className="mt-2 block text-xs font-semibold uppercase tracking-wide text-gray-500">
-                            Notas (opcional)
+                            Notas
                         </label>
+                        <p className="text-xs text-gray-500">
+                            La IA aprende de estas notas. Escribí qué era en concreto, por ejemplo{' '}
+                            <i>backup nocturno de Cobian</i>, <i>actualización de AnyDesk</i> o{' '}
+                            <i>fue Cristian probando la clave</i>. Evitá &quot;ok&quot; o &quot;revisado&quot;: no le
+                            sirven.
+                        </p>
                         <textarea
+                            ref={notasRef}
                             className={`${clInput} min-h-[4.5rem] w-full resize-y`}
                             value={notas}
                             onChange={(e) => setNotas(e.target.value.slice(0, NOTAS_MAX))}
                             disabled={anyBusy}
                             maxLength={NOTAS_MAX}
-                            placeholder="Notas para el cambio de estado"
-                            aria-label="Notas del cambio de estado"
+                            placeholder="Qué era en concreto. Ej.: backup nocturno de Cobian · actualización de AnyDesk · fue Cristian probando la clave"
+                            aria-label="Notas de la alerta"
                         />
                         <p className={muted}>
                             {notas.length}/{NOTAS_MAX}
                         </p>
 
-                        <button
-                            type="button"
-                            className={btnPrimary}
-                            onClick={handleCambiarEstado}
-                            disabled={anyBusy || estadoSinCambio}
-                        >
-                            {busy === 'estado' ? 'Cambiando…' : 'Cambiar estado'}
-                        </button>
+                        <div className="flex flex-wrap gap-2">
+                            {esPuerto ? (
+                                <>
+                                    <button
+                                        type="button"
+                                        className={btnSecondary}
+                                        onClick={() => handlePuerto(true)}
+                                        disabled={anyBusy}
+                                    >
+                                        Autorizar puerto
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={btnSecondary}
+                                        onClick={() => handlePuerto(false)}
+                                        disabled={anyBusy}
+                                    >
+                                        Rechazar puerto
+                                    </button>
+                                </>
+                            ) : null}
+                            <button
+                                type="button"
+                                className={btnPrimary}
+                                onClick={handleGuardar}
+                                disabled={anyBusy || sinCambios}
+                            >
+                                {busy === 'estado' || busy === 'puerto' ? 'Guardando…' : 'Guardar'}
+                            </button>
+                        </div>
                     </div>
 
                     {actionMsg ? (
