@@ -12,6 +12,11 @@ const {
     postSwitch,
     postRedEquipo,
     postLecturaPanel,
+    postTelefonoGuardar,
+    postIncidenteAbrir,
+    postIncidenteGuardar,
+    postNombrar,
+    postConocimientoQuitar,
 } = require('../controllers/networkOpsController');
 const { authenticateToken, authorizeAccess } = require('../middleware/authMiddleware');
 const { requireInternalNetwork } = require('../middleware/internalNetworkMiddleware');
@@ -87,6 +92,41 @@ router.post(
     staffNetworkOps,
     requireMfaSession,
     postRedEquipo
+);
+router.post(
+    '/acciones/telefono-guardar',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postTelefonoGuardar
+);
+router.post(
+    '/acciones/incidente-abrir',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postIncidenteAbrir
+);
+router.post(
+    '/acciones/incidente-guardar',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postIncidenteGuardar
+);
+router.post(
+    '/acciones/nombrar',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postNombrar
+);
+router.post(
+    '/acciones/conocimiento-quitar',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postConocimientoQuitar
 );
 
 router.get('/:recurso', authenticateToken, staffNetworkOps, requireMfaSession, getNetworkOpsResource);

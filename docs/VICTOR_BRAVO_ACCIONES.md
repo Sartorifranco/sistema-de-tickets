@@ -74,7 +74,15 @@ Cualquier otra acción: 400 `Accion no permitida desde tickets: <accion>`. 429: 
 1. Alertas: validación de notas, silenciar, Autorizar/Rechazar puerto. **Hecho (28/12, rama `feat/network-ops-roles-y-alertas`)**, junto con los dos permisos de rol y `x-rol`.
 2. `red_buscar` (búsqueda e historial), `switch` (puertos), `red_equipo` (vigilar y nota). **Hecho (28/12).**
 3. Subvistas de Red que faltan (Infra, Internet con `uso_internet`, Navegación), ficha del equipo, Teléfonos, Incidentes, VPN solo lectura. **Hecho (28/12, rama `feat/network-ops-lecturas-tel-inc-vpn`), solo lectura; los botones que modifican quedan deshabilitados ("Disponible en una próxima etapa").**
-4. Botones deshabilitados para todo lo que modifica.
+4. Botones deshabilitados para todo lo que modifica. **Hecho.**
+
+### Habilitar lo que modifica (orden acordado con el usuario, 28/12)
+1. Sin tocar PCs: `telefono_guardar`, `incidente_abrir`, `incidente_guardar`, `nombrar`, `conocimiento_quitar`. **Programado (rama `feat/network-ops-acciones-sin-pc`).** `telefono_guardar` manda `tip` (como el código del panel), no `tipo`. Incidentes: antes de guardar se relee el incidente y se aplica solo el cambio.
+2. Wi-Fi y bloqueos (`wifi` op, `bloqueo`, `desbloquear`, `filtro_ya`, `prog_bloq_*`).
+3. VPN (`vpn_alta`, `vpn_baja`).
+4. Navegación (`sitios`, `categoria`, `reglas`, `regla_nueva`, `regla_quitar`).
+5. Órdenes a PCs (aislar, reiniciar, apagar, cerrar sesión, procesos, desinstalar, cuarentena, mensajes, `autorizacion_resolver`): confirmación visible, `x-rol`, las prueba Mauro.
+6. Configuración y Usuarios (solo administradores; Usuarios a confirmar con Mauro).
 
 ### Respuestas reales y significado de campos (28/12/2026)
 Muestras tapadas: `docs/victor-bravo-muestras/accion-*.json` (en el servidor; copiar a la PC de desarrollo). Tiempo de espera por defecto: 30 s (el compañero mide < 3 s casi siempre, máximo 8,1 s).

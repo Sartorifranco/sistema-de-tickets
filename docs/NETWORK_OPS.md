@@ -23,6 +23,11 @@ Módulo para el área IT. El frontend nunca habla con n8n: el backend en `192.16
 | POST | `/api/network-ops/acciones/alerta-estado` | sí | Cambiar estado de alerta (`accion: alerta`) |
 | POST | `/api/network-ops/acciones/alerta-detalle` | sí | Pedir detalle de alerta (`accion: detalle`) |
 | POST | `/api/network-ops/acciones/alerta-reavisar` | sí | Volver a avisar (`accion: alerta_reavisar`) |
+| POST | `/api/network-ops/acciones/telefono-guardar` | sí | Guardar teléfono (`accion: telefono_guardar`) |
+| POST | `/api/network-ops/acciones/incidente-abrir` | sí | Abrir incidente (`accion: incidente_abrir`) |
+| POST | `/api/network-ops/acciones/incidente-guardar` | sí | Guardar incidente (`accion: incidente_guardar`) |
+| POST | `/api/network-ops/acciones/nombrar` | sí | Cargar nombres en Omada (`accion: nombrar`) |
+| POST | `/api/network-ops/acciones/conocimiento-quitar` | sí | Volver a avisar un caso aprendido (`accion: conocimiento_quitar`) |
 
 ## Variables de entorno (`backend/.env`)
 
@@ -114,7 +119,21 @@ Usan el campo `accion` (no `op`). **Silenciar no está disponible.** El ticket a
 
 - `POST /api/network-ops/acciones/lectura` con `{ accion }`, una de: `equipos`, `telefonos_leer`, `incidentes_leer`, `autorizaciones_leer`, `mapa_leer`, `sitios_resumen`, `prog_bloq_leer`, `tipos_listar`, `nombres_pc_leer`, `mensajes_resumen`. Cuerpo al panel: solo `{ accion }`. Responde `{ ok, data }`. Límite 20/min (`equipos` 6). No se audita.
 - Frontend: hook `usePanelLectura` (cache 60 s; `equipos` 10 min). Pantallas: pestañas Teléfonos e Incidentes, sesiones en VPN (`resumen.vpn_sesiones`), Red → Infra (`equipos`), Internet (`resumen.uso_internet`), Navegación (`sitios_resumen`) y ficha del equipo (desde Infra y Equipos; solapas Datos, Salud, Herramientas, Mensajes, Inventario).
-- Todo lo que modifica se ve deshabilitado ("Disponible en una próxima etapa").
+
+## Acciones de gestión (teléfonos, incidentes, nombres, conocimiento)
+
+| Panel | Ruta tickets | Body navegador | Límite/min |
+|---|---|---|---|
+| `telefono_guardar` | `POST /api/network-ops/acciones/telefono-guardar` | `{ interno, nombre, sector?, ubicacion?, notas?, mac?, tip? }` | 15 |
+| `incidente_abrir` | `POST /api/network-ops/acciones/incidente-abrir` | `{ tipo, gravedad, equipo?, nota? }` | 15 |
+| `incidente_guardar` | `POST /api/network-ops/acciones/incidente-guardar` | `{ codigo, estado, pasos, notas, evento?, detalle? }` | 15 |
+| `nombrar` | `POST /api/network-ops/acciones/nombrar` | `{ nombres: [{ mac, nombre, sitio? }] }` | 15 |
+| `conocimiento_quitar` | `POST /api/network-ops/acciones/conocimiento-quitar` | `{ id, texto? }` | 15 |
+
+- `incidente_abrir` y `nombrar` responden `{ ok, data }` (el panel devuelve `codigo` y `cambiados`). El resto `{ ok, msg }`.
+- Antes de cada `incidente-guardar` el navegador vuelve a pedir `incidentes_leer` y aplica solo el cambio sobre la versión más nueva.
+- Auditoría: `network_ops_telefono_guardar` (interno), `network_ops_incidente_abrir` (tipo, gravedad, codigo), `network_ops_incidente_guardar` (codigo, estado, evento), `network_ops_nombrar` (cantidad), `network_ops_conocimiento_quitar` (id), más `resultado`. Sin textos libres.
+- Siguen deshabilitadas las órdenes a PCs, autorizaciones, bloqueos, VPN, Wi-Fi (salvo código nuevo), categorías y usuarios. Esos botones se ven con el texto "Disponible en una próxima etapa".
 
 ## Avisos que abren tickets (etapa 2)
 

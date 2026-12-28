@@ -29,6 +29,11 @@ const ALLOWED_PANEL_ACCIONES = Object.freeze([
     'red_buscar',
     'switch',
     'red_equipo',
+    'telefono_guardar',
+    'incidente_abrir',
+    'incidente_guardar',
+    'nombrar',
+    'conocimiento_quitar',
     ...PANEL_LECTURAS,
 ]);
 const ACCIONES_CON_ID = Object.freeze(['alerta', 'detalle', 'alerta_reavisar', 'red_equipo']);
@@ -59,6 +64,36 @@ const SITIO_MAX = 60;
 const SITIO_DEFAULT = 'Bacar';
 const NOTA_EQUIPO_MAX = 300;
 const MAC_RE = /^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$/;
+const TELEFONO_INTERNO_RE = /^\d{1,8}$/;
+const MSG_INTERNO_INVALIDO = 'Interno invalido';
+const TELEFONO_NOMBRE_MAX = 80;
+const TELEFONO_CAMPO_MAX = 80;
+const TELEFONO_NOTAS_MAX = 300;
+const INCIDENTE_TIPOS = Object.freeze([
+    'ransomware',
+    'malware',
+    'cuenta_google',
+    'vpn',
+    'fuga',
+    'servidor',
+    'internet',
+    'otro',
+]);
+const MSG_TIPO_INCIDENTE = 'Tipo de incidente invalido';
+const INCIDENTE_GRAVEDADES = Object.freeze(['ALTA', 'MEDIA', 'BAJA']);
+const MSG_GRAVEDAD_INCIDENTE = 'Gravedad de incidente invalida';
+const INCIDENTE_EQUIPO_MAX = 120;
+const INCIDENTE_NOTA_MAX = 1000;
+const INCIDENTE_CODIGO_RE = /^[A-Za-z0-9_-]{1,40}$/;
+const MSG_CODIGO_INCIDENTE = 'Codigo de incidente invalido';
+const INCIDENTE_ESTADOS = Object.freeze(['Abierto', 'Contenido', 'Cerrado']);
+const INCIDENTE_JSON_MAX = 20000;
+const INCIDENTE_EVENTO_MAX = 60;
+const INCIDENTE_DETALLE_MAX = 300;
+const NOMBRAR_MIN = 1;
+const NOMBRAR_MAX = 200;
+const NOMBRAR_NOMBRE_MAX = 60;
+const CONOCIMIENTO_TEXTO_MAX = 300;
 const NETWORK_OPS_ROLES = Object.freeze(['supervisor', 'administrador']);
 const ACTION_RATE_LIMIT = 3;
 const ACTION_RATE_WINDOW_MS = 60_000;
@@ -72,6 +107,11 @@ const PANEL_ACCION_RATE_LIMITS = Object.freeze({
     red_buscar: 30,
     switch: 10,
     red_equipo: 10,
+    telefono_guardar: 15,
+    incidente_abrir: 15,
+    incidente_guardar: 15,
+    nombrar: 15,
+    conocimiento_quitar: 15,
     equipos: 6,
     telefonos_leer: 20,
     incidentes_leer: 20,
@@ -347,6 +387,275 @@ function validateSwitch(payload) {
         return { ok: false, message: 'sitio no puede contener caracteres de control.' };
     }
     return { ok: true, mac: macCheck.mac, sitio };
+}
+
+/**
+ * Texto recortado. Vacío permitido salvo `required`.
+ * Controles: ninguno, salvo salto de línea si `allowNewline`.
+ * @param {unknown} value
+ * @param {{ campo: string, max: number, required?: boolean, allowNewline?: boolean }} opts
+ * @returns {{ ok: true, value: string } | { ok: false, message: string }}
+ */
+function validateTextoCampo(value, opts) {
+    const campo = opts.campo;
+    const max = opts.max;
+    const required = Boolean(opts.required);
+    const allowNewline = Boolean(opts.allowNewline);
+    if (value === undefined || value === null) {
+        if (required) return { ok: false, message: `${campo} es obligatorio.` };
+        return { ok: true, value: '' };
+    }
+    if (typeof value !== 'string') {
+        return { ok: false, message: `${campo} debe ser un texto.` };
+    }
+    const t = value.trim();
+    if (required && t.length < 1) {
+        return { ok: false, message: `${campo} es obligatorio.` };
+    }
+    if (t.length > max) {
+        return { ok: false, message: `${campo} no puede superar ${max} caracteres.` };
+    }
+    if (hasControlChars(t, allowNewline)) {
+        return { ok: false, message: `${campo} no puede contener caracteres de control.` };
+    }
+    return { ok: true, value: t };
+}
+
+/**
+ * MAC vacía o válida.
+ * @param {unknown} mac
+ * @returns {{ ok: true, mac: string } | { ok: false, message: string }}
+ */
+function validateMacOpcional(mac) {
+    if (mac === undefined || mac === null) return { ok: true, mac: '' };
+    if (typeof mac !== 'string') {
+        return { ok: false, message: 'mac debe ser un texto.' };
+    }
+    if (mac.trim() === '') return { ok: true, mac: '' };
+    return validateMac(mac);
+}
+
+/**
+ * Alta o edición de un teléfono IP.
+ * @param {object} payload
+ * @returns {{ ok: true, interno: string, nombre: string, sector: string, ubicacion: string, notas: string, mac: string, tip: string } | { ok: false, message: string }}
+ */
+function validateTelefonoGuardar(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    let internoRaw = src.interno;
+    if (typeof internoRaw === 'number' && Number.isInteger(internoRaw)) {
+        internoRaw = String(internoRaw);
+    }
+    if (typeof internoRaw !== 'string' || !TELEFONO_INTERNO_RE.test(internoRaw.trim())) {
+        return { ok: false, message: MSG_INTERNO_INVALIDO };
+    }
+    const interno = internoRaw.trim();
+
+    const nombreCheck = validateTextoCampo(src.nombre, {
+        campo: 'nombre',
+        max: TELEFONO_NOMBRE_MAX,
+        required: true,
+    });
+    if (!nombreCheck.ok) return nombreCheck;
+
+    const sectorCheck = validateTextoCampo(src.sector, { campo: 'sector', max: TELEFONO_CAMPO_MAX });
+    if (!sectorCheck.ok) return sectorCheck;
+    const ubicacionCheck = validateTextoCampo(src.ubicacion, {
+        campo: 'ubicacion',
+        max: TELEFONO_CAMPO_MAX,
+    });
+    if (!ubicacionCheck.ok) return ubicacionCheck;
+    const tipCheck = validateTextoCampo(src.tip, { campo: 'tip', max: TELEFONO_CAMPO_MAX });
+    if (!tipCheck.ok) return tipCheck;
+    const notasCheck = validateTextoCampo(src.notas, {
+        campo: 'notas',
+        max: TELEFONO_NOTAS_MAX,
+        allowNewline: true,
+    });
+    if (!notasCheck.ok) return notasCheck;
+    const macCheck = validateMacOpcional(src.mac);
+    if (!macCheck.ok) return macCheck;
+
+    return {
+        ok: true,
+        interno,
+        nombre: nombreCheck.value,
+        sector: sectorCheck.value,
+        ubicacion: ubicacionCheck.value,
+        notas: notasCheck.value,
+        mac: macCheck.mac,
+        tip: tipCheck.value,
+    };
+}
+
+/**
+ * Abrir un incidente.
+ * @param {object} payload
+ * @returns {{ ok: true, tipo: string, gravedad: string, equipo: string, nota: string } | { ok: false, message: string }}
+ */
+function validateIncidenteAbrir(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    if (typeof src.tipo !== 'string' || !INCIDENTE_TIPOS.includes(src.tipo)) {
+        return { ok: false, message: MSG_TIPO_INCIDENTE };
+    }
+    if (typeof src.gravedad !== 'string' || !INCIDENTE_GRAVEDADES.includes(src.gravedad)) {
+        return { ok: false, message: MSG_GRAVEDAD_INCIDENTE };
+    }
+    const equipoCheck = validateTextoCampo(src.equipo, {
+        campo: 'equipo',
+        max: INCIDENTE_EQUIPO_MAX,
+    });
+    if (!equipoCheck.ok) return equipoCheck;
+    const notaCheck = validateTextoCampo(src.nota, {
+        campo: 'nota',
+        max: INCIDENTE_NOTA_MAX,
+        allowNewline: true,
+    });
+    if (!notaCheck.ok) return notaCheck;
+    return {
+        ok: true,
+        tipo: src.tipo,
+        gravedad: src.gravedad,
+        equipo: equipoCheck.value,
+        nota: notaCheck.value,
+    };
+}
+
+/**
+ * JSON de objeto o de array, como texto.
+ * @param {unknown} value
+ * @param {string} campo
+ * @param {'objeto'|'array'} tipo
+ * @returns {{ ok: true, value: string } | { ok: false, message: string }}
+ */
+function validateJsonTexto(value, campo, tipo) {
+    if (typeof value !== 'string') {
+        return { ok: false, message: `${campo} debe ser un texto JSON.` };
+    }
+    if (value.length > INCIDENTE_JSON_MAX) {
+        return { ok: false, message: `${campo} no puede superar ${INCIDENTE_JSON_MAX} caracteres.` };
+    }
+    if (hasControlChars(value, true)) {
+        return { ok: false, message: `${campo} no puede contener caracteres de control.` };
+    }
+    let parsed;
+    try {
+        parsed = JSON.parse(value);
+    } catch {
+        return { ok: false, message: `${campo} no es JSON válido.` };
+    }
+    if (tipo === 'objeto') {
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return { ok: false, message: `${campo} debe ser un objeto JSON.` };
+        }
+    } else if (!Array.isArray(parsed)) {
+        return { ok: false, message: `${campo} debe ser un array JSON.` };
+    }
+    return { ok: true, value };
+}
+
+/**
+ * Guardar pasos, notas o estado de un incidente.
+ * @param {object} payload
+ * @returns {{ ok: true, codigo: string, estado: string, pasos: string, notas: string, evento: string, detalle: string } | { ok: false, message: string }}
+ */
+function validateIncidenteGuardar(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    if (typeof src.codigo !== 'string' || !INCIDENTE_CODIGO_RE.test(src.codigo.trim())) {
+        return { ok: false, message: MSG_CODIGO_INCIDENTE };
+    }
+    const codigo = src.codigo.trim();
+    if (typeof src.estado !== 'string' || !INCIDENTE_ESTADOS.includes(src.estado)) {
+        return { ok: false, message: 'Estado de incidente invalido' };
+    }
+    const pasosCheck = validateJsonTexto(src.pasos, 'pasos', 'objeto');
+    if (!pasosCheck.ok) return pasosCheck;
+    const notasCheck = validateJsonTexto(src.notas, 'notas', 'array');
+    if (!notasCheck.ok) return notasCheck;
+    const eventoCheck = validateTextoCampo(src.evento, {
+        campo: 'evento',
+        max: INCIDENTE_EVENTO_MAX,
+    });
+    if (!eventoCheck.ok) return eventoCheck;
+    const detalleCheck = validateTextoCampo(src.detalle, {
+        campo: 'detalle',
+        max: INCIDENTE_DETALLE_MAX,
+        allowNewline: true,
+    });
+    if (!detalleCheck.ok) return detalleCheck;
+    return {
+        ok: true,
+        codigo,
+        estado: src.estado,
+        pasos: pasosCheck.value,
+        notas: notasCheck.value,
+        evento: eventoCheck.value,
+        detalle: detalleCheck.value,
+    };
+}
+
+/**
+ * Cargar nombres sugeridos en Omada.
+ * @param {object} payload
+ * @returns {{ ok: true, nombres: { mac: string, nombre: string, sitio: string }[] } | { ok: false, message: string }}
+ */
+function validateNombrar(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    if (!Array.isArray(src.nombres)) {
+        return { ok: false, message: 'nombres debe ser una lista.' };
+    }
+    if (src.nombres.length < NOMBRAR_MIN || src.nombres.length > NOMBRAR_MAX) {
+        return {
+            ok: false,
+            message: `nombres debe tener entre ${NOMBRAR_MIN} y ${NOMBRAR_MAX} equipos.`,
+        };
+    }
+    /** @type {{ mac: string, nombre: string, sitio: string }[]} */
+    const nombres = [];
+    for (let i = 0; i < src.nombres.length; i += 1) {
+        const item = src.nombres[i];
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+            return { ok: false, message: 'Cada nombre debe tener mac y nombre.' };
+        }
+        const macCheck = validateMac(item.mac);
+        if (!macCheck.ok) return macCheck;
+        const nombreCheck = validateTextoCampo(item.nombre, {
+            campo: 'nombre',
+            max: NOMBRAR_NOMBRE_MAX,
+            required: true,
+        });
+        if (!nombreCheck.ok) return nombreCheck;
+        let sitio = SITIO_DEFAULT;
+        if (item.sitio !== undefined && item.sitio !== null && String(item.sitio).trim() !== '') {
+            const sitioCheck = validateTextoCampo(item.sitio, {
+                campo: 'sitio',
+                max: SITIO_MAX,
+                required: true,
+            });
+            if (!sitioCheck.ok) return sitioCheck;
+            sitio = sitioCheck.value;
+        }
+        nombres.push({ mac: macCheck.mac, nombre: nombreCheck.value, sitio });
+    }
+    return { ok: true, nombres };
+}
+
+/**
+ * Quitar un caso aprendido para volver a avisar.
+ * @param {object} payload
+ * @returns {{ ok: true, id: number, texto: string } | { ok: false, message: string }}
+ */
+function validateConocimientoQuitar(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    const idCheck = validateAlertaId(src.id);
+    if (!idCheck.ok) return idCheck;
+    const textoCheck = validateTextoCampo(src.texto, {
+        campo: 'texto',
+        max: CONOCIMIENTO_TEXTO_MAX,
+        allowNewline: true,
+    });
+    if (!textoCheck.ok) return textoCheck;
+    return { ok: true, id: idCheck.id, texto: textoCheck.value };
 }
 
 /**
@@ -929,6 +1238,76 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
         if (equipoCheck.nota != null) bodyOut.nota = equipoCheck.nota;
     }
 
+    if (accionKey === 'telefono_guardar') {
+        const telCheck = validateTelefonoGuardar(payload);
+        if (!telCheck.ok) {
+            const err = new Error(telCheck.message);
+            err.code = 'INVALID_TELEFONO';
+            err.statusCode = 400;
+            throw err;
+        }
+        bodyOut.interno = telCheck.interno;
+        bodyOut.nombre = telCheck.nombre;
+        bodyOut.sector = telCheck.sector;
+        bodyOut.ubicacion = telCheck.ubicacion;
+        bodyOut.notas = telCheck.notas;
+        bodyOut.mac = telCheck.mac;
+        bodyOut.tip = telCheck.tip;
+    }
+
+    if (accionKey === 'incidente_abrir') {
+        const abrirCheck = validateIncidenteAbrir(payload);
+        if (!abrirCheck.ok) {
+            const err = new Error(abrirCheck.message);
+            err.code = 'INVALID_INCIDENTE_ABRIR';
+            err.statusCode = 400;
+            throw err;
+        }
+        bodyOut.tipo = abrirCheck.tipo;
+        bodyOut.gravedad = abrirCheck.gravedad;
+        bodyOut.equipo = abrirCheck.equipo;
+        bodyOut.nota = abrirCheck.nota;
+    }
+
+    if (accionKey === 'incidente_guardar') {
+        const guardarCheck = validateIncidenteGuardar(payload);
+        if (!guardarCheck.ok) {
+            const err = new Error(guardarCheck.message);
+            err.code = 'INVALID_INCIDENTE_GUARDAR';
+            err.statusCode = 400;
+            throw err;
+        }
+        bodyOut.codigo = guardarCheck.codigo;
+        bodyOut.estado = guardarCheck.estado;
+        bodyOut.pasos = guardarCheck.pasos;
+        bodyOut.notas = guardarCheck.notas;
+        bodyOut.evento = guardarCheck.evento;
+        bodyOut.detalle = guardarCheck.detalle;
+    }
+
+    if (accionKey === 'nombrar') {
+        const nombrarCheck = validateNombrar(payload);
+        if (!nombrarCheck.ok) {
+            const err = new Error(nombrarCheck.message);
+            err.code = 'INVALID_NOMBRAR';
+            err.statusCode = 400;
+            throw err;
+        }
+        bodyOut.nombres = nombrarCheck.nombres;
+    }
+
+    if (accionKey === 'conocimiento_quitar') {
+        const conCheck = validateConocimientoQuitar(payload);
+        if (!conCheck.ok) {
+            const err = new Error(conCheck.message);
+            err.code = 'INVALID_CONOCIMIENTO';
+            err.statusCode = 400;
+            throw err;
+        }
+        bodyOut.id = conCheck.id;
+        bodyOut.texto = conCheck.texto;
+    }
+
     const token = getApiToken();
     if (!token) {
         const err = new Error(
@@ -1013,7 +1392,13 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
             return { ok: true, detalle };
         }
 
-        if (accionKey === 'red_buscar' || accionKey === 'switch' || isPanelLectura(accionKey)) {
+        if (
+            accionKey === 'red_buscar' ||
+            accionKey === 'switch' ||
+            accionKey === 'incidente_abrir' ||
+            accionKey === 'nombrar' ||
+            isPanelLectura(accionKey)
+        ) {
             return { ok: true, data: unwrapPanelData(body) };
         }
 
@@ -1060,12 +1445,21 @@ module.exports = {
     validateRedBuscar,
     validateSwitch,
     validateRedEquipo,
+    validateMac,
+    validateTelefonoGuardar,
+    validateIncidenteAbrir,
+    validateIncidenteGuardar,
+    validateNombrar,
+    validateConocimientoQuitar,
     resolveNetworkOpsRol,
     MSG_NOTAS_CIERRE,
     MSG_SILENCIAR_NOTAS,
     MSG_SILENCIAR_DATOS,
     MSG_Q_CORTA,
     MSG_NADA_PARA_CAMBIAR,
+    MSG_INTERNO_INVALIDO,
+    MSG_TIPO_INCIDENTE,
+    MSG_CODIGO_INCIDENTE,
     mapAccionError,
     checkAndRecordActionRate,
     checkAndRecordPanelAccionRate,

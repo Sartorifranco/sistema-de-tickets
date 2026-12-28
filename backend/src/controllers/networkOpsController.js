@@ -14,6 +14,11 @@ const {
     validateRedBuscar,
     validateSwitch,
     validateRedEquipo,
+    validateTelefonoGuardar,
+    validateIncidenteAbrir,
+    validateIncidenteGuardar,
+    validateNombrar,
+    validateConocimientoQuitar,
     resolveNetworkOpsRol,
     getBaseUrl,
     getApiToken,
@@ -682,6 +687,415 @@ const postLecturaPanel = asyncHandler(async (req, res) => {
     }
 });
 
+function auditUser(req) {
+    const usuario = resolveUsuarioHeader(req.user);
+    return {
+        usuario,
+        userId: req.user?.id ?? null,
+        username: req.user?.username || usuario,
+        userRole: req.user?.role || null,
+    };
+}
+
+/**
+ * @desc    Guardar un teléfono IP (acción telefono_guardar en n8n)
+ * @route   POST /api/network-ops/acciones/telefono-guardar
+ */
+const postTelefonoGuardar = asyncHandler(async (req, res) => {
+    const telCheck = validateTelefonoGuardar(req.body);
+    if (!telCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_TELEFONO',
+            message: telCheck.message,
+        });
+    }
+
+    const { usuario, userId, username, userRole } = auditUser(req);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    try {
+        await runPanelAccion(
+            'telefono_guardar',
+            {
+                interno: telCheck.interno,
+                nombre: telCheck.nombre,
+                sector: telCheck.sector,
+                ubicacion: telCheck.ubicacion,
+                notas: telCheck.notas,
+                mac: telCheck.mac,
+                tip: telCheck.tip,
+            },
+            usuario,
+            resolveNetworkOpsRol(req.user)
+        );
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_telefono_guardar',
+            `Teléfono interno ${telCheck.interno} guardado`,
+            'network_ops',
+            null,
+            null,
+            { interno: telCheck.interno, resultado: 'ok' }
+        );
+
+        return res.status(200).json({
+            ok: true,
+            msg: 'Teléfono guardado',
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_telefono_guardar',
+            `Teléfono interno ${telCheck.interno} falló (${errorCode})`,
+            'network_ops',
+            null,
+            null,
+            { interno: telCheck.interno, resultado: String(errorCode) }
+        );
+
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al guardar el teléfono.',
+        });
+    }
+});
+
+/**
+ * @desc    Abrir un incidente (acción incidente_abrir en n8n)
+ * @route   POST /api/network-ops/acciones/incidente-abrir
+ */
+const postIncidenteAbrir = asyncHandler(async (req, res) => {
+    const abrirCheck = validateIncidenteAbrir(req.body);
+    if (!abrirCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_INCIDENTE_ABRIR',
+            message: abrirCheck.message,
+        });
+    }
+
+    const { usuario, userId, username, userRole } = auditUser(req);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    try {
+        const result = await runPanelAccion(
+            'incidente_abrir',
+            {
+                tipo: abrirCheck.tipo,
+                gravedad: abrirCheck.gravedad,
+                equipo: abrirCheck.equipo,
+                nota: abrirCheck.nota,
+            },
+            usuario,
+            resolveNetworkOpsRol(req.user)
+        );
+        const codigo =
+            result.data && result.data.codigo != null ? String(result.data.codigo) : '';
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_incidente_abrir',
+            `Incidente abierto (${abrirCheck.tipo}, ${abrirCheck.gravedad})`,
+            'network_ops',
+            null,
+            null,
+            {
+                tipo: abrirCheck.tipo,
+                gravedad: abrirCheck.gravedad,
+                codigo,
+                resultado: 'ok',
+            }
+        );
+
+        return res.status(200).json({
+            ok: true,
+            data: result.data || {},
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_incidente_abrir',
+            `Incidente abrir falló (${errorCode})`,
+            'network_ops',
+            null,
+            null,
+            {
+                tipo: abrirCheck.tipo,
+                gravedad: abrirCheck.gravedad,
+                codigo: '',
+                resultado: String(errorCode),
+            }
+        );
+
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al abrir el incidente.',
+        });
+    }
+});
+
+/**
+ * @desc    Guardar un incidente (acción incidente_guardar en n8n)
+ * @route   POST /api/network-ops/acciones/incidente-guardar
+ */
+const postIncidenteGuardar = asyncHandler(async (req, res) => {
+    const guardarCheck = validateIncidenteGuardar(req.body);
+    if (!guardarCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_INCIDENTE_GUARDAR',
+            message: guardarCheck.message,
+        });
+    }
+
+    const { usuario, userId, username, userRole } = auditUser(req);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    try {
+        await runPanelAccion(
+            'incidente_guardar',
+            {
+                codigo: guardarCheck.codigo,
+                estado: guardarCheck.estado,
+                pasos: guardarCheck.pasos,
+                notas: guardarCheck.notas,
+                evento: guardarCheck.evento,
+                detalle: guardarCheck.detalle,
+            },
+            usuario,
+            resolveNetworkOpsRol(req.user)
+        );
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_incidente_guardar',
+            `Incidente ${guardarCheck.codigo} → ${guardarCheck.estado}`,
+            'network_ops',
+            null,
+            null,
+            {
+                codigo: guardarCheck.codigo,
+                estado: guardarCheck.estado,
+                evento: guardarCheck.evento,
+                resultado: 'ok',
+            }
+        );
+
+        return res.status(200).json({
+            ok: true,
+            msg: 'Listo',
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_incidente_guardar',
+            `Incidente ${guardarCheck.codigo} falló (${errorCode})`,
+            'network_ops',
+            null,
+            null,
+            {
+                codigo: guardarCheck.codigo,
+                estado: guardarCheck.estado,
+                evento: guardarCheck.evento,
+                resultado: String(errorCode),
+            }
+        );
+
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al guardar el incidente.',
+        });
+    }
+});
+
+/**
+ * @desc    Cargar nombres sugeridos en Omada (acción nombrar en n8n)
+ * @route   POST /api/network-ops/acciones/nombrar
+ */
+const postNombrar = asyncHandler(async (req, res) => {
+    const nombrarCheck = validateNombrar(req.body);
+    if (!nombrarCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_NOMBRAR',
+            message: nombrarCheck.message,
+        });
+    }
+
+    const { usuario, userId, username, userRole } = auditUser(req);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    const cantidad = nombrarCheck.nombres.length;
+
+    try {
+        const result = await runPanelAccion(
+            'nombrar',
+            { nombres: nombrarCheck.nombres },
+            usuario,
+            resolveNetworkOpsRol(req.user)
+        );
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_nombrar',
+            `Nombres cargados en Omada (${cantidad})`,
+            'network_ops',
+            null,
+            null,
+            { cantidad, resultado: 'ok' }
+        );
+
+        return res.status(200).json({
+            ok: true,
+            data: result.data || {},
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_nombrar',
+            `Nombrar falló (${errorCode})`,
+            'network_ops',
+            null,
+            null,
+            { cantidad, resultado: String(errorCode) }
+        );
+
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al cargar los nombres.',
+        });
+    }
+});
+
+/**
+ * @desc    Quitar un caso aprendido (acción conocimiento_quitar en n8n)
+ * @route   POST /api/network-ops/acciones/conocimiento-quitar
+ */
+const postConocimientoQuitar = asyncHandler(async (req, res) => {
+    const conCheck = validateConocimientoQuitar(req.body);
+    if (!conCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_CONOCIMIENTO',
+            message: conCheck.message,
+        });
+    }
+
+    const { usuario, userId, username, userRole } = auditUser(req);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    try {
+        await runPanelAccion(
+            'conocimiento_quitar',
+            { id: conCheck.id, texto: conCheck.texto },
+            usuario,
+            resolveNetworkOpsRol(req.user)
+        );
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_conocimiento_quitar',
+            `Conocimiento #${conCheck.id} quitado`,
+            'network_ops',
+            null,
+            null,
+            { id: conCheck.id, resultado: 'ok' }
+        );
+
+        return res.status(200).json({
+            ok: true,
+            msg: 'Listo: se vuelve a avisar',
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_conocimiento_quitar',
+            `Conocimiento #${conCheck.id} falló (${errorCode})`,
+            'network_ops',
+            null,
+            null,
+            { id: conCheck.id, resultado: String(errorCode) }
+        );
+
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al quitar el caso aprendido.',
+        });
+    }
+});
+
 module.exports = {
     getNetworkOpsAccess,
     getNetworkOpsResource,
@@ -694,4 +1108,9 @@ module.exports = {
     postSwitch,
     postRedEquipo,
     postLecturaPanel,
+    postTelefonoGuardar,
+    postIncidenteAbrir,
+    postIncidenteGuardar,
+    postNombrar,
+    postConocimientoQuitar,
 };

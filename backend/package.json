@@ -16,6 +16,7 @@
     "test:network-ops-accion": "node scripts/test-network-ops-accion.js",
     "test:network-ops-alertas": "node scripts/test-network-ops-alertas.js",
     "test:network-ops-red-acciones": "node scripts/test-network-ops-red-acciones.js",
+    "test:network-ops-acciones-gestion": "node scripts/test-network-ops-acciones-gestion.js",
     "test:network-ops-autoasignar": "node scripts/test-network-ops-autoasignar.js",
     "test:network-ops-lectura": "node scripts/test-network-ops-lectura.js",
     "test:network-ops-red": "node scripts/test-network-ops-red.js"
