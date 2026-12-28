@@ -11,6 +11,9 @@ const {
     validateAlertaNotas,
     validateNotasCierre,
     validateSilenciar,
+    validateRedBuscar,
+    validateSwitch,
+    validateRedEquipo,
     resolveNetworkOpsRol,
     getBaseUrl,
     getApiToken,
@@ -447,6 +450,197 @@ const postAlertaReavisar = asyncHandler(async (req, res) => {
     }
 });
 
+/**
+ * @desc    Buscar un equipo en la red (acción red_buscar en n8n)
+ * @route   POST /api/network-ops/acciones/red-buscar
+ */
+const postRedBuscar = asyncHandler(async (req, res) => {
+    const buscarCheck = validateRedBuscar(req.body);
+    if (!buscarCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_RED_BUSCAR',
+            message: buscarCheck.message,
+        });
+    }
+
+    const usuario = resolveUsuarioHeader(req.user);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    try {
+        const payload = buscarCheck.q != null ? { q: buscarCheck.q } : { mac: buscarCheck.mac };
+        const result = await runPanelAccion(
+            'red_buscar',
+            payload,
+            usuario,
+            resolveNetworkOpsRol(req.user)
+        );
+        return res.status(200).json({
+            ok: true,
+            data: result.data || {},
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al buscar el equipo.',
+        });
+    }
+});
+
+/**
+ * @desc    Puertos de un switch (acción switch en n8n)
+ * @route   POST /api/network-ops/acciones/switch
+ */
+const postSwitch = asyncHandler(async (req, res) => {
+    const switchCheck = validateSwitch(req.body);
+    if (!switchCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_SWITCH',
+            message: switchCheck.message,
+        });
+    }
+
+    const usuario = resolveUsuarioHeader(req.user);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    try {
+        const result = await runPanelAccion(
+            'switch',
+            { mac: switchCheck.mac, sitio: switchCheck.sitio },
+            usuario,
+            resolveNetworkOpsRol(req.user)
+        );
+        return res.status(200).json({
+            ok: true,
+            data: result.data || {},
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al consultar el switch.',
+        });
+    }
+});
+
+function msgRedEquipo(check) {
+    if (check.vigilado === true) return 'Se va a avisar si se cae';
+    if (check.vigilado === false) return 'Ya no se vigila';
+    return 'Nota guardada';
+}
+
+/**
+ * @desc    Vigilar o anotar un equipo (acción red_equipo en n8n)
+ * @route   POST /api/network-ops/acciones/red-equipo
+ */
+const postRedEquipo = asyncHandler(async (req, res) => {
+    const idCheck = validateAlertaId(req.body && req.body.id);
+    if (!idCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_ID',
+            message: idCheck.message,
+        });
+    }
+
+    const equipoCheck = validateRedEquipo(req.body);
+    if (!equipoCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_RED_EQUIPO',
+            message: equipoCheck.message,
+        });
+    }
+
+    const usuario = resolveUsuarioHeader(req.user);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    const userId = req.user?.id ?? null;
+    const username = req.user?.username || usuario;
+    const userRole = req.user?.role || null;
+    const tuvoNota = equipoCheck.nota != null;
+    const vigiladoAudit = equipoCheck.vigilado != null ? equipoCheck.vigilado : null;
+    const payload = { id: idCheck.id };
+    if (equipoCheck.vigilado != null) payload.vigilado = equipoCheck.vigilado;
+    if (equipoCheck.nota != null) payload.nota = equipoCheck.nota;
+
+    try {
+        await runPanelAccion('red_equipo', payload, usuario, resolveNetworkOpsRol(req.user));
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_red_equipo',
+            `Equipo de red #${idCheck.id} actualizado`,
+            'network_ops',
+            null,
+            null,
+            {
+                id: idCheck.id,
+                vigilado: vigiladoAudit,
+                nota: tuvoNota ? 'sí' : 'no',
+                resultado: 'ok',
+            }
+        );
+
+        return res.status(200).json({
+            ok: true,
+            msg: msgRedEquipo(equipoCheck),
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_red_equipo',
+            `Equipo de red #${idCheck.id} falló (${errorCode})`,
+            'network_ops',
+            null,
+            null,
+            {
+                id: idCheck.id,
+                vigilado: vigiladoAudit,
+                nota: tuvoNota ? 'sí' : 'no',
+                resultado: String(errorCode),
+            }
+        );
+
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al actualizar el equipo.',
+        });
+    }
+});
+
 module.exports = {
     getNetworkOpsAccess,
     getNetworkOpsResource,
@@ -455,4 +649,7 @@ module.exports = {
     postAlertaEstado,
     postAlertaDetalle,
     postAlertaReavisar,
+    postRedBuscar,
+    postSwitch,
+    postRedEquipo,
 };

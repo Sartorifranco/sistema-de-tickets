@@ -106,9 +106,11 @@ export const Td: React.FC<{
 export const Tr: React.FC<{
     className?: string;
     warn?: boolean;
+    id?: string;
     children: React.ReactNode;
-}> = ({ className = '', warn, children }) => (
+}> = ({ className = '', warn, id, children }) => (
     <tr
+        id={id}
         className={`mb-3 block rounded-xl border border-gray-100 bg-white p-3 md:mb-0 md:table-row md:rounded-none md:border-0 md:border-b md:border-gray-100 md:p-0 ${
             warn ? 'bg-amber-50 md:bg-amber-50' : ''
         } ${className}`}

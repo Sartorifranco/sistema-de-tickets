@@ -8,6 +8,9 @@ const {
     postAlertaEstado,
     postAlertaDetalle,
     postAlertaReavisar,
+    postRedBuscar,
+    postSwitch,
+    postRedEquipo,
 } = require('../controllers/networkOpsController');
 const { authenticateToken, authorizeAccess } = require('../middleware/authMiddleware');
 const { requireInternalNetwork } = require('../middleware/internalNetworkMiddleware');
@@ -55,6 +58,27 @@ router.post(
     staffNetworkOps,
     requireMfaSession,
     postAlertaReavisar
+);
+router.post(
+    '/acciones/red-buscar',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postRedBuscar
+);
+router.post(
+    '/acciones/switch',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postSwitch
+);
+router.post(
+    '/acciones/red-equipo',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postRedEquipo
 );
 
 router.get('/:recurso', authenticateToken, staffNetworkOps, requireMfaSession, getNetworkOpsResource);

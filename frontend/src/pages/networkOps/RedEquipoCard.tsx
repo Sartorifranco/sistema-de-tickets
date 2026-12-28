@@ -1,19 +1,90 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import type { InventarioItem } from './types';
-import { clCard, KvDd, KvDt, KvList, muted, pillBase, StatusDot } from './ui';
-import { formatFecha, TIPOS } from './utils';
+import { toast } from 'react-toastify';
+import api from '../../config/axiosConfig';
+import HistorialConexiones from './HistorialConexiones';
+import type { InventarioItem, RedBuscarData, RedHistorialItem } from './types';
+import { btnSecondary, clCard, KvDd, KvDt, KvList, muted, pillBase, StatusDot } from './ui';
+import { extractErrorMessage, formatFecha, TIPOS } from './utils';
 
 interface Props {
     equipo: InventarioItem;
     inventario: InventarioItem[];
     open: boolean;
     onToggle: (open: boolean) => void;
+    onRefresh?: () => void;
+    onVerPuertos?: (equipo: InventarioItem) => void;
 }
 
-const RedEquipoCard: React.FC<Props> = ({ equipo: e, inventario, open, onToggle }) => {
+const TIPOS_SIN_HISTORIAL = new Set(['switch', 'ap', 'router']);
+
+/** Caché de historial por MAC: no se vuelve a pedir al reabrir la tarjeta. */
+const historialCache = new Map<string, RedHistorialItem[]>();
+
+const RedEquipoCard: React.FC<Props> = ({
+    equipo: e,
+    inventario,
+    open,
+    onToggle,
+    onRefresh,
+    onVerPuertos,
+}) => {
     const online = e.estado === 'en línea';
     const tipoLabel = TIPOS[e.tipo] || e.tipo;
+    const pedirHistorial = !TIPOS_SIN_HISTORIAL.has(e.tipo);
+
+    const [vigiladoLocal, setVigiladoLocal] = useState<boolean | null>(null);
+    const [notaLocal, setNotaLocal] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [historial, setHistorial] = useState<RedHistorialItem[] | null>(() =>
+        e.mac && historialCache.has(e.mac) ? historialCache.get(e.mac) || [] : null
+    );
+    const [historialError, setHistorialError] = useState<string | null>(null);
+    const [historialLoading, setHistorialLoading] = useState(false);
+    const [historialPedido, setHistorialPedido] = useState(false);
+
+    useEffect(() => {
+        setVigiladoLocal(null);
+    }, [e.vigilado]);
+
+    useEffect(() => {
+        setNotaLocal(null);
+    }, [e.nota]);
+
+    const vigilado = vigiladoLocal !== null ? vigiladoLocal : e.vigilado;
+    const nota = notaLocal !== null ? notaLocal : e.nota;
+
+    useEffect(() => {
+        if (!open || !pedirHistorial || historialPedido) return;
+        const mac = e.mac;
+        if (!mac) return;
+        setHistorialPedido(true);
+        if (historialCache.has(mac)) {
+            setHistorial(historialCache.get(mac) || []);
+            return;
+        }
+        setHistorialLoading(true);
+        setHistorialError(null);
+        void api
+            .post<{ ok?: boolean; data?: RedBuscarData }>('/api/network-ops/acciones/red-buscar', {
+                mac,
+            })
+            .then((res) => {
+                const lista = res.data?.data?.resultados;
+                const hist =
+                    Array.isArray(lista) && lista[0] && Array.isArray(lista[0].historial)
+                        ? lista[0].historial
+                        : [];
+                historialCache.set(mac, hist);
+                setHistorial(hist);
+            })
+            .catch((err) => {
+                setHistorialError(extractErrorMessage(err));
+            })
+            .finally(() => {
+                setHistorialLoading(false);
+            });
+    }, [open, pedirHistorial, historialPedido, e.mac]);
 
     const conectados = useMemo(() => {
         if (e.tipo !== 'switch') return [];
@@ -22,6 +93,41 @@ const RedEquipoCard: React.FC<Props> = ({ equipo: e, inventario, open, onToggle 
             .slice()
             .sort((a, b) => (Number(a.puerto) || 0) - (Number(b.puerto) || 0));
     }, [e, inventario]);
+
+    const guardar = async (body: { id: number; vigilado?: boolean; nota?: string }) => {
+        if (busy) return;
+        setBusy(true);
+        try {
+            const res = await api.post<{ ok?: boolean; msg?: string }>(
+                '/api/network-ops/acciones/red-equipo',
+                body
+            );
+            if (!res.data || res.data.ok === false) {
+                toast.error('Respuesta inválida del servidor.');
+                return;
+            }
+            const msg = res.data.msg || 'Listo';
+            toast.success(msg);
+            if (body.vigilado !== undefined) setVigiladoLocal(body.vigilado);
+            if (body.nota !== undefined) setNotaLocal(body.nota);
+            onRefresh?.();
+        } catch (err) {
+            toast.error(extractErrorMessage(err));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleVigilado = (checked: boolean) => {
+        void guardar({ id: e.id, vigilado: checked });
+    };
+
+    const handleNota = () => {
+        const actual = nota || '';
+        const next = window.prompt(`Nota para ${e.nombre} (qué es, dónde está):`, actual);
+        if (next === null) return;
+        void guardar({ id: e.id, nota: next });
+    };
 
     return (
         <details
@@ -42,7 +148,7 @@ const RedEquipoCard: React.FC<Props> = ({ equipo: e, inventario, open, onToggle 
                     <b>{e.nombre}</b> <span className={muted}>{tipoLabel}</span>
                 </span>
                 <span className="font-mono text-sm font-semibold text-red-700">{e.ip}</span>
-                {e.vigilado ? (
+                {vigilado ? (
                     <span className={`${pillBase} bg-amber-100 text-amber-700`}>vigilado</span>
                 ) : null}
             </summary>
@@ -72,17 +178,56 @@ const RedEquipoCard: React.FC<Props> = ({ equipo: e, inventario, open, onToggle 
                             <KvDd>{formatFecha(e.primero_visto)}</KvDd>
                             <KvDt>Visto por última vez</KvDt>
                             <KvDd>{formatFecha(e.ultimo_visto)}</KvDd>
-                            {e.nota ? (
+                            {nota ? (
                                 <>
                                     <KvDt>Nota</KvDt>
-                                    <KvDd>{e.nota}</KvDd>
+                                    <KvDd>{nota}</KvDd>
                                 </>
                             ) : null}
-                            <KvDt>Vigilado</KvDt>
-                            <KvDd>{e.vigilado ? 'sí' : 'no'}</KvDd>
                         </KvList>
+                        <div className="mt-3 flex flex-wrap items-center gap-3">
+                            <label className="inline-flex items-center gap-2 text-sm font-medium text-gray-800">
+                                <input
+                                    type="checkbox"
+                                    className="h-4 w-4 rounded border-gray-300"
+                                    checked={!!vigilado}
+                                    onChange={(ev) => handleVigilado(ev.target.checked)}
+                                    disabled={busy}
+                                />
+                                Avisar si se cae
+                            </label>
+                            <button
+                                type="button"
+                                className={btnSecondary}
+                                onClick={handleNota}
+                                disabled={busy}
+                            >
+                                Nota
+                            </button>
+                            {e.tipo === 'switch' && online ? (
+                                <button
+                                    type="button"
+                                    className={btnSecondary}
+                                    onClick={() => onVerPuertos?.(e)}
+                                >
+                                    Ver puertos
+                                </button>
+                            ) : null}
+                        </div>
                     </div>
                 </details>
+
+                {pedirHistorial ? (
+                    <div>
+                        {historialLoading ? (
+                            <p className={muted}>Cargando dónde estuvo conectado…</p>
+                        ) : null}
+                        {historialError ? <p className={muted}>{historialError}</p> : null}
+                        {!historialLoading && !historialError && historial ? (
+                            <HistorialConexiones historial={historial} />
+                        ) : null}
+                    </div>
+                ) : null}
 
                 {e.tipo === 'switch' ? (
                     <details className="group" open>

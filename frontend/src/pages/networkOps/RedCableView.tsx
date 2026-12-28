@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import RedEquipoCard from './RedEquipoCard';
+import SwitchPuertosView from './SwitchPuertosView';
 import type { InventarioItem } from './types';
 import {
     CollapsibleSection,
@@ -18,6 +19,7 @@ interface Props {
     openIds: Record<string, boolean>;
     onToggleOpen: (id: string, open: boolean) => void;
     onBack: () => void;
+    onRefresh?: () => void;
 }
 
 const TIPO_ORD: Record<string, number> = {
@@ -39,10 +41,12 @@ const RedCableView: React.FC<Props> = ({
     openIds,
     onToggleOpen,
     onBack,
+    onRefresh,
 }) => {
     const [vlan, setVlan] = useState('');
     const [tipo, setTipo] = useState('');
     const [estado, setEstado] = useState('');
+    const [switchElegido, setSwitchElegido] = useState<InventarioItem | null>(null);
 
     const base = useMemo(
         () => inventario.filter((e) => e.conexion !== 'wifi'),
@@ -79,6 +83,18 @@ const RedCableView: React.FC<Props> = ({
 
     const eqKey = (e: InventarioItem) => `eq:${e.mac || e.id}`;
 
+    const cardProps = {
+        inventario,
+        onRefresh,
+        onVerPuertos: (eq: InventarioItem) => setSwitchElegido(eq),
+    };
+
+    if (switchElegido) {
+        return (
+            <SwitchPuertosView equipo={switchElegido} onBack={() => setSwitchElegido(null)} />
+        );
+    }
+
     return (
         <div>
             <SubCab title="Cable" onBack={onBack} />
@@ -99,7 +115,7 @@ const RedCableView: React.FC<Props> = ({
                         <RedEquipoCard
                             key={eqKey(e)}
                             equipo={e}
-                            inventario={inventario}
+                            {...cardProps}
                             open={!!openIds[eqKey(e)]}
                             onToggle={(o) => onToggleOpen(eqKey(e), o)}
                         />
@@ -114,7 +130,7 @@ const RedCableView: React.FC<Props> = ({
                         <RedEquipoCard
                             key={`vig:${eqKey(e)}`}
                             equipo={e}
-                            inventario={inventario}
+                            {...cardProps}
                             open={!!openIds[eqKey(e)]}
                             onToggle={(o) => onToggleOpen(eqKey(e), o)}
                         />
@@ -175,7 +191,7 @@ const RedCableView: React.FC<Props> = ({
                             <RedEquipoCard
                                 key={eqKey(e)}
                                 equipo={e}
-                                inventario={inventario}
+                                {...cardProps}
                                 open={!!openIds[eqKey(e)]}
                                 onToggle={(o) => onToggleOpen(eqKey(e), o)}
                             />
