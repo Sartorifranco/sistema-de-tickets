@@ -8,12 +8,29 @@
  *  - docs/victor-bravo-muestras/<recurso>.json              → misma estructura con valores tapados
  *  - docs/victor-bravo-muestras/estructura.txt              → rutas y tipos, sin valores
  * Revisar los archivos de docs antes de commitearlos.
+ *
+ * Además consulta las acciones de SOLO LECTURA habilitadas para tickets (no cambian nada en la red):
+ *  - red_buscar con q (texto) y con mac, y switch (puertos de un switch).
+ *  Deja accion-red_buscar-q.json, accion-red_buscar-mac.json y accion-switch.json (crudos y tapados)
+ *  y muestra los tapados en pantalla para poder copiarlos.
+ *  Por defecto elige solos un equipo y un switch en línea del inventario. Opcional:
+ *    --q "texto"  --mac AA:BB:CC:DD:EE:FF  --switch-mac AA:BB:CC:DD:EE:FF  --sitio "Bacar"
+ *    --solo-acciones   → no vuelve a guardar resumen/red/wifi/seguridad
  */
 require('dotenv').config({ path: require('path').join(__dirname, '../.env') });
 
 const fs = require('fs');
 const path = require('path');
-const { ALLOWED_RECURSOS, fetchNetworkOpsResource } = require('../src/services/networkOpsService');
+const {
+    ALLOWED_RECURSOS,
+    fetchNetworkOpsResource,
+    getAccionUrl,
+    getApiToken,
+    sanitizeUsuario,
+} = require('../src/services/networkOpsService');
+
+/** Únicas acciones que puede llamar este script: son de solo lectura. */
+const ACCIONES_LECTURA = new Set(['red_buscar', 'switch']);
 
 const RAW_DIR = path.join(__dirname, '../private/victor-bravo-muestras');
 const DOC_DIR = path.join(__dirname, '../../docs/victor-bravo-muestras');
@@ -86,16 +103,117 @@ function describe(value, prefix, lines, warnings) {
     lines.push(`${prefix}: ${value === null ? 'null' : typeof value}`);
 }
 
+function leerArgs(argv) {
+    const args = {};
+    for (let i = 0; i < argv.length; i += 1) {
+        const a = argv[i];
+        if (a === '--solo-acciones') args.soloAcciones = true;
+        else if (a === '--q') args.q = argv[++i];
+        else if (a === '--mac') args.mac = argv[++i];
+        else if (a === '--switch-mac') args.switchMac = argv[++i];
+        else if (a === '--sitio') args.sitio = argv[++i];
+    }
+    return args;
+}
+
+/** POST a la API de acciones del panel. Solo acepta las acciones de ACCIONES_LECTURA. */
+async function consultarAccion(cuerpo) {
+    if (!ACCIONES_LECTURA.has(cuerpo.accion)) throw new Error(`Acción no permitida en este script: ${cuerpo.accion}`);
+    const token = getApiToken();
+    if (!token) throw new Error('Falta VICTOR_BRAVO_API_TOKEN en el .env del backend.');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Number(process.env.N8N_NETWORK_OPS_TIMEOUT_MS) || 20_000);
+    try {
+        const res = await fetch(getAccionUrl(), {
+            method: 'POST',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'x-api-token': token,
+                'x-usuario': sanitizeUsuario('muestras-sistema-tickets'),
+            },
+            body: JSON.stringify(cuerpo),
+            signal: controller.signal,
+        });
+        const text = await res.text();
+        let body;
+        try {
+            body = JSON.parse(text);
+        } catch {
+            throw new Error(`Respuesta no JSON (HTTP ${res.status}): ${text.slice(0, 160)}`);
+        }
+        if (!res.ok || (body && body.ok === false)) {
+            throw new Error(`HTTP ${res.status}: ${(body && body.msg) || 'sin mensaje'}`);
+        }
+        return body;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/** Elige parámetros reales del inventario si no se pasaron por línea de comandos. */
+function elegirParametros(args, inventario) {
+    const lista = Array.isArray(inventario) ? inventario : [];
+    const enLinea = (e) => String(e.estado || '').toLowerCase().startsWith('en l');
+    const infra = new Set(['switch', 'ap', 'router']);
+    const equipo =
+        lista.find((e) => enLinea(e) && e.mac && e.nombre && !infra.has(e.tipo) && e.nombre.trim().length >= 3) ||
+        lista.find((e) => e.mac && e.nombre);
+    const sw = lista.find((e) => e.tipo === 'switch' && enLinea(e) && e.mac) || lista.find((e) => e.tipo === 'switch' && e.mac);
+    return {
+        q: args.q || (equipo ? equipo.nombre.trim().slice(0, 4) : null),
+        mac: args.mac || (equipo ? equipo.mac : null),
+        switchMac: args.switchMac || (sw ? sw.mac : null),
+        sitio: args.sitio || (sw && sw.sitio) || 'Bacar',
+    };
+}
+
+async function guardarAcciones(args, inventario, lines, warnings) {
+    const p = elegirParametros(args, inventario);
+    const consultas = [
+        ['red_buscar-q', p.q && { accion: 'red_buscar', q: p.q }, 'falta un texto para buscar (--q)'],
+        ['red_buscar-mac', p.mac && { accion: 'red_buscar', mac: p.mac }, 'falta una MAC (--mac)'],
+        ['switch', p.switchMac && { accion: 'switch', mac: p.switchMac, sitio: p.sitio }, 'no hay switch en el inventario (--switch-mac)'],
+    ];
+    let fallas = 0;
+    for (const [nombre, cuerpo, faltante] of consultas) {
+        if (!cuerpo) {
+            console.error(`SALTEADA accion ${nombre}: ${faltante}`);
+            fallas += 1;
+            continue;
+        }
+        try {
+            const data = await consultarAccion(cuerpo);
+            const tapado = sanitize(data);
+            fs.writeFileSync(path.join(RAW_DIR, `accion-${nombre}.json`), JSON.stringify({ pedido: cuerpo, respuesta: data }, null, 2));
+            fs.writeFileSync(path.join(DOC_DIR, `accion-${nombre}.json`), JSON.stringify(tapado, null, 2));
+            describe(data, `accion ${nombre}`, lines, warnings);
+            lines.push('');
+            console.log(`OK accion ${nombre}`);
+            console.log(`----- accion-${nombre} (tapado) -----\n${JSON.stringify(tapado, null, 2)}\n`);
+        } catch (err) {
+            fallas += 1;
+            console.error(`ERROR accion ${nombre}: ${err.message}`);
+        }
+    }
+    return fallas;
+}
+
 async function main() {
+    const args = leerArgs(process.argv.slice(2));
     fs.mkdirSync(RAW_DIR, { recursive: true });
     fs.mkdirSync(DOC_DIR, { recursive: true });
     const lines = [];
     const warnings = [];
     let failed = 0;
+    let inventario = [];
 
     for (const recurso of ALLOWED_RECURSOS) {
+        if (args.soloAcciones && recurso !== 'resumen') continue;
         try {
             const { data } = await fetchNetworkOpsResource(recurso, 'muestras-sistema-tickets');
+            if (recurso === 'resumen') inventario = (data && data.inventario) || [];
+            if (args.soloAcciones) continue;
             fs.writeFileSync(path.join(RAW_DIR, `${recurso}.json`), JSON.stringify(data, null, 2));
             fs.writeFileSync(path.join(DOC_DIR, `${recurso}.json`), JSON.stringify(sanitize(data), null, 2));
             describe(data, recurso, lines, warnings);
@@ -107,8 +225,11 @@ async function main() {
         }
     }
 
+    failed += await guardarAcciones(args, inventario, lines, warnings);
+
     if (warnings.length) lines.push('AVISOS:', ...warnings.map((w) => `- ${w}`));
-    fs.writeFileSync(path.join(DOC_DIR, 'estructura.txt'), '\ufeff' + lines.join('\n'));
+    const archivoEstructura = args.soloAcciones ? 'estructura-acciones.txt' : 'estructura.txt';
+    fs.writeFileSync(path.join(DOC_DIR, archivoEstructura), '\ufeff' + lines.join('\n'));
     console.log(`\nCrudos: ${RAW_DIR}\nTapados: ${DOC_DIR}`);
     if (warnings.length) console.log(`Listas vacías (pedir otra muestra): ${warnings.length}`);
     process.exit(failed ? 1 : 0);
