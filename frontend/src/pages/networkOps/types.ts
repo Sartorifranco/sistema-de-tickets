@@ -7,6 +7,8 @@ export type NetworkOpsTab =
     | 'vpn'
     | 'bloqueos'
     | 'equipos'
+    | 'telefonos'
+    | 'incidentes'
     | 'historial';
 
 export type AlertaGravedad = 'CRÍTICA' | 'ALTA' | 'MEDIA' | 'BAJA' | string;
@@ -134,6 +136,42 @@ export interface Bloqueo {
     updatedAt: string;
 }
 
+/** Sesión VPN (campo vpn_sesiones de resumen; vista vVpnSes del panel). */
+export interface VpnSesion {
+    nombre: string;
+    inicio: string;
+    fin: string | null;
+    duracion_min: number;
+    ip_remota: string;
+    subida_mb: number | string;
+    bajada_mb: number | string;
+    estado: string;
+}
+
+/** Punto de serie de uso: [minuto epoch, bajada Mbps, subida Mbps]. */
+export type UsoInternetPunto = [number, number, number];
+
+/** Consumo de un día de una salida a internet. */
+export interface UsoInternetDia {
+    gd: number;
+    gu: number;
+}
+
+/** Medición de una salida a internet (campo uso_internet de resumen). */
+export interface UsoInternet {
+    salida: string;
+    sitio: string;
+    ts: string;
+    down: number;
+    up: number;
+    lat: number;
+    perdida: number;
+    estado: string;
+    ip: string;
+    serie: UsoInternetPunto[] | unknown;
+    dias: Record<string, UsoInternetDia> | unknown;
+}
+
 export interface ResumenData {
     ok: boolean;
     conocimiento: Conocimiento[];
@@ -141,6 +179,8 @@ export interface ResumenData {
     estados_red: EstadoRed[];
     alertas: Alerta[];
     vpn: VpnUsuario[];
+    vpn_sesiones?: VpnSesion[];
+    uso_internet?: UsoInternet[];
     historial: HistorialItem[];
     usuarios: string[];
     bloqueos: Bloqueo[];
@@ -380,3 +420,165 @@ export interface SwitchData {
     sw?: SwitchInfo;
     puertos?: SwitchPuerto[];
 }
+
+/** Fila de telefonos_leer. */
+export interface TelefonoFila {
+    id: number;
+    interno: string;
+    nombre: string;
+    sector: string;
+    ubicacion: string;
+    tip: string;
+    mac: string;
+    notas: string;
+    actualizado: string;
+    actualizado_por: string;
+    ping: string;
+    ping_hora: string;
+    ping_ms: number | null;
+    ping_perdida: string | number;
+}
+
+export interface TelefonosLeerData {
+    filas?: TelefonoFila[];
+}
+
+/** Fila de incidentes_leer. */
+export interface IncidenteFila {
+    codigo: string;
+    tipo: string;
+    gravedad: string;
+    estado: string;
+    equipo: string;
+    abierto_por: string;
+    fecha_abierto: string;
+    fecha_cierre: string;
+    cerrado_por: string;
+    pasos: string;
+    notas: string;
+}
+
+export interface IncidentesLeerData {
+    filas?: IncidenteFila[];
+}
+
+/** Fila de autorizaciones_leer. */
+export interface AutorizacionFila {
+    codigo: string;
+    incidente: string;
+    equipo: string;
+    agente_id: string;
+    accion: string;
+    motivo: string;
+    solicitada_por: string;
+    estado: string;
+    fecha: string;
+    resuelta_por: string;
+    fecha_resuelta: string;
+    resultado: string;
+}
+
+export interface AutorizacionesLeerData {
+    filas?: AutorizacionFila[];
+}
+
+/** Respuesta de mapa_leer (datos: formato por confirmar). */
+export interface MapaLeer {
+    datos?: string;
+    fecha?: string;
+}
+
+/** Latido / salud de una PC (campo lat de equipos; solo si hay datos). */
+export interface PanelEquipoLat {
+    mins?: number | null;
+    def?: string;
+    fd?: number | null;
+    bl?: string;
+    pd?: number | null;
+    up?: number | null;
+    inst?: string;
+    ad?: string;
+    rb?: string;
+}
+
+/** Equipo de la acción equipos (Omada + Wazuh + latido). */
+export interface PanelEquipo {
+    mac: string;
+    sitio: string;
+    ip: string;
+    nombre: string;
+    nombre_omada: string;
+    sugerido: string;
+    conectado: boolean;
+    trafico_mb: number;
+    wazuh: WazuhInfo | null;
+    lat?: PanelEquipoLat | null;
+    energia: string;
+    tipo: string;
+}
+
+export interface EquiposLeerResumen {
+    total: number;
+    con_wazuh: number;
+    sin_nombre: number;
+    para_nombrar: number;
+    agentes: number;
+}
+
+export interface EquiposLeerData {
+    ok?: boolean;
+    equipos?: PanelEquipo[];
+    resumen?: EquiposLeerResumen;
+}
+
+export interface SitiosResumenCategoria {
+    categoria: string;
+    veces: number;
+    pct: number;
+    prev: number;
+}
+
+export interface SitiosResumenEquipo {
+    equipo: string;
+    veces: number;
+    sitios: number;
+    cats: Record<string, number>;
+}
+
+export interface SitiosResumenHora {
+    t: number;
+    total: number;
+    cats: Record<string, number>;
+}
+
+export interface SitiosResumenSitio {
+    sitio: string;
+    categoria: string;
+    veces: number;
+    equipos: number;
+}
+
+export interface SitiosResumenData {
+    ok?: boolean;
+    total?: number;
+    total_prev?: number;
+    sitios_distintos?: number;
+    categorias?: SitiosResumenCategoria[];
+    equipos?: SitiosResumenEquipo[];
+    horas?: SitiosResumenHora[];
+    sitios?: SitiosResumenSitio[];
+    sin_clasificar?: SitiosResumenSitio[];
+}
+
+/** Acciones de lectura del panel (POST /acciones/lectura). */
+export type PanelLecturaAccion =
+    | 'equipos'
+    | 'telefonos_leer'
+    | 'incidentes_leer'
+    | 'autorizaciones_leer'
+    | 'mapa_leer'
+    | 'sitios_resumen'
+    | 'prog_bloq_leer'
+    | 'tipos_listar'
+    | 'nombres_pc_leer'
+    | 'mensajes_resumen';

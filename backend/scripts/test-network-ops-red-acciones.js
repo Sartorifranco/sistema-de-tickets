@@ -373,6 +373,144 @@ async function main() {
         assert(rateBus, '31º red_buscar debe fallar');
         console.log('OK límite por minuto');
 
+        section('Lecturas del panel: whitelist, cuerpo y desenvuelto');
+        resetActionRateLimitForTests();
+        const { PANEL_LECTURAS, isPanelLectura } = svc;
+        assert(Array.isArray(PANEL_LECTURAS), 'PANEL_LECTURAS exportada');
+        for (const lec of [
+            'equipos',
+            'telefonos_leer',
+            'incidentes_leer',
+            'autorizaciones_leer',
+            'mapa_leer',
+            'sitios_resumen',
+            'prog_bloq_leer',
+            'tipos_listar',
+            'nombres_pc_leer',
+            'mensajes_resumen',
+        ]) {
+            assert(PANEL_LECTURAS.includes(lec), `${lec} en PANEL_LECTURAS`);
+            assert(ALLOWED_PANEL_ACCIONES.includes(lec), `${lec} en ALLOWED`);
+            assert(isPanelLectura(lec) === true, `${lec} es lectura`);
+            assert(
+                PANEL_ACCION_RATE_LIMITS[lec] === (lec === 'equipos' ? 6 : 20),
+                `${lec} límite`
+            );
+        }
+        assert(isPanelLectura('red_buscar') === false, 'red_buscar no es lectura');
+        assert(isAllowedPanelAccion('wifi') === false, 'wifi sigue sin permitirse');
+
+        panel = {
+            status: 200,
+            body: {
+                ok: true,
+                code: 0,
+                filas: [{ interno: '100', nombre: 'Puesto' }],
+            },
+        };
+        const tel = await runPanelAccion('telefonos_leer', { id: 99, extra: 'no' }, 'admin', 'supervisor');
+        assert(tel.ok === true, 'telefonos_leer ok');
+        assert(tel.data.ok === undefined, 'sin ok en data lectura');
+        assert(tel.data.code === undefined, 'sin code en data lectura');
+        assert(Array.isArray(tel.data.filas), 'filas telefonos');
+        assert(panel.lastReq.body.accion === 'telefonos_leer', 'accion telefonos_leer');
+        assert(panel.lastReq.body.id === undefined, 'lectura no manda id');
+        assert(Object.keys(panel.lastReq.body).length === 1, 'cuerpo solo accion');
+        assert(panel.lastReq.headers['x-rol'] === 'supervisor', 'lectura manda x-rol');
+
+        panel = {
+            status: 200,
+            body: { ok: true, datos: 'mapa-ejemplo', fecha: '2026-12-28T00:00:00.000Z' },
+        };
+        const mapa = await runPanelAccion('mapa_leer', {}, 'admin');
+        assert(mapa.data.datos === 'mapa-ejemplo', 'mapa datos');
+        assert(mapa.data.fecha != null, 'mapa fecha');
+        assert(panel.lastReq.body.accion === 'mapa_leer', 'accion mapa_leer');
+        assert(panel.lastReq.body.id === undefined, 'mapa sin id');
+        console.log('OK lecturas cuerpo y desenvuelto');
+
+        section('Lectura no permitida en el controlador (400, sin llamar al panel)');
+        resetActionRateLimitForTests();
+        const { postLecturaPanel } = require('../src/controllers/networkOpsController');
+        panel.lastReq = undefined;
+        const reqMal = {
+            body: { accion: 'telefono_guardar' },
+            user: { email: 'admin@ejemplo.com', username: 'admin', role: 'admin', permissions: [] },
+        };
+        let statusMal = 0;
+        let bodyMal = null;
+        const resMal = {
+            status(code) {
+                statusMal = code;
+                return this;
+            },
+            json(payload) {
+                bodyMal = payload;
+                return this;
+            },
+        };
+        await postLecturaPanel(reqMal, resMal, (err) => {
+            throw err || new Error('next inesperado');
+        });
+        assert(statusMal === 400, 'lectura no permitida 400');
+        assert(bodyMal && bodyMal.error === 'INVALID_ACCION', 'INVALID_ACCION');
+        assert(
+            bodyMal && bodyMal.message === 'Lectura no permitida: telefono_guardar',
+            'mensaje lectura no permitida'
+        );
+        assert(panel.lastReq === undefined, 'lectura no permitida no llama al panel');
+
+        panel = { status: 200, body: { ok: true, filas: [] } };
+        const reqOk = {
+            body: { accion: 'incidentes_leer' },
+            user: { email: 'admin@ejemplo.com', username: 'admin', role: 'admin', permissions: [] },
+        };
+        let statusOk = 0;
+        let bodyOk = null;
+        const resOk = {
+            status(code) {
+                statusOk = code;
+                return this;
+            },
+            json(payload) {
+                bodyOk = payload;
+                return this;
+            },
+        };
+        await postLecturaPanel(reqOk, resOk, (err) => {
+            throw err || new Error('next inesperado');
+        });
+        assert(statusOk === 200, 'lectura válida 200');
+        assert(bodyOk && bodyOk.ok === true, 'lectura válida ok');
+        assert(bodyOk && bodyOk.data && Array.isArray(bodyOk.data.filas), 'lectura válida data');
+        assert(panel.lastReq.body.accion === 'incidentes_leer', 'controlador manda accion');
+        assert(panel.lastReq.body.id === undefined, 'controlador no manda id');
+        console.log('OK controlador lectura');
+
+        section('Límite de equipos (6 por minuto)');
+        resetActionRateLimitForTests();
+        panel = { status: 200, body: { ok: true, equipos: [], resumen: { total: 0 } } };
+        for (let i = 0; i < 6; i += 1) {
+            await runPanelAccion('equipos', {}, 'rate-eq-lec');
+        }
+        const lastEq = panel.lastReq;
+        let rateEqLec = false;
+        try {
+            await runPanelAccion('equipos', {}, 'rate-eq-lec');
+        } catch (err) {
+            rateEqLec = true;
+            assert(err.statusCode === 429, 'equipos 429');
+            assert(err.code === 'RATE_LIMIT', 'RATE_LIMIT equipos');
+            assert(
+                err.message ===
+                    'Llegaste al límite de 6 por minuto para esta acción. Esperá un momento.',
+                'equipos msg 6'
+            );
+        }
+        assert(rateEqLec, '7º equipos debe fallar');
+        assert(panel.lastReq === lastEq, 'rate limit equipos no llama al panel');
+        console.log('OK límite equipos');
+
         console.log('\nTodos los tests de network-ops-red-acciones pasaron.');
     } finally {
         resetActionRateLimitForTests();

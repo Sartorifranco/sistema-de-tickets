@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Cable, Globe, Radio, Server } from 'lucide-react';
+import { BarChart3, Cable, Globe, Radio, Server, Warehouse } from 'lucide-react';
 import RedBusqueda from './RedBusqueda';
 import RedCableView from './RedCableView';
+import RedInfraView from './RedInfraView';
+import RedInternetView from './RedInternetView';
+import RedNavegacionView from './RedNavegacionView';
 import RedServicioCard from './RedServicioCard';
 import RedWifiView from './RedWifiView';
 import type { ResumenData, WifiData } from './types';
@@ -17,6 +20,7 @@ import {
 import {
     ACTIONS_FOOTER,
     formatMbps,
+    infraResumen,
     redSubviewFromHash,
     type RedSubview,
 } from './utils';
@@ -28,6 +32,7 @@ interface Props {
     openIds: Record<string, boolean>;
     onToggleOpen: (id: string, open: boolean) => void;
     onRefresh?: () => void;
+    refreshNonce?: number;
 }
 
 function setRedHash(sub: RedSubview) {
@@ -47,6 +52,7 @@ const RedTab: React.FC<Props> = ({
     openIds,
     onToggleOpen,
     onRefresh,
+    refreshNonce = 0,
 }) => {
     const [sub, setSub] = useState<RedSubview>(() =>
         typeof window !== 'undefined' ? redSubviewFromHash() : ''
@@ -92,6 +98,7 @@ const RedTab: React.FC<Props> = ({
     const cab = inventario.filter(
         (e) => e.conexion !== 'wifi' && e.estado === 'en línea'
     ).length;
+    const inf = infraResumen(inventario);
 
     const consumo = wifi?.consumo || null;
     const wcl = consumo ? consumo.reduce((t, c) => t + c.clientes, 0) : null;
@@ -124,6 +131,21 @@ const RedTab: React.FC<Props> = ({
     );
 
     if (sub === 'internet') {
+        const uso = Array.isArray(resumen.uso_internet) ? resumen.uso_internet : [];
+        if (uso.length) {
+            return (
+                <div>
+                    <SubCab title="Internet" onBack={() => goSub('')} />
+                    <RedInternetView
+                        uso={uso}
+                        wv={wv}
+                        wans={wans}
+                        openIds={openIds}
+                        onToggleOpen={onToggleOpen}
+                    />
+                </div>
+            );
+        }
         const sinEnlace = wans.filter((w) => w.estado === 'sin enlace');
         return (
             <div>
@@ -195,11 +217,25 @@ const RedTab: React.FC<Props> = ({
         );
     }
 
+    if (sub === 'infra') {
+        return (
+            <RedInfraView
+                inventario={inventario}
+                onBack={() => goSub('')}
+                refreshNonce={refreshNonce}
+            />
+        );
+    }
+
+    if (sub === 'navegacion') {
+        return <RedNavegacionView onBack={() => goSub('')} refreshNonce={refreshNonce} />;
+    }
+
     return (
         <div>
             <RedBusqueda />
 
-            <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <TileButton
                     onClick={() => goSub('internet')}
                     icon={<Globe className="h-5 w-5" />}
@@ -231,6 +267,20 @@ const RedTab: React.FC<Props> = ({
                             ? `${vigiladosCaidos.length} vigilado(s) sin conexión`
                             : 'switches, VLAN y puertos'
                     }
+                />
+                <TileButton
+                    onClick={() => goSub('infra')}
+                    icon={<Warehouse className="h-5 w-5" />}
+                    title="Infra"
+                    value={`${inf.n} equipos`}
+                    subtitle={inf.sub}
+                />
+                <TileButton
+                    onClick={() => goSub('navegacion')}
+                    icon={<BarChart3 className="h-5 w-5" />}
+                    title="Navegación"
+                    value="24 h"
+                    subtitle="tipos de sitios y % por equipo"
                 />
                 <TileButton
                     onClick={() => goSub('wifi')}

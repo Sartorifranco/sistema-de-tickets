@@ -11,6 +11,7 @@ const {
     postRedBuscar,
     postSwitch,
     postRedEquipo,
+    postLecturaPanel,
 } = require('../controllers/networkOpsController');
 const { authenticateToken, authorizeAccess } = require('../middleware/authMiddleware');
 const { requireInternalNetwork } = require('../middleware/internalNetworkMiddleware');
@@ -65,6 +66,13 @@ router.post(
     staffNetworkOps,
     requireMfaSession,
     postRedBuscar
+);
+router.post(
+    '/acciones/lectura',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postLecturaPanel
 );
 router.post(
     '/acciones/switch',
