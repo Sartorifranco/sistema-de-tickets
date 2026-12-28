@@ -75,3 +75,24 @@ Cualquier otra acción: 400 `Accion no permitida desde tickets: <accion>`. 429: 
 2. `red_buscar` (búsqueda e historial), `switch` (puertos), `red_equipo` (vigilar y nota).
 3. Subvistas de Red que faltan (Infra, Internet con `uso_internet`, Navegación), ficha del equipo, Teléfonos, Incidentes, VPN solo lectura.
 4. Botones deshabilitados para todo lo que modifica.
+
+### Respuestas reales y significado de campos (28/12/2026)
+Muestras tapadas: `docs/victor-bravo-muestras/accion-*.json` (en el servidor; copiar a la PC de desarrollo). Tiempo de espera por defecto: 30 s (el compañero mide < 3 s casi siempre, máximo 8,1 s).
+
+- **`red_buscar` (q)**: `{ ok, q, total, resultados[] }`. Cada resultado: `mac, nombre, estado ("en línea"…), tipo (equipo, celular, ap, switch, router…), ip, vlan, red, switch, puerto, conexion (wifi | cable), ultimo_visto, primero_visto, historial[]`. Cada `historial[]`: `fecha, ip, switch, puerto, red, vlan, nombre, conexion` (dónde estuvo conectado; vacío en AP/switch/router).
+- **`equipos`**: `{ ok, equipos[], resumen{ total, con_wazuh, sin_nombre, para_nombrar, agentes } }`. Cada equipo: `mac, sitio, ip, nombre, nombre_omada, sugerido, conectado, trafico_mb, wazuh (null | { id, nombre, estado, so, version, ultimo }), lat (solo si tiene datos), energia, tipo`.
+  - `lat.mins`: minutos desde el último dato. <2 "ahora"; <90 "hace N min"; <2880 "hace N h"; si no "hace N d".
+  - `lat.def` Defender: "on" activo (verde), "off" apagado (rojo, problema), otro "sin dato".
+  - `lat.fd`: días de antigüedad de las firmas. <=3 verde, <=7 aviso, >7 rojo.
+  - `lat.bl` BitLocker: "on" cifrado (verde), "off" sin cifrar (rojo), otro "sin dato".
+  - `lat.pd`: días desde el último parche. <=30 verde, <=60 aviso, >60 rojo.
+  - `lat.up`: días encendida. <=14 verde, <=30 aviso, >30 rojo.
+  - `lat.inst`: versión del instalador (texto). `lat.rb`: motivo de reinicio pendiente; si viene, "reiniciar (motivo)" y cuenta como problema. `lat.ad`: ID de AnyDesk (no se informa en servidores).
+  - `energia`: "encendida" (verde), "apagada" (gris), otro "sin latido".
+- **`telefonos_leer`**: `{ ok, filas[] }` con `id, interno, nombre, sector, ubicacion, tip, mac, notas, actualizado, actualizado_por, ping, ping_hora, ping_ms, ping_perdida`. `ping` "ok" → "Responde - X ms - Y% perdido"; "sin respuesta" rojo; otro "sin dato". `tip` texto libre ("sin asignar" si está vacío).
+- **`incidentes_leer`**: `{ ok, filas[] }` con `codigo, tipo (puerto_expuesto, internet…), gravedad, estado (Cerrado…), equipo, abierto_por, fecha_abierto, fecha_cierre, cerrado_por, pasos, notas`.
+- **`autorizaciones_leer`**: `{ ok, filas[] }` con `codigo, incidente, equipo, agente_id, accion (apagar…), motivo, solicitada_por, estado (Ejecutada…), fecha, resuelta_por, fecha_resuelta, resultado`.
+- **`mapa_leer`**: `{ ok, datos (texto, formato por confirmar), fecha }`.
+- **`sitios_resumen`** (Navegación): `{ ok, total, total_prev, sitios_distintos, categorias[]{categoria, veces, pct, prev}, equipos[]{equipo, veces, sitios, cats{<categoría>: n}}, horas[]{t (ms), total, cats}, sitios[]{sitio, categoria, veces, equipos}, sin_clasificar[] }`.
+- Pendientes de muestra: `red_buscar` (mac), `switch`, `prog_bloq_leer`, `tipos_listar`, `nombres_pc_leer`, `mensajes_resumen`.
+- Por confirmar del compañero: formato de `mapa_leer.datos`; formato de `incidentes.pasos`; valores posibles de tipo/estado de incidentes y autorizaciones; grupos de categorías de Navegación; solapas de la ficha (Inventario y Mensajes dependen de `instalados_pc` y `mensaje_pc_leer`, no habilitadas); campana de avisos. El código completo de la página depende de que Mauro apruebe exportarlo.
