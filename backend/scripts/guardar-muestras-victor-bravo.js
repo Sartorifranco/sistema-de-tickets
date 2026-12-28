@@ -11,7 +11,9 @@
  *
  * Además consulta las acciones de SOLO LECTURA habilitadas para tickets (no cambian nada en la red):
  *  - red_buscar con q (texto) y con mac, y switch (puertos de un switch).
- *  Deja accion-red_buscar-q.json, accion-red_buscar-mac.json y accion-switch.json (crudos y tapados)
+ *  - equipos, telefonos_leer, incidentes_leer, autorizaciones_leer, mapa_leer, sitios_resumen,
+ *    prog_bloq_leer, tipos_listar, nombres_pc_leer y mensajes_resumen (sin parámetros).
+ *  Deja accion-<nombre>.json por cada una (crudos y tapados)
  *  y muestra los tapados en pantalla para poder copiarlos.
  *  Por defecto elige solos un equipo y un switch en línea del inventario. Opcional:
  *    --q "texto"  --mac AA:BB:CC:DD:EE:FF  --switch-mac AA:BB:CC:DD:EE:FF  --sitio "Bacar"
@@ -29,8 +31,22 @@ const {
     sanitizeUsuario,
 } = require('../src/services/networkOpsService');
 
+/** Lecturas sin parámetros habilitadas para el token de tickets (28/12/2026). */
+const LECTURAS_SIN_PARAMETROS = [
+    'equipos',
+    'telefonos_leer',
+    'incidentes_leer',
+    'autorizaciones_leer',
+    'mapa_leer',
+    'sitios_resumen',
+    'prog_bloq_leer',
+    'tipos_listar',
+    'nombres_pc_leer',
+    'mensajes_resumen',
+];
+
 /** Únicas acciones que puede llamar este script: son de solo lectura. */
-const ACCIONES_LECTURA = new Set(['red_buscar', 'switch']);
+const ACCIONES_LECTURA = new Set(['red_buscar', 'switch', ...LECTURAS_SIN_PARAMETROS]);
 
 const RAW_DIR = path.join(__dirname, '../private/victor-bravo-muestras');
 const DOC_DIR = path.join(__dirname, '../../docs/victor-bravo-muestras');
@@ -174,6 +190,7 @@ async function guardarAcciones(args, inventario, lines, warnings) {
         ['red_buscar-q', p.q && { accion: 'red_buscar', q: p.q }, 'falta un texto para buscar (--q)'],
         ['red_buscar-mac', p.mac && { accion: 'red_buscar', mac: p.mac }, 'falta una MAC (--mac)'],
         ['switch', p.switchMac && { accion: 'switch', mac: p.switchMac, sitio: p.sitio }, 'no hay switch en el inventario (--switch-mac)'],
+        ...LECTURAS_SIN_PARAMETROS.map((a) => [a, { accion: a }, '']),
     ];
     let fallas = 0;
     for (const [nombre, cuerpo, faltante] of consultas) {
