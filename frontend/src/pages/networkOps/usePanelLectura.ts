@@ -19,6 +19,16 @@ function cacheVigente(accion: string, cacheMs: number): CacheEntry | undefined {
     return hit;
 }
 
+/** Pide una lectura al panel y actualiza el cache. Siempre va a la red. */
+export async function leerPanelForzado<T>(accion: PanelLecturaAccion): Promise<T> {
+    const res = await api.post<{ ok?: boolean; data?: T }>('/api/network-ops/acciones/lectura', {
+        accion,
+    });
+    const next = (res.data?.data ?? {}) as T;
+    cacheByAccion.set(accion, { data: next, at: Date.now() });
+    return next;
+}
+
 /**
  * Lectura del panel (POST /api/network-ops/acciones/lectura).
  * Cachea en memoria 60 s por acción para no repetir al cambiar de pestaña.
@@ -62,12 +72,7 @@ export function usePanelLectura<T>(
                 setError(null);
             }
             try {
-                const res = await api.post<{ ok?: boolean; data?: T }>(
-                    '/api/network-ops/acciones/lectura',
-                    { accion }
-                );
-                const next = (res.data?.data ?? {}) as T;
-                cacheByAccion.set(accion, { data: next, at: Date.now() });
+                const next = await leerPanelForzado<T>(accion);
                 if (mountedRef.current) {
                     setData(next);
                     setError(null);

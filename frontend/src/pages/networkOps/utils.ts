@@ -752,6 +752,45 @@ export function validarGuardarAlerta(
     return null;
 }
 
+export const MAC_PANEL_RE = /^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$/;
+
+export function macConSeparadores(mac: string | null | undefined): string {
+    const n = normalizarMac(mac);
+    if (n.length !== 12) return String(mac || '').trim();
+    return (n.match(/.{2}/g) || []).join(':').toUpperCase();
+}
+
+export function tieneCaracteresDeControl(text: string, allowNewline: boolean): boolean {
+    for (let i = 0; i < text.length; i += 1) {
+        const code = text.charCodeAt(i);
+        if (allowNewline && code === 10) continue;
+        if (code < 32 || code === 127) return true;
+    }
+    return false;
+}
+
+export const INCIDENTE_TIPOS_ABRIR = [
+    'ransomware',
+    'malware',
+    'cuenta_google',
+    'vpn',
+    'fuga',
+    'servidor',
+    'internet',
+    'otro',
+] as const;
+
+export const INCIDENTE_GRAVEDAD_DEFECTO: Record<string, 'ALTA' | 'MEDIA' | 'BAJA'> = {
+    ransomware: 'ALTA',
+    malware: 'MEDIA',
+    cuenta_google: 'MEDIA',
+    vpn: 'MEDIA',
+    fuga: 'ALTA',
+    servidor: 'ALTA',
+    internet: 'MEDIA',
+    otro: 'BAJA',
+};
+
 /** Notas de Autorizar / Rechazar puerto (alertas INV-PUERTO); las notas previas van al final. */
 export function notasPuerto(autorizar: boolean, titulo: string, notasPrevias: string): string {
     const p = String(titulo || '').replace('Puerto nuevo en escucha en ', '');

@@ -317,9 +317,15 @@ const NetworkOpsPage: React.FC = () => {
                                     inventario={resumen.inventario || []}
                                     isLoading={isLoading && !seguridad}
                                     refreshNonce={refreshNonce}
+                                    onRefresh={actualizar}
                                 />
                             )}
-                            {tab === 'telefonos' && <TelefonosTab refreshNonce={refreshNonce} />}
+                            {tab === 'telefonos' && (
+                                <TelefonosTab
+                                    refreshNonce={refreshNonce}
+                                    inventario={resumen.inventario || []}
+                                />
+                            )}
                             {tab === 'incidentes' && <IncidentesTab refreshNonce={refreshNonce} />}
                             {tab === 'historial' && <HistorialTab resumen={resumen} />}
                         </>

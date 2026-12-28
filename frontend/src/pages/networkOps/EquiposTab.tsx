@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'react-toastify';
+import api from '../../config/axiosConfig';
 import EquipoFicha from './EquipoFicha';
 import type {
     EquiposLeerData,
@@ -27,8 +29,10 @@ import { usePanelLectura } from './usePanelLectura';
 import {
     ACTIONS_FOOTER,
     buscarEquipoPorMac,
+    extractErrorMessage,
     formatFecha,
     labelTipoEquipo,
+    macConSeparadores,
     normalizarMac,
     ordenTipoEquipo,
 } from './utils';
@@ -40,6 +44,7 @@ interface Props {
     inventario: InventarioItem[];
     isLoading: boolean;
     refreshNonce?: number;
+    onRefresh?: () => void;
 }
 
 type EquipoFila = SeguridadEquipo & {
@@ -73,10 +78,12 @@ const EquiposTab: React.FC<Props> = ({
     inventario,
     isLoading,
     refreshNonce = 0,
+    onRefresh,
 }) => {
     const [q, setQ] = useState('');
     const [tipoFiltro, setTipoFiltro] = useState('');
     const [ficha, setFicha] = useState<PanelEquipo | null>(null);
+    const [nombrando, setNombrando] = useState(false);
     const { data: equiposData, recargar } = usePanelLectura<EquiposLeerData>('equipos', {
         auto: true,
         cacheMs: EQUIPOS_CACHE_MS,
@@ -170,6 +177,46 @@ const EquiposTab: React.FC<Props> = ({
         });
     }, [filas, q, tipoFiltro]);
 
+    const sugeridos = useMemo(() => {
+        const src =
+            equiposData?.equipos && equiposData.equipos.length
+                ? equiposData.equipos
+                : seguridad?.equipos || [];
+        return src.filter((e) => e.sugerido);
+    }, [equiposData, seguridad]);
+
+    const cargarNombres = async () => {
+        if (!sugeridos.length || nombrando) return;
+        if (
+            !window.confirm(
+                `Cargar en Omada el nombre de ${sugeridos.length} equipos tomado de Wazuh?`
+            )
+        ) {
+            return;
+        }
+        setNombrando(true);
+        try {
+            const res = await api.post<{ ok?: boolean; data?: { cambiados?: number } }>(
+                '/api/network-ops/acciones/nombrar',
+                {
+                    nombres: sugeridos.map((e) => ({
+                        mac: macConSeparadores(e.mac),
+                        nombre: e.sugerido,
+                        sitio: e.sitio || 'Bacar',
+                    })),
+                }
+            );
+            const cambiados = res.data?.data?.cambiados;
+            toast.success(`${cambiados ?? 0} nombres cargados en Omada`);
+            await recargar();
+            onRefresh?.();
+        } catch (err) {
+            toast.error(extractErrorMessage(err));
+        } finally {
+            setNombrando(false);
+        }
+    };
+
     if (isLoading && !seguridad) {
         return <div className={emptyBox}>Consultando Omada y Wazuh…</div>;
     }
@@ -208,14 +255,27 @@ const EquiposTab: React.FC<Props> = ({
                 </>
             ) : null}
 
-            <div className="mb-4">
+            <div className="mb-4 flex flex-wrap gap-2">
                 <button
                     type="button"
                     className={btnSecondary}
                     onClick={() => void recargar()}
+                    disabled={nombrando}
                 >
                     Actualizar
                 </button>
+                {sugeridos.length ? (
+                    <button
+                        type="button"
+                        className={btnSecondary}
+                        onClick={() => void cargarNombres()}
+                        disabled={nombrando}
+                    >
+                        {nombrando
+                            ? 'Cargando…'
+                            : `Cargar ${sugeridos.length} nombres en Omada`}
+                    </button>
+                ) : null}
             </div>
 
             <FiltersRow>

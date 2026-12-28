@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
+import { toast } from 'react-toastify';
+import api from '../../config/axiosConfig';
 import AlertaCard from './AlertaCard';
-import type { ResumenData } from './types';
+import type { Conocimiento, ResumenData } from './types';
 import {
+    btnSecondary,
     emptyBox,
     FiltersRow,
     muted,
@@ -17,6 +20,7 @@ import {
 import {
     ACTIONS_FOOTER,
     alertaAbierta,
+    extractErrorMessage,
     formatFecha,
     ordenarAlertas,
 } from './utils';
@@ -40,6 +44,27 @@ const AlertasTab: React.FC<Props> = ({
     const [grav, setGrav] = useState('');
     const [q, setQ] = useState('');
     const [recientes, setRecientes] = useState<number[]>([]);
+    const [quitandoId, setQuitandoId] = useState<number | null>(null);
+
+    const quitarConocimiento = async (k: Conocimiento) => {
+        if (quitandoId != null) return;
+        const caso = k.descripcion || `regla ${k.regla}`;
+        if (!window.confirm(`¿Volver a avisar de este caso? (${caso})`)) return;
+        const texto = `${k.descripcion || ''} · ${k.equipo === '*' ? 'todos los equipos' : k.equipo}`;
+        setQuitandoId(k.id);
+        try {
+            await api.post('/api/network-ops/acciones/conocimiento-quitar', {
+                id: k.id,
+                texto,
+            });
+            toast.success('Listo: se vuelve a avisar');
+            onRefresh?.();
+        } catch (err) {
+            toast.error(extractErrorMessage(err));
+        } finally {
+            setQuitandoId(null);
+        }
+    };
 
     const handleEstadoChange = (newEstado: string) => {
         setEstado(newEstado);
@@ -150,6 +175,7 @@ const AlertasTab: React.FC<Props> = ({
                                 <Th>Cargado por</Th>
                                 <Th>Vence</Th>
                                 <Th>Silenció</Th>
+                                <Th> </Th>
                             </tr>
                         </Thead>
                         <tbody className="md:divide-y md:divide-gray-100">
@@ -172,6 +198,16 @@ const AlertasTab: React.FC<Props> = ({
                                         {String(k.vence || '').slice(0, 10)}
                                     </Td>
                                     <Td label="Silenció">{k.veces || 0} veces</Td>
+                                    <Td label="">
+                                        <button
+                                            type="button"
+                                            className={btnSecondary}
+                                            disabled={quitandoId != null}
+                                            onClick={() => void quitarConocimiento(k)}
+                                        >
+                                            {quitandoId === k.id ? 'Quitando…' : 'Volver a avisar'}
+                                        </button>
+                                    </Td>
                                 </Tr>
                             ))}
                         </tbody>

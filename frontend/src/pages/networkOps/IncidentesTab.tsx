@@ -1,4 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'react-toastify';
+import api from '../../config/axiosConfig';
+import { useAuth } from '../../context/AuthContext';
+import { clInput } from '../../utils/cleanLightUi';
 import type {
     AutorizacionFila,
     AutorizacionesLeerData,
@@ -7,6 +11,7 @@ import type {
     MapaLeer,
 } from './types';
 import {
+    btnPrimary,
     btnSecondary,
     clCard,
     emptyBox,
@@ -22,15 +27,20 @@ import {
     Thead,
     Tr,
 } from './ui';
-import { usePanelLectura } from './usePanelLectura';
+import { leerPanelForzado, usePanelLectura } from './usePanelLectura';
 import {
     ACTIONS_FOOTER,
     estadoIncidentePillClass,
+    extractErrorMessage,
     formatFecha,
     gravedadPillClass,
+    INCIDENTE_GRAVEDAD_DEFECTO,
+    INCIDENTE_TIPOS_ABRIR,
+    INCIDENTE_TIPO_LABEL,
     incidenteAbierto,
     labelTipoIncidente,
     PROXIMA_ETAPA,
+    tieneCaracteresDeControl,
 } from './utils';
 import {
     leerNotas,
@@ -70,7 +80,59 @@ function irA(dest: IrA) {
     window.scrollTo(0, 0);
 }
 
-const PasosYNotas: React.FC<{ incidente: IncidenteFila }> = ({ incidente }) => {
+function pasosComoObjeto(pasos: string | null | undefined): Record<string, { u?: string; f?: string }> {
+    const t = String(pasos || '').trim();
+    if (!t) return {};
+    let v: unknown;
+    try {
+        v = JSON.parse(t);
+    } catch {
+        throw new Error('Los pasos del incidente no se pudieron leer.');
+    }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) {
+        throw new Error('Los pasos del incidente no se pudieron leer.');
+    }
+    return { ...(v as Record<string, { u?: string; f?: string }>) };
+}
+
+function notasComoArray(notas: string | null | undefined): { f?: string; u?: string; t?: string }[] {
+    const t = String(notas || '').trim();
+    if (!t) return [];
+    let v: unknown;
+    try {
+        v = JSON.parse(t);
+    } catch {
+        throw new Error('Las notas del incidente no se pudieron leer.');
+    }
+    if (!Array.isArray(v)) {
+        throw new Error('Las notas del incidente no se pudieron leer.');
+    }
+    return v.filter((n) => n && typeof n === 'object') as { f?: string; u?: string; t?: string }[];
+}
+
+function jsonPasos(inc: IncidenteFila): string {
+    return JSON.stringify(pasosComoObjeto(inc.pasos));
+}
+
+function jsonNotas(inc: IncidenteFila): string {
+    return JSON.stringify(notasComoArray(inc.notas));
+}
+
+interface CambioIncidente {
+    estado: string;
+    pasos: string;
+    notas: string;
+    evento: string;
+    detalle: string;
+}
+
+const PasosYNotas: React.FC<{
+    incidente: IncidenteFila;
+    usuario: string;
+    busy: boolean;
+    onBusy: (v: boolean) => void;
+    onReload: () => Promise<void>;
+}> = ({ incidente, usuario, busy, onBusy, onReload }) => {
     const plan = pasosDelTipo(incidente.tipo);
     const hechos = leerPasosHechos(incidente.pasos);
     const notas = leerNotas(incidente.notas);
@@ -81,6 +143,144 @@ const PasosYNotas: React.FC<{ incidente: IncidenteFila }> = ({ incidente }) => {
     const extras = Object.entries(hechosMap).filter(([id]) => !idsPlan.has(id));
     const siguiente = plan.findIndex((x) => !hechosMap[x.id]);
     const pct = plan.length ? Math.round((cantHechos / plan.length) * 100) : 0;
+    const cerrado = incidente.estado === 'Cerrado';
+    const puedeEditar = hechos !== undefined && notas !== undefined && !cerrado;
+
+    const [notaPaso, setNotaPaso] = useState<Record<string, string>>({});
+    const [notaGeneral, setNotaGeneral] = useState('');
+
+    const guardarCambio = async (aplicar: (inc: IncidenteFila) => CambioIncidente) => {
+        if (busy) return false;
+        onBusy(true);
+        try {
+            const data = await leerPanelForzado<IncidentesLeerData>('incidentes_leer');
+            const filas = Array.isArray(data.filas) ? data.filas : [];
+            const newest = filas.find((x) => x.codigo === incidente.codigo);
+            if (!newest) {
+                toast.error('No se encontró el incidente.');
+                await onReload();
+                return false;
+            }
+            const cambio = aplicar(newest);
+            await api.post('/api/network-ops/acciones/incidente-guardar', {
+                codigo: newest.codigo,
+                estado: cambio.estado,
+                pasos: cambio.pasos,
+                notas: cambio.notas,
+                evento: cambio.evento,
+                detalle: cambio.detalle,
+            });
+            await onReload();
+            return true;
+        } catch (err) {
+            toast.error(extractErrorMessage(err));
+            return false;
+        } finally {
+            onBusy(false);
+        }
+    };
+
+    const marcarPaso = (pasoId: string, texto: string, hecho: boolean) => {
+        void guardarCambio((inc) => {
+            const q = pasosComoObjeto(inc.pasos);
+            if (hecho) {
+                q[pasoId] = { u: usuario, f: new Date().toISOString() };
+            } else {
+                delete q[pasoId];
+            }
+            return {
+                estado: inc.estado,
+                pasos: JSON.stringify(q),
+                notas: jsonNotas(inc),
+                evento: hecho ? 'paso hecho' : 'paso desmarcado',
+                detalle: texto.slice(0, 120),
+            };
+        });
+    };
+
+    const anotarPaso = (pasoNum: number, pasoId: string) => {
+        const v = String(notaPaso[pasoId] || '')
+            .replace(/[<>]/g, '')
+            .trim()
+            .slice(0, 300);
+        if (!v) return;
+        const pref = `Paso ${pasoNum} - `;
+        void guardarCambio((inc) => {
+            const q = notasComoArray(inc.notas);
+            q.push({ f: new Date().toISOString(), u: usuario, t: pref + v });
+            return {
+                estado: inc.estado,
+                pasos: jsonPasos(inc),
+                notas: JSON.stringify(q),
+                evento: 'nota',
+                detalle: (pref + v).slice(0, 100),
+            };
+        }).then((ok) => {
+            if (ok) setNotaPaso((prev) => ({ ...prev, [pasoId]: '' }));
+        });
+    };
+
+    const anotarGeneral = () => {
+        const v = notaGeneral.replace(/[<>]/g, '').trim().slice(0, 300);
+        if (!v) return;
+        void guardarCambio((inc) => {
+            const q = notasComoArray(inc.notas);
+            q.push({ f: new Date().toISOString(), u: usuario, t: v });
+            return {
+                estado: inc.estado,
+                pasos: jsonPasos(inc),
+                notas: JSON.stringify(q),
+                evento: 'nota',
+                detalle: v.slice(0, 100),
+            };
+        }).then((ok) => {
+            if (ok) setNotaGeneral('');
+        });
+    };
+
+    const marcarContenido = () => {
+        if (
+            !window.confirm(
+                'Marcar el incidente como contenido? Significa que ya no se esta propagando.'
+            )
+        ) {
+            return;
+        }
+        void guardarCambio((inc) => ({
+            estado: 'Contenido',
+            pasos: jsonPasos(inc),
+            notas: jsonNotas(inc),
+            evento: 'contenido',
+            detalle: '',
+        }));
+    };
+
+    const cerrarIncidente = () => {
+        if (
+            !window.confirm(
+                `Cerrar el incidente ${incidente.codigo}? Recorda dejar el informe corto dentro de los 5 dias.`
+            )
+        ) {
+            return;
+        }
+        void guardarCambio((inc) => ({
+            estado: 'Cerrado',
+            pasos: jsonPasos(inc),
+            notas: jsonNotas(inc),
+            evento: 'cerrado',
+            detalle: '',
+        }));
+    };
+
+    const reabrir = () => {
+        void guardarCambio((inc) => ({
+            estado: 'Abierto',
+            pasos: jsonPasos(inc),
+            notas: jsonNotas(inc),
+            evento: 'reabierto',
+            detalle: '',
+        }));
+    };
 
     return (
         <div className="mt-3 space-y-4 border-t border-gray-100 pt-3">
@@ -97,10 +297,8 @@ const PasosYNotas: React.FC<{ incidente: IncidenteFila }> = ({ incidente }) => {
                         <p className="text-sm font-semibold text-gray-900">
                             Plan de respuesta: {cantHechos} de {plan.length} pasos hechos
                         </p>
-                        {siguiente >= 0 && incidente.estado !== 'Cerrado' ? (
-                            <p className="text-sm text-amber-700">
-                                Sigue: paso {siguiente + 1}
-                            </p>
+                        {siguiente >= 0 && !cerrado ? (
+                            <p className="text-sm text-amber-700">Sigue: paso {siguiente + 1}</p>
                         ) : null}
                     </div>
                     <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-gray-100">
@@ -112,7 +310,7 @@ const PasosYNotas: React.FC<{ incidente: IncidenteFila }> = ({ incidente }) => {
                     <ol className="mt-3 space-y-2">
                         {plan.map((paso, i) => {
                             const hecho = hechosMap[paso.id];
-                            const esSiguiente = i === siguiente && incidente.estado !== 'Cerrado';
+                            const esSiguiente = i === siguiente && !cerrado;
                             const notasPaso = porPaso[i + 1] || [];
                             return (
                                 <li
@@ -144,12 +342,52 @@ const PasosYNotas: React.FC<{ incidente: IncidenteFila }> = ({ incidente }) => {
                                                   }`
                                                 : 'Pendiente'}
                                         </p>
+                                        {puedeEditar || (hechos !== undefined && notas !== undefined) ? (
+                                            <label className="mt-2 flex items-center gap-2 text-sm text-gray-800">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={Boolean(hecho)}
+                                                    disabled={busy || cerrado || hechos === undefined}
+                                                    onChange={(e) =>
+                                                        marcarPaso(paso.id, paso.texto, e.target.checked)
+                                                    }
+                                                />
+                                                {hecho
+                                                    ? `Hecho el ${formatFecha(hecho.fecha) || ''}`
+                                                    : 'Marcar este paso como hecho'}
+                                            </label>
+                                        ) : null}
                                         {notasPaso.length ? (
                                             <ul className="mt-1 space-y-0.5 border-l-2 border-gray-200 pl-2">
                                                 {notasPaso.map((n, k) => (
                                                     <NotaLinea key={k} nota={n} />
                                                 ))}
                                             </ul>
+                                        ) : null}
+                                        {puedeEditar ? (
+                                            <div className="mt-2 flex flex-wrap gap-2">
+                                                <input
+                                                    className={`${clInput} min-w-0 flex-1`}
+                                                    value={notaPaso[paso.id] || ''}
+                                                    maxLength={300}
+                                                    placeholder="Anotar que se hizo o se encontro en este paso..."
+                                                    disabled={busy}
+                                                    onChange={(e) =>
+                                                        setNotaPaso((prev) => ({
+                                                            ...prev,
+                                                            [paso.id]: e.target.value,
+                                                        }))
+                                                    }
+                                                />
+                                                <button
+                                                    type="button"
+                                                    className={btnSecondary}
+                                                    disabled={busy}
+                                                    onClick={() => anotarPaso(i + 1, paso.id)}
+                                                >
+                                                    Anotar
+                                                </button>
+                                            </div>
                                         ) : null}
                                         {paso.irA.length ? (
                                             <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -201,22 +439,49 @@ const PasosYNotas: React.FC<{ incidente: IncidenteFila }> = ({ incidente }) => {
                 ) : (
                     <p className={`mt-1 ${muted}`}>Sin notas generales.</p>
                 )}
+                {puedeEditar ? (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                        <input
+                            className={`${clInput} min-w-0 flex-1`}
+                            value={notaGeneral}
+                            maxLength={300}
+                            placeholder="Agregar una nota (que se hizo, que se encontro)..."
+                            disabled={busy}
+                            onChange={(e) => setNotaGeneral(e.target.value)}
+                        />
+                        <button
+                            type="button"
+                            className={btnSecondary}
+                            disabled={busy}
+                            onClick={anotarGeneral}
+                        >
+                            Agregar nota
+                        </button>
+                    </div>
+                ) : null}
             </div>
             <div className="flex flex-wrap gap-2">
-                <button type="button" className={btnSecondary} disabled title={PROXIMA_ETAPA}>
-                    Guardar
-                </button>
                 {incidente.estado === 'Abierto' ? (
-                    <button type="button" className={btnSecondary} disabled title={PROXIMA_ETAPA}>
+                    <button
+                        type="button"
+                        className={btnSecondary}
+                        disabled={busy}
+                        onClick={marcarContenido}
+                    >
                         Marcar como contenido
                     </button>
                 ) : null}
                 {incidente.estado !== 'Cerrado' ? (
-                    <button type="button" className={btnSecondary} disabled title={PROXIMA_ETAPA}>
+                    <button
+                        type="button"
+                        className={btnSecondary}
+                        disabled={busy}
+                        onClick={cerrarIncidente}
+                    >
                         Cerrar incidente
                     </button>
                 ) : (
-                    <button type="button" className={btnSecondary} disabled title={PROXIMA_ETAPA}>
+                    <button type="button" className={btnSecondary} disabled={busy} onClick={reabrir}>
                         Reabrir
                     </button>
                 )}
@@ -226,6 +491,8 @@ const PasosYNotas: React.FC<{ incidente: IncidenteFila }> = ({ incidente }) => {
 };
 
 const IncidentesTab: React.FC<Props> = ({ refreshNonce }) => {
+    const { user } = useAuth();
+    const usuario = String(user?.email || user?.username || '').trim();
     const incidentes = usePanelLectura<IncidentesLeerData>('incidentes_leer', { auto: true });
     const autorizaciones = usePanelLectura<AutorizacionesLeerData>('autorizaciones_leer', {
         auto: true,
@@ -237,6 +504,13 @@ const IncidentesTab: React.FC<Props> = ({ refreshNonce }) => {
     const recargarIncidentes = incidentes.recargar;
     const recargarAutorizaciones = autorizaciones.recargar;
     const recargarMapa = mapa.recargar;
+    const [busy, setBusy] = useState(false);
+    const [mostrarForm, setMostrarForm] = useState(false);
+    const [tipo, setTipo] = useState<(typeof INCIDENTE_TIPOS_ABRIR)[number]>('ransomware');
+    const [gravedad, setGravedad] = useState<'ALTA' | 'MEDIA' | 'BAJA'>('ALTA');
+    const [equipo, setEquipo] = useState('');
+    const [notaIni, setNotaIni] = useState('');
+    const [formError, setFormError] = useState<string | null>(null);
 
     useEffect(() => {
         if (refreshNonce === nonceVisto.current) return;
@@ -263,6 +537,47 @@ const IncidentesTab: React.FC<Props> = ({ refreshNonce }) => {
     }, [autorizaciones.data]);
 
     const pendientes = autFilas.filter((r) => r.estado === 'Pendiente').length;
+
+    const abrirIncidente = async () => {
+        if (busy) return;
+        const eq = equipo.trim();
+        const nota = notaIni.trim();
+        if (eq.length > 120) {
+            setFormError('equipo no puede superar 120 caracteres.');
+            return;
+        }
+        if (tieneCaracteresDeControl(eq, false)) {
+            setFormError('equipo no puede contener caracteres de control.');
+            return;
+        }
+        if (nota.length > 1000) {
+            setFormError('nota no puede superar 1000 caracteres.');
+            return;
+        }
+        if (tieneCaracteresDeControl(nota, true)) {
+            setFormError('nota no puede contener caracteres de control.');
+            return;
+        }
+        setBusy(true);
+        setFormError(null);
+        try {
+            const res = await api.post<{ ok?: boolean; data?: { codigo?: string } }>(
+                '/api/network-ops/acciones/incidente-abrir',
+                { tipo, gravedad, equipo: eq, nota }
+            );
+            const codigo = res.data?.data?.codigo != null ? String(res.data.data.codigo) : '';
+            setMostrarForm(false);
+            setEquipo('');
+            setNotaIni('');
+            await recargarIncidentes();
+            if (codigo) setAbierto(codigo);
+        } catch (err) {
+            setFormError(extractErrorMessage(err));
+            toast.error(extractErrorMessage(err));
+        } finally {
+            setBusy(false);
+        }
+    };
 
     if (incidentes.loading && !incidentes.data) {
         return <div className={emptyBox}>Cargando incidentes...</div>;
@@ -295,11 +610,19 @@ const IncidentesTab: React.FC<Props> = ({ refreshNonce }) => {
                     type="button"
                     className={btnSecondary}
                     onClick={() => void incidentes.recargar()}
-                    disabled={incidentes.loading}
+                    disabled={incidentes.loading || busy}
                 >
                     Actualizar
                 </button>
-                <button type="button" className={btnSecondary} disabled title={PROXIMA_ETAPA}>
+                <button
+                    type="button"
+                    className={btnPrimary}
+                    disabled={busy}
+                    onClick={() => {
+                        setMostrarForm(true);
+                        setFormError(null);
+                    }}
+                >
                     Abrir incidente
                 </button>
             </div>
@@ -307,6 +630,95 @@ const IncidentesTab: React.FC<Props> = ({ refreshNonce }) => {
                 Cada incidente sigue el plan de contingencia: marca los pasos a medida que los haces;
                 todo queda registrado con hora en el Historial.
             </p>
+
+            {mostrarForm ? (
+                <div className={`${clCard} mb-4 p-4`}>
+                    <p className="mb-3 text-sm font-bold text-gray-900">Abrir un incidente</p>
+                    <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        Tipo de ataque
+                    </label>
+                    <select
+                        className={`${clInput} mb-3`}
+                        value={tipo}
+                        disabled={busy}
+                        onChange={(e) => {
+                            const next = e.target.value as (typeof INCIDENTE_TIPOS_ABRIR)[number];
+                            setTipo(next);
+                            setGravedad(INCIDENTE_GRAVEDAD_DEFECTO[next] || 'MEDIA');
+                        }}
+                    >
+                        {INCIDENTE_TIPOS_ABRIR.map((k) => (
+                            <option key={k} value={k}>
+                                {INCIDENTE_TIPO_LABEL[k] || k}
+                            </option>
+                        ))}
+                    </select>
+                    <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        Gravedad (se propone según el tipo; vos decidís)
+                    </label>
+                    <select
+                        className={`${clInput} mb-3`}
+                        value={gravedad}
+                        disabled={busy}
+                        onChange={(e) =>
+                            setGravedad(
+                                e.target.value === 'ALTA' || e.target.value === 'BAJA'
+                                    ? e.target.value
+                                    : 'MEDIA'
+                            )
+                        }
+                    >
+                        <option value="ALTA">ALTA</option>
+                        <option value="MEDIA">MEDIA</option>
+                        <option value="BAJA">BAJA</option>
+                    </select>
+                    <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        Equipo, servidor o cuenta
+                    </label>
+                    <input
+                        className={`${clInput} mb-3`}
+                        value={equipo}
+                        maxLength={120}
+                        placeholder="Nombre del equipo, servidor o cuenta afectada"
+                        disabled={busy}
+                        onChange={(e) => setEquipo(e.target.value)}
+                    />
+                    <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        Nota inicial
+                    </label>
+                    <textarea
+                        className={`${clInput} mb-3`}
+                        value={notaIni}
+                        maxLength={1000}
+                        rows={3}
+                        placeholder="Que se vio y como se detecto"
+                        disabled={busy}
+                        onChange={(e) => setNotaIni(e.target.value)}
+                    />
+                    {formError ? <div className={errorBox}>{formError}</div> : null}
+                    <div className="flex flex-wrap gap-2">
+                        <button
+                            type="button"
+                            className={btnPrimary}
+                            disabled={busy}
+                            onClick={() => void abrirIncidente()}
+                        >
+                            {busy ? 'Abriendo...' : 'Abrir incidente'}
+                        </button>
+                        <button
+                            type="button"
+                            className={btnSecondary}
+                            disabled={busy}
+                            onClick={() => {
+                                setMostrarForm(false);
+                                setFormError(null);
+                            }}
+                        >
+                            Cancelar
+                        </button>
+                    </div>
+                </div>
+            ) : null}
 
             <FiltersRow>
                 <select
@@ -319,7 +731,7 @@ const IncidentesTab: React.FC<Props> = ({ refreshNonce }) => {
                 </select>
             </FiltersRow>
 
-            {visibles.length === 0 ? (
+            {visibles.length === 0 && !mostrarForm ? (
                 <div className={emptyBox}>
                     {filtro === 'abiertos' ? 'No hay incidentes abiertos.' : 'No hay incidentes.'}
                 </div>
@@ -353,7 +765,17 @@ const IncidentesTab: React.FC<Props> = ({ refreshNonce }) => {
                                     {formatFecha(inc.fecha_cierre) || '—'}
                                 </div>
                             </div>
-                            {open ? <PasosYNotas incidente={inc} /> : null}
+                            {open ? (
+                                <PasosYNotas
+                                    incidente={inc}
+                                    usuario={usuario}
+                                    busy={busy}
+                                    onBusy={setBusy}
+                                    onReload={async () => {
+                                        await recargarIncidentes();
+                                    }}
+                                />
+                            ) : null}
                         </div>
                     );
                 })
