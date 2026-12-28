@@ -30,9 +30,16 @@ import {
     gravedadPillClass,
     incidenteAbierto,
     labelTipoIncidente,
-    pasosIncidenteLista,
     PROXIMA_ETAPA,
 } from './utils';
+import {
+    leerNotas,
+    leerPasosHechos,
+    notasPorPaso,
+    pasosDelTipo,
+    type IrA,
+    type NotaIncidente,
+} from './incidentesPlan';
 
 interface Props {
     refreshNonce: number;
@@ -43,29 +50,157 @@ function textoCampo(v: string | null | undefined): string {
     return t || '—';
 }
 
+const NotaLinea: React.FC<{ nota: NotaIncidente }> = ({ nota }) => (
+    <li className="text-sm text-gray-800">
+        <span className="whitespace-pre-wrap">{nota.texto}</span>
+        <span className="text-xs text-gray-500">
+            {' '}
+            · {nota.usuario || 'sin usuario'}
+            {nota.fecha ? ` · ${formatFecha(nota.fecha)}` : ''}
+        </span>
+    </li>
+);
+
+function irA(dest: IrA) {
+    if ('url' in dest) {
+        window.open(dest.url, '_blank', 'noopener,noreferrer');
+        return;
+    }
+    window.location.hash = dest.tab;
+    window.scrollTo(0, 0);
+}
+
 const PasosYNotas: React.FC<{ incidente: IncidenteFila }> = ({ incidente }) => {
-    const lista = pasosIncidenteLista(incidente.pasos);
+    const plan = pasosDelTipo(incidente.tipo);
+    const hechos = leerPasosHechos(incidente.pasos);
+    const notas = leerNotas(incidente.notas);
+    const { porPaso, generales } = notasPorPaso(Array.isArray(notas) ? notas : []);
+    const hechosMap = hechos || {};
+    const cantHechos = plan.filter((x) => hechosMap[x.id]).length;
+    const idsPlan = new Set(plan.map((x) => x.id));
+    const extras = Object.entries(hechosMap).filter(([id]) => !idsPlan.has(id));
+    const siguiente = plan.findIndex((x) => !hechosMap[x.id]);
+    const pct = plan.length ? Math.round((cantHechos / plan.length) * 100) : 0;
+
     return (
-        <div className="mt-3 space-y-3 border-t border-gray-100 pt-3">
-            <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Pasos</p>
-                {lista ? (
-                    <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm text-gray-900">
-                        {lista.map((p, i) => (
-                            <li key={`${incidente.codigo}-paso-${i}`}>{p}</li>
-                        ))}
-                    </ol>
-                ) : (
+        <div className="mt-3 space-y-4 border-t border-gray-100 pt-3">
+            {hechos === undefined ? (
+                <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Pasos</p>
                     <p className="mt-1 whitespace-pre-wrap text-sm text-gray-900">
                         {textoCampo(incidente.pasos)}
                     </p>
-                )}
-            </div>
+                </div>
+            ) : (
+                <div>
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <p className="text-sm font-semibold text-gray-900">
+                            Plan de respuesta: {cantHechos} de {plan.length} pasos hechos
+                        </p>
+                        {siguiente >= 0 && incidente.estado !== 'Cerrado' ? (
+                            <p className="text-sm text-amber-700">
+                                Sigue: paso {siguiente + 1}
+                            </p>
+                        ) : null}
+                    </div>
+                    <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-gray-100">
+                        <div
+                            className={`h-full rounded-full ${pct === 100 ? 'bg-emerald-500' : 'bg-amber-400'}`}
+                            style={{ width: `${pct}%` }}
+                        />
+                    </div>
+                    <ol className="mt-3 space-y-2">
+                        {plan.map((paso, i) => {
+                            const hecho = hechosMap[paso.id];
+                            const esSiguiente = i === siguiente && incidente.estado !== 'Cerrado';
+                            const notasPaso = porPaso[i + 1] || [];
+                            return (
+                                <li
+                                    key={paso.id}
+                                    className={`flex gap-3 rounded-xl border px-3 py-2 ${
+                                        hecho
+                                            ? 'border-emerald-100 bg-emerald-50'
+                                            : esSiguiente
+                                              ? 'border-amber-200 bg-amber-50'
+                                              : 'border-gray-100 bg-white'
+                                    }`}
+                                >
+                                    <span
+                                        className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                                            hecho ? 'bg-emerald-500 text-white' : 'bg-gray-200 text-gray-600'
+                                        }`}
+                                        aria-label={hecho ? 'Hecho' : 'Pendiente'}
+                                    >
+                                        {hecho ? '✓' : i + 1}
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                        <p className={`text-sm ${hecho ? 'text-gray-700' : 'text-gray-900'}`}>
+                                            {paso.texto}
+                                        </p>
+                                        <p className="mt-0.5 text-xs text-gray-500">
+                                            {hecho
+                                                ? `Hecho por ${hecho.usuario || 'sin usuario'}${
+                                                      hecho.fecha ? ` · ${formatFecha(hecho.fecha)}` : ''
+                                                  }`
+                                                : 'Pendiente'}
+                                        </p>
+                                        {notasPaso.length ? (
+                                            <ul className="mt-1 space-y-0.5 border-l-2 border-gray-200 pl-2">
+                                                {notasPaso.map((n, k) => (
+                                                    <NotaLinea key={k} nota={n} />
+                                                ))}
+                                            </ul>
+                                        ) : null}
+                                        {paso.irA.length ? (
+                                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                                {paso.irA.map((d) => (
+                                                    <button
+                                                        key={d.texto}
+                                                        type="button"
+                                                        className="rounded-lg border border-gray-200 bg-white px-2 py-0.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                                                        onClick={() => irA(d)}
+                                                    >
+                                                        {d.texto}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        ) : null}
+                                    </div>
+                                </li>
+                            );
+                        })}
+                    </ol>
+                    {extras.length ? (
+                        <p className="mt-2 text-xs text-gray-500">
+                            Otros pasos registrados por el panel:{' '}
+                            {extras
+                                .map(
+                                    ([id, h]) =>
+                                        `${id} (${h.usuario || 'sin usuario'}${h.fecha ? `, ${formatFecha(h.fecha)}` : ''})`
+                                )
+                                .join(' · ')}
+                        </p>
+                    ) : null}
+                </div>
+            )}
+
             <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Notas</p>
-                <p className="mt-1 whitespace-pre-wrap text-sm text-gray-900">
-                    {textoCampo(incidente.notas)}
+                <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Notas generales
                 </p>
+                {notas === undefined ? (
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-gray-900">
+                        {textoCampo(incidente.notas)}
+                    </p>
+                ) : generales.length ? (
+                    <ul className="mt-1 space-y-1">
+                        {generales.map((n, k) => (
+                            <NotaLinea key={k} nota={n} />
+                        ))}
+                    </ul>
+                ) : (
+                    <p className={`mt-1 ${muted}`}>Sin notas generales.</p>
+                )}
             </div>
             <div className="flex flex-wrap gap-2">
                 <button type="button" className={btnSecondary} disabled title={PROXIMA_ETAPA}>

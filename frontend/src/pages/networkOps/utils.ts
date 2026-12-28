@@ -117,8 +117,9 @@ export const INCIDENTE_TIPO_LABEL: Record<string, string> = {
     cuenta_google: 'Cuenta de Google comprometida o phishing',
     vpn: 'Acceso indebido o VPN',
     fuga: 'Fuga de datos',
-    servidor: 'Servidor critico caido o comprometido',
-    internet: 'Internet o routers caidos',
+    servidor: 'Servidor crítico caído o comprometido',
+    internet: 'Internet o routers caídos',
+    puerto_expuesto: 'Puerto expuesto',
     otro: 'Otro',
 };
 
@@ -138,15 +139,6 @@ export function estadoIncidentePillClass(estado: string): string {
 }
 
 /** pasos: si viene texto con ` | `, lista numerada; si no, tal cual. */
-export function pasosIncidenteLista(pasos: string | null | undefined): string[] | null {
-    const t = String(pasos || '');
-    if (!t.includes(' | ')) return null;
-    return t
-        .split(' | ')
-        .map((p) => p.trim())
-        .filter(Boolean);
-}
-
 export function textoPingTelefono(fila: {
     ping?: string;
     ping_ms?: number | null;
