@@ -19,8 +19,16 @@ import {
     getChristmasSubmitButtonClass,
     getChristmasRegisterLinkClass,
 } from '../components/Common/ChristmasTheme';
+import {
+    NewYearLoginPanelFestive,
+    NewYearLoginHero,
+    getNewYearLoginPanelClass,
+    getNewYearSubmitButtonClass,
+    getNewYearRegisterLinkClass,
+} from '../components/Common/NewYearTheme';
 import { isWorldCupThemeActive } from '../config/worldCupTheme';
 import { isChristmasThemeActive } from '../config/christmasTheme';
+import { isNewYearThemeActive } from '../config/newYearTheme';
 
 /** Video local en `public/assets/video/`. */
 const LOGIN_VIDEO = '/assets/video/login-video.mp4';
@@ -54,7 +62,8 @@ const LoginPage: React.FC = () => {
     const navigate = useNavigate();
     const location = useLocation();
     const christmas = isChristmasThemeActive();
-    const worldCup = !christmas && isWorldCupThemeActive();
+    const newYear = !christmas && isNewYearThemeActive();
+    const worldCup = !christmas && !newYear && isWorldCupThemeActive();
     const requestedPath = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
 
     const inMfaStep = Boolean(mfaToken);
@@ -183,16 +192,27 @@ const LoginPage: React.FC = () => {
 
     const urbanist = { fontFamily: "'Urbanist', ui-sans-serif, system-ui, sans-serif", fontWeight: 500 as const };
     const inputClass = `${clInput} !font-medium w-full rounded-xl text-slate-900 placeholder:text-slate-400 ${
-        christmas ? 'xmas-input' : worldCup ? 'wc-input-argentina' : 'border-gray-200'
+        christmas ? 'xmas-input' : newYear ? 'ny-input' : worldCup ? 'wc-input-argentina' : 'border-gray-200'
     }`;
-    const loginPanelClass = christmas ? getChristmasLoginPanelClass() : getWorldCupLoginPanelClass();
+    const loginPanelClass = christmas
+        ? getChristmasLoginPanelClass()
+        : newYear
+          ? getNewYearLoginPanelClass()
+          : getWorldCupLoginPanelClass();
     const submitButtonClass = christmas
         ? getChristmasSubmitButtonClass(loading)
-        : getWorldCupSubmitButtonClass(loading);
-    const registerLinkClass = christmas ? getChristmasRegisterLinkClass() : getWorldCupRegisterLinkClass();
-    const labelClass = `mb-1.5 block text-sm font-medium ${christmas ? 'text-slate-100' : 'text-slate-900'}`;
-    const mutedClass = christmas ? 'text-slate-300' : 'text-slate-600';
-    const linkBtnClass = christmas
+        : newYear
+          ? getNewYearSubmitButtonClass(loading)
+          : getWorldCupSubmitButtonClass(loading);
+    const registerLinkClass = christmas
+        ? getChristmasRegisterLinkClass()
+        : newYear
+          ? getNewYearRegisterLinkClass()
+          : getWorldCupRegisterLinkClass();
+    const darkPanel = christmas || newYear;
+    const labelClass = `mb-1.5 block text-sm font-medium ${darkPanel ? 'text-slate-100' : 'text-slate-900'}`;
+    const mutedClass = darkPanel ? 'text-slate-300' : 'text-slate-600';
+    const linkBtnClass = darkPanel
         ? 'text-amber-200 hover:text-amber-100 underline text-sm font-medium'
         : worldCup
           ? 'text-[#2B6CB0] hover:text-[#1A4F8A] underline text-sm font-medium'
@@ -227,10 +247,16 @@ const LoginPage: React.FC = () => {
             <div
                 className={`relative z-10 flex min-h-0 w-full flex-1 flex-col items-center justify-center overflow-y-auto overflow-x-hidden bg-white px-5 py-8 shadow-[-4px_0_4px_0_rgba(255,255,255,1)] sm:px-8 md:h-full md:w-[30%] md:flex-none md:shrink-0 md:px-8 md:py-10 lg:px-10 ${loginPanelClass}`}
             >
-                {christmas ? <ChristmasLoginPanelFestive /> : <WorldCupLoginPanelFestive />}
+                {christmas ? (
+                    <ChristmasLoginPanelFestive />
+                ) : newYear ? (
+                    <NewYearLoginPanelFestive />
+                ) : (
+                    <WorldCupLoginPanelFestive />
+                )}
 
                 <div className="relative z-10 flex w-full max-w-full flex-col font-medium">
-                    {christmas ? <ChristmasLoginHero /> : <WorldCupLoginHero />}
+                    {christmas ? <ChristmasLoginHero /> : newYear ? <NewYearLoginHero /> : <WorldCupLoginHero />}
 
                     <div className="flex w-full flex-col items-center text-center">
                         <img
@@ -242,7 +268,9 @@ const LoginPage: React.FC = () => {
                             className={`mt-2 text-xs font-medium uppercase tracking-[0.2em] ${
                                 christmas
                                     ? 'text-amber-100 font-bold'
-                                    : worldCup
+                                    : newYear
+                                      ? 'text-[#f7e7b4] font-bold'
+                                      : worldCup
                                       ? 'text-[#2B6CB0] font-bold'
                                       : 'text-slate-500'
                             }`}
@@ -251,7 +279,7 @@ const LoginPage: React.FC = () => {
                         </p>
                         <h1
                             className={`mt-6 leading-tight sm:text-3xl ${
-                                christmas
+                                darkPanel
                                     ? 'text-2xl font-black text-white tracking-tight'
                                     : worldCup
                                       ? 'text-2xl font-black text-[#1A4F8A] tracking-tight'
@@ -260,7 +288,7 @@ const LoginPage: React.FC = () => {
                         >
                             {inMfaStep
                                 ? 'Verificación en dos pasos'
-                                : christmas
+                                : darkPanel
                                   ? 'Bienvenido'
                                   : worldCup
                                     ? '¡Entrá con garra!'
@@ -273,7 +301,7 @@ const LoginPage: React.FC = () => {
                                 ? mfaMode === 'recovery'
                                     ? 'Ingresá un código de respaldo (formato XXXXX-XXXXX).'
                                     : 'Ingresá el código de 6 números de tu app de autenticación.'
-                                : christmas
+                                : darkPanel
                                   ? 'Ingresá con tu cuenta corporativa'
                                   : worldCup
                                     ? 'La Scaloneta te espera — ingresá con tu cuenta corporativa'
@@ -339,7 +367,7 @@ const LoginPage: React.FC = () => {
                                 >
                                     {loading
                                         ? 'Iniciando sesión...'
-                                        : christmas
+                                        : darkPanel
                                           ? 'Ingresar'
                                           : worldCup
                                             ? '⚽ ¡Vamos, ingresar!'
