@@ -1,8 +1,12 @@
-import React, { useMemo } from 'react';
-import type { ResumenData, VpnSesion } from './types';
+import React, { useMemo, useState } from 'react';
+import { toast } from 'react-toastify';
+import api from '../../config/axiosConfig';
+import type { ResumenData, VpnSesion, VpnUsuario } from './types';
 import {
+    btnPrimary,
+    clCard,
+    clInput,
     muted,
-    noteFooter,
     sectionTitle,
     Table,
     TableWrap,
@@ -12,8 +16,9 @@ import {
     Tr,
 } from './ui';
 import {
-    ACTIONS_FOOTER,
+    extractErrorMessage,
     formatFechaCorta,
+    tieneCaracteresDeControl,
     vpnFechaSesion,
     vpnMinutosLegible,
     vpnNombreSesion,
@@ -22,9 +27,103 @@ import {
 
 interface Props {
     resumen: ResumenData;
+    onRefresh?: () => void;
 }
 
-const VpnTab: React.FC<Props> = ({ resumen }) => {
+// Mismas listas y reglas que validateVpnAlta / validateVpnBaja del backend.
+const GRUPOS = ['IT', 'Proveedor Salario', 'Proveedor Vientri', 'Personal Bacar'];
+const DESTINATARIOS = [
+    'admin@bacarsa.com.ar',
+    'sistemas.ti@bacarsa.com.ar',
+    'hardware.ti@bacarsa.com.ar',
+];
+const EMAIL_RE =
+    /^[^\s@,;:<>()[\]"\\]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/;
+
+const labelCls = 'mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500';
+const btnBaja =
+    'inline-flex items-center justify-center whitespace-nowrap rounded-xl border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 shadow-sm hover:bg-red-50 disabled:opacity-60';
+
+interface FormVpn {
+    nombre: string;
+    grupo: string;
+    email: string;
+    vence: string;
+    enviar_a: string;
+    notas: string;
+}
+
+interface AltaRespuesta {
+    ok: boolean;
+    msg?: string;
+    data?: { ip?: string; para?: string };
+}
+
+const FORM_VACIO: FormVpn = {
+    nombre: '',
+    grupo: GRUPOS[0],
+    email: '',
+    vence: '',
+    enviar_a: DESTINATARIOS[0],
+    notas: '',
+};
+
+/** Fecha de hoy en Argentina, YYYY-MM-DD. */
+function hoyArgentina(): string {
+    const partes = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Argentina/Buenos_Aires',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).formatToParts(new Date());
+    const parte = (tipo: string) => partes.find((p) => p.type === tipo)?.value || '';
+    return `${parte('year')}-${parte('month')}-${parte('day')}`;
+}
+
+function validarAlta(form: FormVpn): string | null {
+    if (tieneCaracteresDeControl(form.nombre, false)) {
+        return 'El nombre no puede contener caracteres de control.';
+    }
+    const nombre = form.nombre.trim();
+    if (nombre.length < 2 || nombre.length > 80) {
+        return 'El nombre debe tener entre 2 y 80 caracteres.';
+    }
+    if (!GRUPOS.includes(form.grupo)) return 'Grupo inválido.';
+    const email = form.email.trim();
+    if (email.length > 120) return 'El email no puede superar 120 caracteres.';
+    if (!EMAIL_RE.test(email) || tieneCaracteresDeControl(email, false)) return 'Email inválido.';
+    const vence = form.vence.trim();
+    if (vence) {
+        const d = new Date(`${vence}T00:00:00Z`);
+        if (
+            !/^\d{4}-\d{2}-\d{2}$/.test(vence) ||
+            Number.isNaN(d.getTime()) ||
+            d.toISOString().slice(0, 10) !== vence
+        ) {
+            return 'Fecha de vencimiento inválida.';
+        }
+        if (vence < hoyArgentina()) return 'La fecha de vencimiento no puede ser anterior a hoy.';
+    }
+    if (!DESTINATARIOS.includes(form.enviar_a)) return 'Destinatario no permitido';
+    const notas = form.notas.trim();
+    if (notas.length > 300) return 'notas no puede superar 300 caracteres.';
+    if (tieneCaracteresDeControl(notas, true)) return 'notas no puede contener caracteres de control.';
+    return null;
+}
+
+function validarBaja(id: unknown, motivo: string): string | null {
+    const n = typeof id === 'string' && /^\d+$/.test(id.trim()) ? Number(id.trim()) : id;
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 1) {
+        return 'id debe ser un entero positivo.';
+    }
+    if (motivo.length > 200) return 'motivo no puede superar 200 caracteres.';
+    if (tieneCaracteresDeControl(motivo, true)) return 'motivo no puede contener caracteres de control.';
+    return null;
+}
+
+const VpnTab: React.FC<Props> = ({ resumen, onRefresh }) => {
+    const [form, setForm] = useState<FormVpn>(FORM_VACIO);
+    const [busyKey, setBusyKey] = useState<string | null>(null);
     const activos = useMemo(
         () => (resumen.vpn || []).filter((v) => v.estado === 'activo'),
         [resumen.vpn]
@@ -51,6 +150,82 @@ const VpnTab: React.FC<Props> = ({ resumen }) => {
         const t = Date.parse(s.inicio);
         if (Number.isNaN(t)) return 0;
         return Math.max(0, Math.round((Date.now() - t) / 60000));
+    };
+
+    const campo = (k: keyof FormVpn) => ({
+        id: `vpn-${k}`,
+        className: clInput,
+        value: form[k],
+        disabled: !!busyKey,
+        onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+            const { value } = e.target;
+            setForm((prev) => ({ ...prev, [k]: value }));
+        },
+    });
+
+    const darDeBaja = async (v: VpnUsuario) => {
+        if (busyKey) return;
+        const m = window.prompt(`Motivo de la baja de ${v.nombre}:`, '');
+        if (m === null) return;
+        const motivo = m.trim();
+        const errVal = validarBaja(v.id, motivo);
+        if (errVal) {
+            toast.error(errVal);
+            return;
+        }
+        setBusyKey(`baja:${v.id}`);
+        try {
+            await api.post('/api/network-ops/acciones/vpn-baja', {
+                id: v.id,
+                motivo: motivo || 'baja desde el panel',
+            });
+            toast.success(`Acceso de ${v.nombre} desactivado`);
+            onRefresh?.();
+        } catch (err) {
+            toast.error(extractErrorMessage(err));
+        } finally {
+            setBusyKey(null);
+        }
+    };
+
+    const crearAcceso = async () => {
+        if (busyKey) return;
+        const errVal = validarAlta(form);
+        if (errVal) {
+            toast.error(errVal);
+            return;
+        }
+        const body: FormVpn = {
+            nombre: form.nombre.trim(),
+            grupo: form.grupo,
+            email: form.email.trim(),
+            vence: form.vence.trim(),
+            enviar_a: form.enviar_a,
+            notas: form.notas.trim(),
+        };
+        if (
+            !window.confirm(
+                `¿Crear el acceso VPN de ${body.nombre} (${body.grupo})? La configuración se envía a ${body.enviar_a}.`
+            )
+        ) {
+            return;
+        }
+        setBusyKey('alta');
+        try {
+            const { data } = await api.post<AltaRespuesta>(
+                '/api/network-ops/acciones/vpn-alta',
+                body
+            );
+            const ip = data?.data?.ip;
+            const para = data?.data?.para || body.enviar_a;
+            toast.success(`Acceso creado${ip ? `: ${ip}` : ''}. Configuración enviada a ${para}`);
+            setForm(FORM_VACIO);
+            onRefresh?.();
+        } catch (err) {
+            toast.error(extractErrorMessage(err));
+        } finally {
+            setBusyKey(null);
+        }
     };
 
     return (
@@ -149,6 +324,7 @@ const VpnTab: React.FC<Props> = ({ resumen }) => {
                             <Th>IP</Th>
                             <Th>Vence</Th>
                             <Th>Alta</Th>
+                            <Th> </Th>
                         </tr>
                     </Thead>
                     <tbody className="md:divide-y md:divide-gray-100">
@@ -166,11 +342,21 @@ const VpnTab: React.FC<Props> = ({ resumen }) => {
                                         {formatFechaCorta(v.alta)}
                                         <div className={muted}>{v.creado_por}</div>
                                     </Td>
+                                    <Td label="">
+                                        <button
+                                            type="button"
+                                            className={btnBaja}
+                                            disabled={!!busyKey}
+                                            onClick={() => void darDeBaja(v)}
+                                        >
+                                            {busyKey === `baja:${v.id}` ? 'Enviando…' : 'Dar de baja'}
+                                        </button>
+                                    </Td>
                                 </Tr>
                             ))
                         ) : (
                             <Tr>
-                                <td colSpan={5} className="block px-3 py-4 text-sm text-gray-500 md:table-cell">
+                                <td colSpan={6} className="block px-3 py-4 text-sm text-gray-500 md:table-cell">
                                     Sin usuarios activos.
                                 </td>
                             </Tr>
@@ -178,6 +364,68 @@ const VpnTab: React.FC<Props> = ({ resumen }) => {
                     </tbody>
                 </Table>
             </TableWrap>
+
+            <h3 className={sectionTitle}>Nuevo acceso</h3>
+            <div className={`${clCard} mb-4 p-4`}>
+                <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <div>
+                        <label htmlFor="vpn-nombre" className={labelCls}>
+                            Nombre y apellido
+                        </label>
+                        <input {...campo('nombre')} maxLength={80} autoComplete="off" />
+                    </div>
+                    <div>
+                        <label htmlFor="vpn-grupo" className={labelCls}>
+                            Grupo
+                        </label>
+                        <select {...campo('grupo')}>
+                            {GRUPOS.map((g) => (
+                                <option key={g} value={g}>
+                                    {g}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                    <div>
+                        <label htmlFor="vpn-email" className={labelCls}>
+                            Email de la persona
+                        </label>
+                        <input {...campo('email')} type="email" maxLength={120} autoComplete="off" />
+                    </div>
+                    <div>
+                        <label htmlFor="vpn-vence" className={labelCls}>
+                            Vence
+                        </label>
+                        <input {...campo('vence')} type="date" min={hoyArgentina()} />
+                    </div>
+                    <div className="sm:col-span-2">
+                        <label htmlFor="vpn-enviar_a" className={labelCls}>
+                            Enviar configuración a
+                        </label>
+                        <select {...campo('enviar_a')}>
+                            {DESTINATARIOS.map((d) => (
+                                <option key={d} value={d}>
+                                    {d}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                </div>
+                <label htmlFor="vpn-notas" className={labelCls}>
+                    Notas
+                </label>
+                <input {...campo('notas')} maxLength={300} autoComplete="off" />
+                <div className="mt-4">
+                    <button
+                        type="button"
+                        className={btnPrimary}
+                        disabled={!!busyKey}
+                        onClick={() => void crearAcceso()}
+                    >
+                        {busyKey === 'alta' ? 'Creando…' : 'Crear acceso'}
+                    </button>
+                </div>
+            </div>
 
             <h3 className={sectionTitle}>Bajas y vencidos</h3>
             <TableWrap>
@@ -214,8 +462,6 @@ const VpnTab: React.FC<Props> = ({ resumen }) => {
                     </tbody>
                 </Table>
             </TableWrap>
-
-            <p className={noteFooter}>{ACTIONS_FOOTER}</p>
         </div>
     );
 };

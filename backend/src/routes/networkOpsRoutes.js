@@ -20,6 +20,8 @@ const {
     postWifiAccion,
     postDesbloquear,
     postBloqueo,
+    postVpnAlta,
+    postVpnBaja,
 } = require('../controllers/networkOpsController');
 const { authenticateToken, authorizeAccess } = require('../middleware/authMiddleware');
 const { requireInternalNetwork } = require('../middleware/internalNetworkMiddleware');
@@ -151,6 +153,20 @@ router.post(
     staffNetworkOps,
     requireMfaSession,
     postBloqueo
+);
+router.post(
+    '/acciones/vpn-alta',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postVpnAlta
+);
+router.post(
+    '/acciones/vpn-baja',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postVpnBaja
 );
 
 router.get('/:recurso', authenticateToken, staffNetworkOps, requireMfaSession, getNetworkOpsResource);

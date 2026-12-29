@@ -398,7 +398,7 @@ async function main() {
             );
         }
         assert(isPanelLectura('red_buscar') === false, 'red_buscar no es lectura');
-        assert(isAllowedPanelAccion('vpn_alta') === false, 'vpn_alta sigue sin permitirse');
+        assert(isAllowedPanelAccion('aislar') === false, 'aislar sigue sin permitirse');
 
         panel = {
             status: 200,

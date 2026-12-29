@@ -37,6 +37,8 @@ const ALLOWED_PANEL_ACCIONES = Object.freeze([
     'wifi',
     'bloqueo',
     'desbloquear',
+    'vpn_alta',
+    'vpn_baja',
     ...PANEL_LECTURAS,
 ]);
 const ACCIONES_CON_ID = Object.freeze(['alerta', 'detalle', 'alerta_reavisar', 'red_equipo']);
@@ -116,6 +118,23 @@ const WIFI_TIPOS_LIMITE = Object.freeze(['cliente', 'red']);
 const AGENTE_MAX = 80;
 const AGENTE_ID_RE = /^[A-Za-z0-9_-]{1,20}$/;
 const BLOQUEO_NOTAS_MAX = 300;
+const VPN_GRUPOS = Object.freeze(['IT', 'Proveedor Salario', 'Proveedor Vientri', 'Personal Bacar']);
+/** Lista cerrada: la configuración VPN solo se envía a estas casillas. */
+const VPN_DESTINATARIOS = Object.freeze([
+    'admin@bacarsa.com.ar',
+    'sistemas.ti@bacarsa.com.ar',
+    'hardware.ti@bacarsa.com.ar',
+]);
+const MSG_VPN_DESTINATARIO = 'Destinatario no permitido';
+const VPN_NOMBRE_MIN = 2;
+const VPN_NOMBRE_MAX = 80;
+const VPN_EMAIL_MAX = 120;
+const VPN_EMAIL_RE =
+    /^[^\s@,;:<>()[\]"\\]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/;
+const VPN_FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
+const VPN_NOTAS_MAX = 300;
+const VPN_MOTIVO_MAX = 200;
+const VPN_MOTIVO_DEFAULT = 'baja desde el panel';
 const NETWORK_OPS_ROLES = Object.freeze(['supervisor', 'administrador']);
 const ACTION_RATE_LIMIT = 3;
 const ACTION_RATE_WINDOW_MS = 60_000;
@@ -137,6 +156,8 @@ const PANEL_ACCION_RATE_LIMITS = Object.freeze({
     wifi: 15,
     bloqueo: 15,
     desbloquear: 15,
+    vpn_alta: 5,
+    vpn_baja: 5,
     equipos: 6,
     telefonos_leer: 20,
     incidentes_leer: 20,
@@ -876,6 +897,123 @@ function validateBloqueo(payload) {
 }
 
 /**
+ * Fecha de hoy en Argentina, YYYY-MM-DD (igual que en VpnTab.tsx).
+ * @param {Date} [ahora]
+ * @returns {string}
+ */
+function hoyArgentina(ahora = new Date()) {
+    const partes = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Argentina/Buenos_Aires',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).formatToParts(ahora);
+    const parte = (tipo) => partes.find((p) => p.type === tipo).value;
+    return `${parte('year')}-${parte('month')}-${parte('day')}`;
+}
+
+/**
+ * Vencimiento de un acceso VPN: vacío o YYYY-MM-DD real, de hoy en adelante.
+ * @param {unknown} vence
+ * @returns {{ ok: true, vence: string } | { ok: false, message: string }}
+ */
+function validateVpnVence(vence) {
+    if (vence === undefined || vence === null) return { ok: true, vence: '' };
+    if (typeof vence !== 'string') {
+        return { ok: false, message: 'Fecha de vencimiento inválida.' };
+    }
+    const t = vence.trim();
+    if (t === '') return { ok: true, vence: '' };
+    if (!VPN_FECHA_RE.test(t)) {
+        return { ok: false, message: 'Fecha de vencimiento inválida.' };
+    }
+    const d = new Date(`${t}T00:00:00Z`);
+    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== t) {
+        return { ok: false, message: 'Fecha de vencimiento inválida.' };
+    }
+    if (t < hoyArgentina()) {
+        return { ok: false, message: 'La fecha de vencimiento no puede ser anterior a hoy.' };
+    }
+    return { ok: true, vence: t };
+}
+
+/**
+ * Crear un acceso VPN.
+ * @param {object} payload
+ * @returns {{ ok: true, campos: { nombre: string, grupo: string, email: string, vence: string, enviar_a: string, notas: string } } | { ok: false, message: string }}
+ */
+function validateVpnAlta(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+
+    const nombre = typeof src.nombre === 'string' ? src.nombre.trim() : '';
+    if (typeof src.nombre === 'string' && hasControlChars(src.nombre, false)) {
+        return { ok: false, message: 'El nombre no puede contener caracteres de control.' };
+    }
+    if (nombre.length < VPN_NOMBRE_MIN || nombre.length > VPN_NOMBRE_MAX) {
+        return {
+            ok: false,
+            message: `El nombre debe tener entre ${VPN_NOMBRE_MIN} y ${VPN_NOMBRE_MAX} caracteres.`,
+        };
+    }
+
+    if (typeof src.grupo !== 'string' || !VPN_GRUPOS.includes(src.grupo)) {
+        return { ok: false, message: 'Grupo inválido.' };
+    }
+
+    const email = typeof src.email === 'string' ? src.email.trim() : '';
+    if (email.length > VPN_EMAIL_MAX) {
+        return { ok: false, message: `El email no puede superar ${VPN_EMAIL_MAX} caracteres.` };
+    }
+    if (!VPN_EMAIL_RE.test(email) || hasControlChars(email, false)) {
+        return { ok: false, message: 'Email inválido.' };
+    }
+
+    const venceCheck = validateVpnVence(src.vence);
+    if (!venceCheck.ok) return venceCheck;
+
+    if (typeof src.enviar_a !== 'string' || !VPN_DESTINATARIOS.includes(src.enviar_a)) {
+        return { ok: false, message: MSG_VPN_DESTINATARIO };
+    }
+
+    const notasCheck = validateTextoCampo(src.notas, {
+        campo: 'notas',
+        max: VPN_NOTAS_MAX,
+        allowNewline: true,
+    });
+    if (!notasCheck.ok) return notasCheck;
+
+    return {
+        ok: true,
+        campos: {
+            nombre,
+            grupo: src.grupo,
+            email,
+            vence: venceCheck.vence,
+            enviar_a: src.enviar_a,
+            notas: notasCheck.value,
+        },
+    };
+}
+
+/**
+ * Dar de baja un acceso VPN.
+ * @param {object} payload
+ * @returns {{ ok: true, id: number, motivo: string } | { ok: false, message: string }}
+ */
+function validateVpnBaja(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    const idCheck = validateAlertaId(src.id);
+    if (!idCheck.ok) return idCheck;
+    const motivoCheck = validateTextoCampo(src.motivo, {
+        campo: 'motivo',
+        max: VPN_MOTIVO_MAX,
+        allowNewline: true,
+    });
+    if (!motivoCheck.ok) return motivoCheck;
+    return { ok: true, id: idCheck.id, motivo: motivoCheck.value || VPN_MOTIVO_DEFAULT };
+}
+
+/**
  * Cambiar vigilado y/o nota de un equipo. No acepta nombre.
  * Nota vacía (tras recortar) se manda como "" para borrarla.
  * @param {{ vigilado?: unknown, nota?: unknown }} payload
@@ -1565,6 +1703,31 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
         bodyOut.notas = bloqCheck.notas;
     }
 
+    if (accionKey === 'vpn_alta') {
+        const altaCheck = validateVpnAlta(payload);
+        if (!altaCheck.ok) {
+            const err = new Error(altaCheck.message);
+            err.code = 'INVALID_VPN_ALTA';
+            err.statusCode = 400;
+            throw err;
+        }
+        Object.assign(bodyOut, altaCheck.campos);
+    }
+
+    if (accionKey === 'vpn_baja') {
+        const bajaCheck = validateVpnBaja(payload);
+        if (!bajaCheck.ok) {
+            const err = new Error(bajaCheck.message);
+            err.code = 'INVALID_VPN_BAJA';
+            err.statusCode = 400;
+            throw err;
+        }
+        bodyOut.id = bajaCheck.id;
+        bodyOut.motivo = bajaCheck.motivo;
+    }
+
+    const esVpn = accionKey === 'vpn_alta' || accionKey === 'vpn_baja';
+
     const token = getApiToken();
     if (!token) {
         const err = new Error(
@@ -1608,8 +1771,11 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
             try {
                 body = JSON.parse(text);
             } catch {
+                // En VPN no se reenvía el cuerpo crudo: puede traer datos del acceso.
                 const err = new Error(
-                    `Respuesta no JSON desde n8n (HTTP ${response.status}): ${text.slice(0, 160)}`
+                    esVpn
+                        ? `Respuesta no JSON desde n8n (HTTP ${response.status}).`
+                        : `Respuesta no JSON desde n8n (HTTP ${response.status}): ${text.slice(0, 160)}`
                 );
                 err.code = 'INVALID_JSON';
                 err.statusCode = 502;
@@ -1667,6 +1833,21 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
             };
         }
 
+        if (accionKey === 'vpn_alta') {
+            // Solo ip y para: la configuración VPN viaja por correo, no al navegador.
+            /** @type {Record<string, string>} */
+            const data = {};
+            for (const k of ['ip', 'para']) {
+                const v = body && typeof body === 'object' ? body[k] : undefined;
+                if (typeof v === 'string' && v.trim()) data[k] = v.trim();
+            }
+            return {
+                ok: true,
+                msg: (body && typeof body.msg === 'string' && body.msg) || 'Listo',
+                data,
+            };
+        }
+
         return {
             ok: true,
             msg: (body && typeof body.msg === 'string' && body.msg) || 'Listo',
@@ -1720,6 +1901,12 @@ module.exports = {
     validateDesbloquear,
     validateBloqueo,
     validateIpv4,
+    validateVpnAlta,
+    validateVpnBaja,
+    hoyArgentina,
+    VPN_GRUPOS,
+    VPN_DESTINATARIOS,
+    MSG_VPN_DESTINATARIO,
     WIFI_OPS,
     MSG_OPERACION_INVALIDA,
     resolveNetworkOpsRol,

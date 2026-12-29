@@ -86,7 +86,7 @@ async function main() {
         }
         assert(isAllowedPanelAccion('filtro_ya') === false, 'filtro_ya no permitida');
         assert(isAllowedPanelAccion('aislar') === false, 'aislar no permitida');
-        assert(isAllowedPanelAccion('vpn_alta') === false, 'vpn_alta no permitida');
+        assert(isAllowedPanelAccion('tipo_crear') === false, 'tipo_crear no permitida');
         assert(WIFI_OPS.includes('bloquear') && WIFI_OPS.includes('rechazar'), 'ops wifi');
         assert(!WIFI_OPS.includes('codigo_nuevo'), 'codigo_nuevo no está en ops de esta ruta');
         console.log('OK whitelist');
