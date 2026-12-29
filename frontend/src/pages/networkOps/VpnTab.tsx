@@ -59,6 +59,20 @@ interface AltaRespuesta {
     data?: { ip?: string; para?: string };
 }
 
+/**
+ * Errores de nuestra validación o del límite propio: no llegaron al panel, no crearon nada.
+ * Cualquier otro error del alta vino del panel y el acceso puede haber quedado a medias.
+ */
+const ERRORES_LOCALES = /^(INVALID_|RATE_LIMIT|USUARIO_MISSING|TOKEN_MISSING)/;
+
+function esErrorDelPanel(err: unknown): boolean {
+    const e = err as { response?: { status?: number; data?: { error?: unknown } } };
+    if (!e || !e.response) return true; // sin respuesta: no sabemos si llegó al panel
+    const code = e.response.data?.error;
+    if (typeof code === 'string' && ERRORES_LOCALES.test(code)) return false;
+    return true;
+}
+
 const FORM_VACIO: FormVpn = {
     nombre: '',
     grupo: GRUPOS[0],
@@ -124,6 +138,8 @@ function validarBaja(id: unknown, motivo: string): string | null {
 const VpnTab: React.FC<Props> = ({ resumen, onRefresh }) => {
     const [form, setForm] = useState<FormVpn>(FORM_VACIO);
     const [busyKey, setBusyKey] = useState<string | null>(null);
+    /** Alta que falló del lado del panel: puede haber quedado creada a medias. */
+    const [altaFallida, setAltaFallida] = useState<{ nombre: string; mensaje: string } | null>(null);
     const activos = useMemo(
         () => (resumen.vpn || []).filter((v) => v.estado === 'activo'),
         [resumen.vpn]
@@ -210,6 +226,14 @@ const VpnTab: React.FC<Props> = ({ resumen, onRefresh }) => {
         ) {
             return;
         }
+        if (
+            altaFallida &&
+            !window.confirm(
+                `La última alta (${altaFallida.nombre}) falló y puede haber quedado creada a medias. ¿Seguro que querés intentar otra alta ahora?`
+            )
+        ) {
+            return;
+        }
         setBusyKey('alta');
         try {
             const { data } = await api.post<AltaRespuesta>(
@@ -220,9 +244,15 @@ const VpnTab: React.FC<Props> = ({ resumen, onRefresh }) => {
             const para = data?.data?.para || body.enviar_a;
             toast.success(`Acceso creado${ip ? `: ${ip}` : ''}. Configuración enviada a ${para}`);
             setForm(FORM_VACIO);
+            setAltaFallida(null);
             onRefresh?.();
         } catch (err) {
-            toast.error(extractErrorMessage(err));
+            const mensaje = extractErrorMessage(err);
+            toast.error(mensaje);
+            if (esErrorDelPanel(err)) {
+                setAltaFallida({ nombre: body.nombre, mensaje });
+            }
+            onRefresh?.();
         } finally {
             setBusyKey(null);
         }
@@ -425,6 +455,30 @@ const VpnTab: React.FC<Props> = ({ resumen, onRefresh }) => {
                         {busyKey === 'alta' ? 'Creando…' : 'Crear acceso'}
                     </button>
                 </div>
+                {altaFallida ? (
+                    <div
+                        role="alert"
+                        className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+                    >
+                        <p className="font-semibold">
+                            El alta de {altaFallida.nombre} falló: no la reintentes.
+                        </p>
+                        <p className="mt-1">
+                            Avisale al responsable del panel el nombre del usuario (
+                            <b>{altaFallida.nombre}</b>): el acceso puede haber quedado creado a
+                            medias en uno de los routers y el correo pudo haber salido igual. Él
+                            verifica si quedó y lo corrige.
+                        </p>
+                        <p className="mt-1 text-xs text-amber-800">Error del panel: {altaFallida.mensaje}</p>
+                        <button
+                            type="button"
+                            className="mt-2 text-xs font-medium text-amber-900 underline"
+                            onClick={() => setAltaFallida(null)}
+                        >
+                            Ya avisé, cerrar este aviso
+                        </button>
+                    </div>
+                ) : null}
             </div>
 
             <h3 className={sectionTitle}>Bajas y vencidos</h3>
