@@ -22,6 +22,12 @@ const {
     postBloqueo,
     postVpnAlta,
     postVpnBaja,
+    postSitios,
+    postReglas,
+    postCategoria,
+    postReglaNueva,
+    postReglaQuitar,
+    postFiltroYa,
 } = require('../controllers/networkOpsController');
 const { authenticateToken, authorizeAccess } = require('../middleware/authMiddleware');
 const { requireInternalNetwork } = require('../middleware/internalNetworkMiddleware');
@@ -167,6 +173,48 @@ router.post(
     staffNetworkOps,
     requireMfaSession,
     postVpnBaja
+);
+router.post(
+    '/acciones/sitios',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postSitios
+);
+router.post(
+    '/acciones/reglas',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postReglas
+);
+router.post(
+    '/acciones/categoria',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postCategoria
+);
+router.post(
+    '/acciones/regla-nueva',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postReglaNueva
+);
+router.post(
+    '/acciones/regla-quitar',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postReglaQuitar
+);
+router.post(
+    '/acciones/filtro-ya',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postFiltroYa
 );
 
 router.get('/:recurso', authenticateToken, staffNetworkOps, requireMfaSession, getNetworkOpsResource);

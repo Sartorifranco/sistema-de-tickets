@@ -84,7 +84,7 @@ async function main() {
             assert(ALLOWED_PANEL_ACCIONES.includes(acc), `${acc} en lista`);
             assert(isAllowedPanelAccion(acc) === true, `${acc} permitida`);
         }
-        assert(isAllowedPanelAccion('filtro_ya') === false, 'filtro_ya no permitida');
+        assert(isAllowedPanelAccion('reiniciar_pc') === false, 'reiniciar_pc no permitida');
         assert(isAllowedPanelAccion('aislar') === false, 'aislar no permitida');
         assert(isAllowedPanelAccion('tipo_crear') === false, 'tipo_crear no permitida');
         assert(WIFI_OPS.includes('bloquear') && WIFI_OPS.includes('rechazar'), 'ops wifi');

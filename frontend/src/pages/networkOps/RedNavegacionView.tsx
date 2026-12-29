@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import CatSelect from './CatSelect';
 import type { SitiosResumenData } from './types';
 import {
     btnSecondary,
@@ -19,8 +20,6 @@ import {
 } from './ui';
 import { usePanelLectura } from './usePanelLectura';
 import {
-    ACTIONS_FOOTER,
-    NAV_CAT_LISTA,
     NAV_CATG,
     NAV_EXC,
     NAV_OCIO,
@@ -28,7 +27,6 @@ import {
     navCatColor,
     navGrupo,
     nfmtNav,
-    PROXIMA_ETAPA,
 } from './utils';
 
 interface Props {
@@ -182,27 +180,6 @@ const HorasChart: React.FC<{
     );
 };
 
-const CatSelect: React.FC<{ actual: string }> = ({ actual }) => (
-    <select
-        className="max-w-[12rem] rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs text-gray-700"
-        value={actual}
-        disabled
-        title={PROXIMA_ETAPA}
-        aria-label="Cambiar categoría"
-        onChange={() => undefined}
-    >
-        {actual === 'Sin clasificar' ? <option>Sin clasificar</option> : null}
-        {NAV_CAT_LISTA.map((c) => (
-            <option key={c} value={c}>
-                {c}
-            </option>
-        ))}
-        {actual && actual !== 'Sin clasificar' && !NAV_CAT_LISTA.includes(actual) ? (
-            <option value={actual}>{actual}</option>
-        ) : null}
-    </select>
-);
-
 const RedNavegacionView: React.FC<Props> = ({ onBack, refreshNonce }) => {
     const { data, loading, error, recargar } = usePanelLectura<SitiosResumenData>('sitios_resumen', {
         auto: true,
@@ -313,9 +290,6 @@ const RedNavegacionView: React.FC<Props> = ({ onBack, refreshNonce }) => {
                     disabled={loading}
                 >
                     Actualizar
-                </button>
-                <button type="button" className={btnSecondary} disabled title={PROXIMA_ETAPA}>
-                    Bloquear sitios
                 </button>
             </div>
 
@@ -554,7 +528,11 @@ const RedNavegacionView: React.FC<Props> = ({ onBack, refreshNonce }) => {
                                         <Td label="Visitas">{nfmtNav(s.veces)}</Td>
                                         <Td label="Equipos">{s.equipos}</Td>
                                         <Td label="Tipo">
-                                            <CatSelect actual={s.categoria} />
+                                            <CatSelect
+                                                dominio={s.sitio}
+                                                actual={s.categoria}
+                                                onGuardado={recargar}
+                                            />
                                         </Td>
                                     </Tr>
                                 ))}
@@ -592,7 +570,11 @@ const RedNavegacionView: React.FC<Props> = ({ onBack, refreshNonce }) => {
                                                 </Td>
                                                 <Td label="Visitas">{s.veces}</Td>
                                                 <Td label="Tipo">
-                                                    <CatSelect actual="Sin clasificar" />
+                                                    <CatSelect
+                                                        dominio={s.sitio}
+                                                        actual="Sin clasificar"
+                                                        onGuardado={recargar}
+                                                    />
                                                 </Td>
                                             </Tr>
                                         ))}
@@ -610,7 +592,10 @@ const RedNavegacionView: React.FC<Props> = ({ onBack, refreshNonce }) => {
                 Cuenta consultas DNS (cada vez que un equipo se conecta a un sitio), no el tiempo de
                 uso. Navegadores: solo en PCs con la política del instalador 2026-12-12.1.
             </p>
-            <p className={noteFooter}>{ACTIONS_FOOTER}</p>
+            <p className={noteFooter}>
+                Para bloquear sitios, abrí un equipo en Red → Cable o Red → Infra y desplegá
+                "Bloqueo de sitios".
+            </p>
         </div>
     );
 };

@@ -39,6 +39,12 @@ const ALLOWED_PANEL_ACCIONES = Object.freeze([
     'desbloquear',
     'vpn_alta',
     'vpn_baja',
+    'sitios',
+    'reglas',
+    'categoria',
+    'regla_nueva',
+    'regla_quitar',
+    'filtro_ya',
     ...PANEL_LECTURAS,
 ]);
 const ACCIONES_CON_ID = Object.freeze(['alerta', 'detalle', 'alerta_reavisar', 'red_equipo']);
@@ -135,6 +141,60 @@ const VPN_FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
 const VPN_NOTAS_MAX = 300;
 const VPN_MOTIVO_MAX = 200;
 const VPN_MOTIVO_DEFAULT = 'baja desde el panel';
+/** Categorías de sitios: copia exacta de CATL del panel. */
+const NAV_CATEGORIAS = Object.freeze([
+    'Redes sociales',
+    'Video y streaming',
+    'Música',
+    'Noticias',
+    'Compras',
+    'Bancos y pagos',
+    'Correo y mensajería',
+    'Trabajo y oficina',
+    'Búsqueda',
+    'Inteligencia artificial',
+    'Nube y archivos',
+    'Desarrollo e IT',
+    'Gobierno',
+    'Juegos',
+    'Apuestas',
+    'Adultos',
+    'Publicidad y rastreo',
+    'Sistema y actualizaciones',
+    'Seguridad',
+    'Bacar (interno)',
+    'Red local',
+    'Otros',
+]);
+/** Categorías que admiten reglas de bloqueo: copia exacta de BLOQL del panel. */
+const NAV_CATEGORIAS_BLOQUEO = Object.freeze([
+    'Redes sociales',
+    'Video y streaming',
+    'Música',
+    'Noticias',
+    'Compras',
+    'Bancos y pagos',
+    'Correo y mensajería',
+    'Inteligencia artificial',
+    'Desarrollo e IT',
+    'Gobierno',
+    'Juegos',
+    'Apuestas',
+    'Adultos',
+    'Publicidad y rastreo',
+    'Otros',
+]);
+const MSG_DOMINIO_INVALIDO = 'Dominio inválido';
+const MSG_EQUIPO_INVALIDO = 'Equipo inválido';
+const NAV_NOMBRE_MAX = 80;
+const NAV_DOMINIO_MAX = 253;
+const NAV_DOMINIO_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+const NAV_EQUIPO_RE = /^[A-Za-z0-9._-]{1,60}$/;
+const NAV_USUARIO_RE = /^[A-Za-z0-9._ -]{1,40}$/;
+const NAV_REGLA_TIPOS = Object.freeze(['categoria', 'sitio']);
+const NAV_REGLA_ACCIONES = Object.freeze(['bloquear', 'permitir']);
+const NAV_NOTA_MAX = 200;
+const NAV_AGENTE_MAX = 60;
 const NETWORK_OPS_ROLES = Object.freeze(['supervisor', 'administrador']);
 const ACTION_RATE_LIMIT = 3;
 const ACTION_RATE_WINDOW_MS = 60_000;
@@ -158,6 +218,12 @@ const PANEL_ACCION_RATE_LIMITS = Object.freeze({
     desbloquear: 15,
     vpn_alta: 5,
     vpn_baja: 5,
+    sitios: 15,
+    reglas: 15,
+    categoria: 15,
+    regla_nueva: 15,
+    regla_quitar: 15,
+    filtro_ya: 5,
     equipos: 6,
     telefonos_leer: 20,
     incidentes_leer: 20,
@@ -1014,6 +1080,194 @@ function validateVpnBaja(payload) {
 }
 
 /**
+ * Dominio sin esquema, puerto ni ruta. Admite nombres de una sola parte (red local).
+ * @param {unknown} dominio
+ * @returns {{ ok: true, dominio: string } | { ok: false, message: string }}
+ */
+function validateDominio(dominio) {
+    const t = typeof dominio === 'string' ? dominio.trim() : '';
+    if (!t || t.length > NAV_DOMINIO_MAX || !NAV_DOMINIO_RE.test(t)) {
+        return { ok: false, message: MSG_DOMINIO_INVALIDO };
+    }
+    return { ok: true, dominio: t };
+}
+
+/**
+ * Nombre de equipo para reglas de sitios; se manda en mayúsculas.
+ * @param {unknown} equipo
+ * @returns {{ ok: true, equipo: string } | { ok: false, message: string }}
+ */
+function validateEquipoReglas(equipo) {
+    const t = typeof equipo === 'string' ? equipo.trim() : '';
+    if (!NAV_EQUIPO_RE.test(t)) return { ok: false, message: MSG_EQUIPO_INVALIDO };
+    return { ok: true, equipo: t.toUpperCase() };
+}
+
+/**
+ * Sitios a los que se conectó un equipo (lectura).
+ * @param {object} payload
+ * @returns {{ ok: true, campos: { ip: string, nombre: string } } | { ok: false, message: string }}
+ */
+function validateSitios(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    const ipCheck = validateIpv4(src.ip);
+    if (!ipCheck.ok) return ipCheck;
+    const nombreCheck = validateTextoCampo(src.nombre, {
+        campo: 'nombre',
+        max: NAV_NOMBRE_MAX,
+        required: true,
+    });
+    if (!nombreCheck.ok) return nombreCheck;
+    return { ok: true, campos: { ip: ipCheck.ip, nombre: nombreCheck.value } };
+}
+
+/**
+ * Reglas de sitios de un equipo (lectura).
+ * @param {object} payload
+ * @returns {{ ok: true, campos: { equipo: string } } | { ok: false, message: string }}
+ */
+function validateReglas(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    const equipoCheck = validateEquipoReglas(src.equipo);
+    if (!equipoCheck.ok) return equipoCheck;
+    return { ok: true, campos: { equipo: equipoCheck.equipo } };
+}
+
+/**
+ * Cambiar la categoría de un dominio.
+ * @param {object} payload
+ * @returns {{ ok: true, campos: { dominio: string, categoria: string } } | { ok: false, message: string }}
+ */
+function validateCategoria(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    const domCheck = validateDominio(src.dominio);
+    if (!domCheck.ok) return domCheck;
+    if (typeof src.categoria !== 'string' || !NAV_CATEGORIAS.includes(src.categoria)) {
+        return { ok: false, message: 'Categoría inválida' };
+    }
+    return { ok: true, campos: { dominio: domCheck.dominio, categoria: src.categoria } };
+}
+
+/**
+ * Agregar una regla de bloqueo o permiso. usuario vacío = toda la PC.
+ * `nota` solo se manda si viene (el panel no la envía).
+ * @param {object} payload
+ * @returns {{ ok: true, campos: { equipo: string, usuario: string, tipo: string, valor: string, regla: string, nota?: string } } | { ok: false, message: string }}
+ */
+function validateReglaNueva(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    const equipoCheck = validateEquipoReglas(src.equipo);
+    if (!equipoCheck.ok) return equipoCheck;
+
+    let usuario = '';
+    if (src.usuario !== undefined && src.usuario !== null) {
+        if (typeof src.usuario !== 'string') return { ok: false, message: 'Usuario inválido' };
+        usuario = src.usuario.trim();
+        if (usuario !== '' && !NAV_USUARIO_RE.test(usuario)) {
+            return { ok: false, message: 'Usuario inválido' };
+        }
+    }
+
+    if (typeof src.tipo !== 'string' || !NAV_REGLA_TIPOS.includes(src.tipo)) {
+        return { ok: false, message: 'tipo debe ser categoria o sitio.' };
+    }
+    if (typeof src.regla !== 'string' || !NAV_REGLA_ACCIONES.includes(src.regla)) {
+        return { ok: false, message: 'regla debe ser bloquear o permitir.' };
+    }
+
+    let valor;
+    if (src.tipo === 'categoria') {
+        if (typeof src.valor !== 'string' || !NAV_CATEGORIAS_BLOQUEO.includes(src.valor)) {
+            return { ok: false, message: 'Ese tipo de sitio no admite reglas.' };
+        }
+        valor = src.valor;
+    } else {
+        const domCheck = validateDominio(src.valor);
+        if (!domCheck.ok) return domCheck;
+        valor = domCheck.dominio;
+    }
+
+    const notaCheck = validateTextoCampo(src.nota, {
+        campo: 'nota',
+        max: NAV_NOTA_MAX,
+        allowNewline: true,
+    });
+    if (!notaCheck.ok) return notaCheck;
+
+    /** @type {{ equipo: string, usuario: string, tipo: string, valor: string, regla: string, nota?: string }} */
+    const campos = {
+        equipo: equipoCheck.equipo,
+        usuario,
+        tipo: src.tipo,
+        valor,
+        regla: src.regla,
+    };
+    if (notaCheck.value) campos.nota = notaCheck.value;
+    return { ok: true, campos };
+}
+
+/**
+ * Quitar una regla. objeto: EQUIPO o EQUIPO\usuario.
+ * @param {object} payload
+ * @returns {{ ok: true, equipo: string, campos: { id: number, objeto: string, valor: string } } | { ok: false, message: string }}
+ */
+function validateReglaQuitar(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    const idCheck = validateAlertaId(src.id);
+    if (!idCheck.ok) return idCheck;
+
+    if (typeof src.objeto !== 'string') return { ok: false, message: MSG_EQUIPO_INVALIDO };
+    const corte = src.objeto.indexOf('\\');
+    const equipoCheck = validateEquipoReglas(corte < 0 ? src.objeto : src.objeto.slice(0, corte));
+    if (!equipoCheck.ok) return equipoCheck;
+    let objeto = equipoCheck.equipo;
+    if (corte >= 0) {
+        const usuario = src.objeto.slice(corte + 1).trim();
+        if (!NAV_USUARIO_RE.test(usuario)) return { ok: false, message: 'Usuario inválido' };
+        objeto = `${equipoCheck.equipo}\\${usuario}`;
+    }
+
+    const valorCheck = validateTextoCampo(src.valor, { campo: 'valor', max: NAV_DOMINIO_MAX });
+    if (!valorCheck.ok) return valorCheck;
+    return {
+        ok: true,
+        equipo: equipoCheck.equipo,
+        campos: { id: idCheck.id, objeto, valor: valorCheck.value },
+    };
+}
+
+/**
+ * Pedir a una PC que aplique ya sus reglas de sitios.
+ * @param {object} payload
+ * @returns {{ ok: true, campos: { agente_id: string, agente: string } } | { ok: false, message: string }}
+ */
+function validateFiltroYa(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    if (typeof src.agente_id !== 'string' || !AGENTE_ID_RE.test(src.agente_id.trim())) {
+        return { ok: false, message: 'agente_id inválido.' };
+    }
+    const agenteCheck = validateTextoCampo(src.agente, {
+        campo: 'agente',
+        max: NAV_AGENTE_MAX,
+        required: true,
+    });
+    if (!agenteCheck.ok) return agenteCheck;
+    return {
+        ok: true,
+        campos: { agente_id: src.agente_id.trim(), agente: agenteCheck.value },
+    };
+}
+
+const NAV_VALIDADORES = new Map([
+    ['sitios', validateSitios],
+    ['reglas', validateReglas],
+    ['categoria', validateCategoria],
+    ['regla_nueva', validateReglaNueva],
+    ['regla_quitar', validateReglaQuitar],
+    ['filtro_ya', validateFiltroYa],
+]);
+
+/**
  * Cambiar vigilado y/o nota de un equipo. No acepta nombre.
  * Nota vacía (tras recortar) se manda como "" para borrarla.
  * @param {{ vigilado?: unknown, nota?: unknown }} payload
@@ -1728,6 +1982,18 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
 
     const esVpn = accionKey === 'vpn_alta' || accionKey === 'vpn_baja';
 
+    const navValidador = NAV_VALIDADORES.get(accionKey);
+    if (navValidador) {
+        const navCheck = navValidador(payload);
+        if (!navCheck.ok) {
+            const err = new Error(navCheck.message);
+            err.code = `INVALID_${accionKey.toUpperCase()}`;
+            err.statusCode = 400;
+            throw err;
+        }
+        Object.assign(bodyOut, navCheck.campos);
+    }
+
     const token = getApiToken();
     if (!token) {
         const err = new Error(
@@ -1771,9 +2037,9 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
             try {
                 body = JSON.parse(text);
             } catch {
-                // En VPN no se reenvía el cuerpo crudo: puede traer datos del acceso.
+                // En VPN y navegación no se reenvía el cuerpo crudo: puede traer datos privados.
                 const err = new Error(
-                    esVpn
+                    esVpn || navValidador
                         ? `Respuesta no JSON desde n8n (HTTP ${response.status}).`
                         : `Respuesta no JSON desde n8n (HTTP ${response.status}): ${text.slice(0, 160)}`
                 );
@@ -1820,6 +2086,8 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
             accionKey === 'switch' ||
             accionKey === 'incidente_abrir' ||
             accionKey === 'nombrar' ||
+            accionKey === 'sitios' ||
+            accionKey === 'reglas' ||
             isPanelLectura(accionKey)
         ) {
             return { ok: true, data: unwrapPanelData(body) };
@@ -1907,6 +2175,17 @@ module.exports = {
     VPN_GRUPOS,
     VPN_DESTINATARIOS,
     MSG_VPN_DESTINATARIO,
+    validateDominio,
+    validateSitios,
+    validateReglas,
+    validateCategoria,
+    validateReglaNueva,
+    validateReglaQuitar,
+    validateFiltroYa,
+    NAV_CATEGORIAS,
+    NAV_CATEGORIAS_BLOQUEO,
+    MSG_DOMINIO_INVALIDO,
+    MSG_EQUIPO_INVALIDO,
     WIFI_OPS,
     MSG_OPERACION_INVALIDA,
     resolveNetworkOpsRol,

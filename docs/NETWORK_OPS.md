@@ -153,6 +153,23 @@ Usan el campo `accion` (no `op`). **Silenciar no está disponible.** El ticket a
 - `vpn_alta` responde `{ ok, msg, data }` con solo `ip` y `para` en `data`; `vpn_baja` responde `{ ok, msg }`.
 - Auditoría `network_ops_vpn_alta` (grupo, enviar_a, vence, ip si vino, resultado) y `network_ops_vpn_baja` (id, resultado). Sin nombre, email, notas ni motivo.
 
+## Navegación
+
+| Panel | Ruta tickets | Body navegador | Límite/min |
+|---|---|---|---|
+| `sitios` | `POST /api/network-ops/acciones/sitios` | `{ ip, nombre }` (IPv4; nombre 1–80) | 15 |
+| `reglas` | `POST /api/network-ops/acciones/reglas` | `{ equipo }` (1–60 `[A-Za-z0-9._-]`, se manda en mayúsculas) | 15 |
+| `categoria` | `POST /api/network-ops/acciones/categoria` | `{ dominio, categoria }` (una de las 22 de `CATL`) | 15 |
+| `regla_nueva` | `POST /api/network-ops/acciones/regla-nueva` | `{ equipo, usuario?, tipo, valor, regla, nota? }` | 15 |
+| `regla_quitar` | `POST /api/network-ops/acciones/regla-quitar` | `{ id, objeto, valor }` (`objeto`: `EQUIPO` o `EQUIPO\usuario`; valor hasta 253) | 15 |
+| `filtro_ya` | `POST /api/network-ops/acciones/filtro-ya` | `{ agente_id, agente }` (orden a la PC para aplicar sus reglas) | 5 |
+
+- Dominio: hasta 253 caracteres, letras, números, guiones y puntos, sin esquema ni ruta; si no, `Dominio inválido`.
+- `regla_nueva`: `usuario` vacío (toda la PC) o 1–40 `[A-Za-z0-9._ -]`; `tipo` `categoria` (valor de `BLOQL`) o `sitio` (dominio); `regla` `bloquear` o `permitir`; `nota` hasta 200, solo se manda si viene.
+- `sitios` y `reglas` responden `{ ok, data }` y no se auditan. El resto responde `{ ok, msg }`.
+- Pantallas: selector de tipo en Red → Navegación; secciones "Sitios a los que se conectó (24 h)" (cache de 2 min por MAC) y "Bloqueo de sitios" en la tarjeta del equipo y en la solapa Datos de la ficha, salvo switch, ap, router, telefono, camara, impresora, nvr e ilo.
+- Auditoría `network_ops_categoria` (dominio, categoria), `network_ops_regla_nueva` (equipo, tipo, regla, valor, con_usuario sí/no), `network_ops_regla_quitar` (id, equipo) y `network_ops_filtro_ya` (agente), más `resultado`. Sin usuarios de Windows ni notas.
+
 ## Avisos que abren tickets (etapa 2)
 
 

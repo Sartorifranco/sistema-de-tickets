@@ -19,6 +19,7 @@
     "test:network-ops-acciones-gestion": "node scripts/test-network-ops-acciones-gestion.js",
     "test:network-ops-wifi-bloqueos": "node scripts/test-network-ops-wifi-bloqueos.js",
     "test:network-ops-vpn": "node scripts/test-network-ops-vpn.js",
+    "test:network-ops-navegacion": "node scripts/test-network-ops-navegacion.js",
     "test:network-ops-autoasignar": "node scripts/test-network-ops-autoasignar.js",
     "test:network-ops-lectura": "node scripts/test-network-ops-lectura.js",
     "test:network-ops-red": "node scripts/test-network-ops-red.js"

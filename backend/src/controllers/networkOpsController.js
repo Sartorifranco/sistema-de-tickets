@@ -24,6 +24,12 @@ const {
     validateBloqueo,
     validateVpnAlta,
     validateVpnBaja,
+    validateSitios,
+    validateReglas,
+    validateCategoria,
+    validateReglaNueva,
+    validateReglaQuitar,
+    validateFiltroYa,
     resolveNetworkOpsRol,
     getBaseUrl,
     getApiToken,
@@ -1515,6 +1521,135 @@ const postVpnBaja = asyncHandler(async (req, res) => {
     }
 });
 
+/**
+ * Handler de una acción de navegación. Sin `auditoria` es lectura: responde
+ * `{ ok, data }` y no se registra. Con `auditoria` responde `{ ok, msg }`.
+ * @param {string} accion
+ * @param {(payload: object) => any} validar
+ * @param {string} errorMsg
+ * @param {(check: any) => { texto: string, detalle: Record<string, unknown> }} [auditoria]
+ */
+function crearPostNavegacion(accion, validar, errorMsg, auditoria) {
+    return asyncHandler(async (req, res) => {
+        const check = validar(req.body);
+        if (!check.ok) {
+            return res.status(400).json({
+                ok: false,
+                error: `INVALID_${accion.toUpperCase()}`,
+                message: check.message,
+            });
+        }
+
+        const { usuario, userId, username, userRole } = auditUser(req);
+        if (!usuario) {
+            return res.status(400).json({
+                ok: false,
+                error: 'USUARIO_MISSING',
+                message: 'No se pudo determinar el usuario para x-usuario.',
+            });
+        }
+
+        const audit = auditoria ? auditoria(check) : null;
+        const registrar = (texto, resultado) =>
+            logActivity(
+                userId,
+                username,
+                userRole,
+                `network_ops_${accion}`,
+                texto,
+                'network_ops',
+                null,
+                null,
+                { ...audit.detalle, resultado }
+            );
+
+        try {
+            const result = await runPanelAccion(
+                accion,
+                check.campos,
+                usuario,
+                resolveNetworkOpsRol(req.user)
+            );
+
+            if (!audit) {
+                return res.status(200).json({ ok: true, data: result.data || {} });
+            }
+
+            await registrar(audit.texto, 'ok');
+            return res.status(200).json({ ok: true, msg: result.msg || 'Listo' });
+        } catch (err) {
+            const status = err.statusCode || 502;
+            const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+
+            if (audit) {
+                await registrar(`${audit.texto} falló (${errorCode})`, String(errorCode));
+            }
+
+            return res.status(status).json({
+                ok: false,
+                error: errorCode,
+                message: err.message || errorMsg,
+            });
+        }
+    });
+}
+
+/** @route POST /api/network-ops/acciones/sitios (lectura) */
+const postSitios = crearPostNavegacion('sitios', validateSitios, 'Error al consultar los sitios.');
+
+/** @route POST /api/network-ops/acciones/reglas (lectura) */
+const postReglas = crearPostNavegacion('reglas', validateReglas, 'Error al consultar las reglas.');
+
+/** @route POST /api/network-ops/acciones/categoria */
+const postCategoria = crearPostNavegacion(
+    'categoria',
+    validateCategoria,
+    'Error al cambiar la categoría.',
+    ({ campos }) => ({
+        texto: `Categoría de ${campos.dominio}: ${campos.categoria}`,
+        detalle: { dominio: campos.dominio, categoria: campos.categoria },
+    })
+);
+
+/** @route POST /api/network-ops/acciones/regla-nueva (auditoría sin usuario ni nota) */
+const postReglaNueva = crearPostNavegacion(
+    'regla_nueva',
+    validateReglaNueva,
+    'Error al agregar la regla.',
+    ({ campos }) => ({
+        texto: `Regla de sitios en ${campos.equipo}: ${campos.regla} ${campos.valor}`,
+        detalle: {
+            equipo: campos.equipo,
+            tipo: campos.tipo,
+            regla: campos.regla,
+            valor: campos.valor,
+            con_usuario: campos.usuario ? 'sí' : 'no',
+        },
+    })
+);
+
+/** @route POST /api/network-ops/acciones/regla-quitar (auditoría sin usuario) */
+const postReglaQuitar = crearPostNavegacion(
+    'regla_quitar',
+    validateReglaQuitar,
+    'Error al quitar la regla.',
+    ({ campos, equipo }) => ({
+        texto: `Quitar regla de sitios #${campos.id} en ${equipo}`,
+        detalle: { id: campos.id, equipo },
+    })
+);
+
+/** @route POST /api/network-ops/acciones/filtro-ya (orden a la PC) */
+const postFiltroYa = crearPostNavegacion(
+    'filtro_ya',
+    validateFiltroYa,
+    'Error al pedir que la PC aplique las reglas.',
+    ({ campos }) => ({
+        texto: `Aplicar reglas de sitios en ${campos.agente}`,
+        detalle: { agente: campos.agente },
+    })
+);
+
 module.exports = {
     getNetworkOpsAccess,
     getNetworkOpsResource,
@@ -1537,4 +1672,10 @@ module.exports = {
     postBloqueo,
     postVpnAlta,
     postVpnBaja,
+    postSitios,
+    postReglas,
+    postCategoria,
+    postReglaNueva,
+    postReglaQuitar,
+    postFiltroYa,
 };
