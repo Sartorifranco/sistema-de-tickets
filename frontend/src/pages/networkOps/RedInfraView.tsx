@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import EquipoFicha from './EquipoFicha';
-import type { EquiposLeerData, InventarioItem, PanelEquipo } from './types';
+import type { EquiposLeerData, HistorialItem, InventarioItem, PanelEquipo } from './types';
 import {
     btnSecondary,
     emptyBox,
@@ -37,6 +37,8 @@ const PAGINA = 80;
 
 interface Props {
     inventario: InventarioItem[];
+    historial?: HistorialItem[];
+    onRefresh?: () => void;
     onBack: () => void;
     refreshNonce: number;
 }
@@ -56,7 +58,13 @@ function wazuhPill(z: PanelEquipo | null): React.ReactNode {
     return <span className={muted}>—</span>;
 }
 
-const RedInfraView: React.FC<Props> = ({ inventario, onBack, refreshNonce }) => {
+const RedInfraView: React.FC<Props> = ({
+    inventario,
+    historial,
+    onRefresh,
+    onBack,
+    refreshNonce,
+}) => {
     const { data, loading, error, recargar } = usePanelLectura<EquiposLeerData>('equipos', {
         auto: true,
         cacheMs: EQUIPOS_CACHE_MS,
@@ -355,6 +363,8 @@ const RedInfraView: React.FC<Props> = ({ inventario, onBack, refreshNonce }) => 
                               )
                             : null
                     }
+                    historial={historial}
+                    onRefresh={onRefresh}
                     onClose={() => setFicha(null)}
                 />
             ) : null}

@@ -119,7 +119,7 @@ async function main() {
             assert(isAllowedPanelAccion(acc) === true, `${acc} permitida`);
             assert(isPanelLectura(acc) === false, `${acc} no es lectura`);
         }
-        assert(isAllowedPanelAccion('aislar') === false, 'aislar no permitida');
+        assert(isAllowedPanelAccion('nombre_pc_renombrar') === false, 'nombre_pc_renombrar no permitida');
         assert(isAllowedPanelAccion('tipo_crear') === false, 'tipo_crear no permitida');
         console.log('OK whitelist');
 
@@ -193,7 +193,7 @@ async function main() {
             status: 200,
             body: { ok: true, code: 0, msg: 'Creado', ip: '192.0.2.10', para: DESTINO, config: 'secreto' },
         };
-        const altaRes = await runPanelAccion('vpn_alta', { ...ALTA, accion: 'aislar', extra: 'no' }, 'admin');
+        const altaRes = await runPanelAccion('vpn_alta', { ...ALTA, accion: 'nombre_pc_renombrar', extra: 'no' }, 'admin');
         assertEqual(panel.lastReq.body, { accion: 'vpn_alta', ...ALTA }, 'cuerpo vpn_alta');
         assert(panel.lastReq.method === 'POST' && panel.lastReq.url === '/accion', 'POST /accion');
         assert(panel.lastReq.headers['x-usuario'] === 'admin', 'x-usuario');

@@ -316,6 +316,7 @@ const NetworkOpsPage: React.FC = () => {
                                 <EquiposTab
                                     seguridad={seguridad}
                                     inventario={resumen.inventario || []}
+                                    historial={resumen.historial}
                                     isLoading={isLoading && !seguridad}
                                     refreshNonce={refreshNonce}
                                     onRefresh={actualizar}

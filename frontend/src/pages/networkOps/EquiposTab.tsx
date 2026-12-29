@@ -4,6 +4,7 @@ import api from '../../config/axiosConfig';
 import EquipoFicha from './EquipoFicha';
 import type {
     EquiposLeerData,
+    HistorialItem,
     InventarioItem,
     PanelEquipo,
     SeguridadData,
@@ -42,6 +43,7 @@ const EQUIPOS_CACHE_MS = 10 * 60_000;
 interface Props {
     seguridad: SeguridadData | null;
     inventario: InventarioItem[];
+    historial?: HistorialItem[];
     isLoading: boolean;
     refreshNonce?: number;
     onRefresh?: () => void;
@@ -76,6 +78,7 @@ function fichaDesdeFila(
 const EquiposTab: React.FC<Props> = ({
     seguridad,
     inventario,
+    historial,
     isLoading,
     refreshNonce = 0,
     onRefresh,
@@ -391,6 +394,8 @@ const EquiposTab: React.FC<Props> = ({
                 <EquipoFicha
                     equipo={ficha}
                     inv={invByMac.get(normalizarMac(ficha.mac))}
+                    historial={historial}
+                    onRefresh={onRefresh}
                     onClose={() => setFicha(null)}
                 />
             ) : null}

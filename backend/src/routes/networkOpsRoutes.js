@@ -28,6 +28,7 @@ const {
     postReglaNueva,
     postReglaQuitar,
     postFiltroYa,
+    postOrdenPc,
 } = require('../controllers/networkOpsController');
 const { authenticateToken, authorizeAccess } = require('../middleware/authMiddleware');
 const { requireInternalNetwork } = require('../middleware/internalNetworkMiddleware');
@@ -215,6 +216,13 @@ router.post(
     staffNetworkOps,
     requireMfaSession,
     postFiltroYa
+);
+router.post(
+    '/acciones/orden-pc',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postOrdenPc
 );
 
 router.get('/:recurso', authenticateToken, staffNetworkOps, requireMfaSession, getNetworkOpsResource);

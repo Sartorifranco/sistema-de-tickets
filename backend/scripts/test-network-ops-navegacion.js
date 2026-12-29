@@ -146,7 +146,7 @@ async function main() {
             assert(isAllowedPanelAccion(acc) === true, `${acc} permitida`);
             assert(isPanelLectura(acc) === false, `${acc} no va por /acciones/lectura`);
         }
-        for (const acc of ['aislar', 'reiniciar_pc', 'apagar_pc', 'prog_bloq_agregar', 'cuarentena_pc']) {
+        for (const acc of ['nombre_pc_renombrar', 'prog_bloq_agregar']) {
             assert(isAllowedPanelAccion(acc) === false, `${acc} no permitida`);
         }
         console.log('OK whitelist');
@@ -248,7 +248,7 @@ async function main() {
         resetActionRateLimitForTests();
         const datosSitios = { agente: 'pc-prueba-01', total: 3, sitios: [{ sitio: 'ejemplo.com', veces: 3 }] };
         panel = { status: 200, body: { ok: true, code: 0, ...datosSitios } };
-        const sitiosRes = await runPanelAccion('sitios', { ...SITIOS, accion: 'aislar', extra: 1 }, 'admin');
+        const sitiosRes = await runPanelAccion('sitios', { ...SITIOS, accion: 'nombre_pc_renombrar', extra: 1 }, 'admin');
         assertEqual(panel.lastReq.body, { accion: 'sitios', ...SITIOS }, 'cuerpo sitios');
         assert(panel.lastReq.method === 'POST' && panel.lastReq.url === '/accion', 'POST /accion');
         assert(panel.lastReq.headers['x-usuario'] === 'admin', 'x-usuario');
@@ -278,7 +278,7 @@ async function main() {
             'cuerpo regla_quitar'
         );
 
-        await runPanelAccion('filtro_ya', { ...FILTRO, modo: 'aislar' }, 'admin');
+        await runPanelAccion('filtro_ya', { ...FILTRO, modo: 'nombre_pc_renombrar' }, 'admin');
         assertEqual(panel.lastReq.body, { accion: 'filtro_ya', ...FILTRO }, 'cuerpo filtro_ya');
         console.log('OK cuerpos');
 
@@ -295,7 +295,7 @@ async function main() {
             'dominio'
         );
         assert(domErr.message === 'Dominio inválido', 'mensaje dominio');
-        await expectError(runPanelAccion('aislar', FILTRO, 'admin'), 400, 'aislar');
+        await expectError(runPanelAccion('nombre_pc_renombrar', FILTRO, 'admin'), 400, 'nombre_pc_renombrar');
         assert(panel.lastReq === undefined, 'no llama al panel');
         console.log('OK validaciones locales');
 
