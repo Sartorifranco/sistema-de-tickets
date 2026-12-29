@@ -133,7 +133,7 @@ Usan el campo `accion` (no `op`). **Silenciar no está disponible.** El ticket a
 - `incidente_abrir` y `nombrar` responden `{ ok, data }` (el panel devuelve `codigo` y `cambiados`). El resto `{ ok, msg }`.
 - Antes de cada `incidente-guardar` el navegador vuelve a pedir `incidentes_leer` y aplica solo el cambio sobre la versión más nueva.
 - Auditoría: `network_ops_telefono_guardar` (interno), `network_ops_incidente_abrir` (tipo, gravedad, codigo), `network_ops_incidente_guardar` (codigo, estado, evento), `network_ops_nombrar` (cantidad), `network_ops_conocimiento_quitar` (id), más `resultado`. Sin textos libres.
-- Siguen deshabilitadas las órdenes a PCs, autorizaciones, bloqueos, VPN, Wi-Fi (salvo código nuevo), categorías y usuarios. Esos botones se ven con el texto "Disponible en una próxima etapa".
+- En esa etapa seguían deshabilitadas las órdenes a PCs, autorizaciones, bloqueos, VPN, Wi-Fi (salvo código nuevo), categorías y usuarios. Esos botones se ven con el texto "Disponible en una próxima etapa".
 
 ## Wi-Fi y bloqueos
 
@@ -169,6 +169,36 @@ Usan el campo `accion` (no `op`). **Silenciar no está disponible.** El ticket a
 - `sitios` y `reglas` responden `{ ok, data }` y no se auditan. El resto responde `{ ok, msg }`.
 - Pantallas: selector de tipo en Red → Navegación; secciones "Sitios a los que se conectó (24 h)" (cache de 2 min por MAC) y "Bloqueo de sitios" en la tarjeta del equipo y en la solapa Datos de la ficha, salvo switch, ap, router, telefono, camara, impresora, nvr e ilo.
 - Auditoría `network_ops_categoria` (dominio, categoria), `network_ops_regla_nueva` (equipo, tipo, regla, valor, con_usuario sí/no), `network_ops_regla_quitar` (id, equipo) y `network_ops_filtro_ya` (agente), más `resultado`. Sin usuarios de Windows ni notas.
+
+## Órdenes a PCs
+
+Tanda A (Herramientas de la ficha y Aislar). Una sola ruta: `POST /api/network-ops/acciones/orden-pc` con `{ accion, ...campos }`, los mismos middlewares que el resto y `accion` validada contra la lista fija `ORDENES_PC` (otra acción, aunque esté habilitada en otra ruta: 400 `INVALID_ACCION`). Al panel viajan solo los campos de cada acción, iguales a los del código del panel.
+
+| Acción | Campos (además de `accion`) | Límite/min |
+|---|---|---|
+| `aislar` | `modo` (`aislar` \| `desaislar`), `agente_id`, `agente`, `motivo` (hasta 200, puede ir vacío) | 5 |
+| `reiniciar_pc`, `apagar_pc`, `cerrar_sesion_pc` | `agente_id`, `pc`, `minutos` (entero 1–60; la pantalla ofrece 5, 10, 15 y 30) | 5 |
+| `cancelar_reinicio_pc`, `cancelar_cierre_pc` | `agente_id`, `pc` | 5 |
+| `windows_update_pc` | `agente_id`, `pc`, `modo` (`buscar` \| `instalar`) | 5 |
+| `programas_pc` | `agente_id`, `pc`, `modo` (`listar` \| `actualizar`), `valor` (1–100 `[A-Za-z0-9._+-]`; opcional en `listar`) | 5 |
+| `usuario_local_pc` | `agente_id`, `pc`, `modo` (`deshabilitar` \| `habilitar`), `valor` (1–40 `[A-Za-z0-9._-]`) | 5 |
+| `terminar_proceso_pc` | `agente_id`, `pc`, `modo` (`terminar`), `valor` (1–80 `[A-Za-z0-9._ -]`) | 5 |
+| `cuarentena_pc` | `agente_id`, `pc`, `modo` (`mover`), `valor` (ruta en base64 UTF-8, hasta 700) | 5 |
+| `cuarentena_restaurar_pc` | `agente_id`, `pc`, `modo` (`restaurar`), `valor` (sin base64, 1–120 `[A-Za-z0-9._-]`) | 5 |
+| `info_pc`, `procesos_pc`, `archivos_pc` | `agente_id`, `pc`, `rid` | 10 |
+| `lista_leer` | `rid` | 40 |
+| `mensaje_pc_enviar` | `agente_id`, `pc`, `texto` (1–500) | 15 |
+
+- `agente_id`: 1–6 dígitos, distinto de `000` (se rechaza cualquier forma de cero). `pc` y `agente`: 1–60 `[A-Za-z0-9._ -]`. `rid`: 10–16 dígitos. Los límites son por usuario, acción y minuto.
+- Rol: el backend manda `x-rol` según los permisos de la sesión y decide el panel. La pantalla no oculta herramientas por rol; el 403 del panel se muestra tal cual. Como `mensaje_pc_enviar` no pide nivel 3, si un usuario sin rol intenta reiniciar, apagar, cerrar sesión o instalar actualizaciones, el aviso previo llega a la PC antes del 403.
+- `lista_leer` responde `{ ok, data }` con `listo` y `lista` tal cual, y no se audita. El resto responde `{ ok, msg }`.
+- Auditoría `network_ops_<accion>` con `agente_id`, `pc`, `modo` y `minutos` si hay, `valor` solo en `programas_pc` y `terminar_proceso_pc`, y `resultado`. Nunca el texto del mensaje, el motivo, la cuenta local ni la ruta del archivo.
+- Pantalla: solapa Herramientas de la ficha (`EquipoHerramientas.tsx`, `ordenesPcApi.ts`) y el candado de la fila de íconos. Cada herramienta abre un modal. Las listas se piden con un `rid` y se consultan con `lista_leer` cada 3 s, hasta 30 veces.
+- Reiniciar, apagar y cerrar sesión mandan primero el aviso y después la orden; al cancelar, primero la cancelación y después el aviso. Instalar Windows Update también avisa antes. Reiniciar usa el `nombre` del equipo como el panel, o el de Wazuh si ese nombre no pasa la validación.
+- Bloqueos (en la pantalla): sin agente Wazuh, agente no activo o servidor. En servidores (SO con "server" o tipo "servidor") solo quedan Aislar, Información de la PC, Terminar proceso y Cuarentena.
+- Aislar: el estado sale de `resumen.historial`, igual que `aislados()` del panel. No se ofrece aislar `SIS3` ni `wazuh`. Un equipo que figura aislado se puede liberar aunque el agente no esté activo. Como el historial trae hasta 300 eventos, "Quitar aislamiento" también está disponible cuando el equipo no figura aislado.
+- Confirmación: aislar pide escribir el nombre del equipo y un motivo; liberar, terminar proceso, mover a cuarentena, deshabilitar usuario e instalar Windows Update piden `confirm`. En reiniciar, apagar y cerrar sesión la confirmación es el propio modal.
+- Siguen deshabilitados: Desbloquear una IP, Mensaje en pantalla, Renombrar el equipo, los otros íconos y las solapas Mensajes e Inventario.
 
 ## Avisos que abren tickets (etapa 2)
 

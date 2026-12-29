@@ -222,6 +222,8 @@ const RedTab: React.FC<Props> = ({
         return (
             <RedInfraView
                 inventario={inventario}
+                historial={resumen.historial}
+                onRefresh={onRefresh}
                 onBack={() => goSub('')}
                 refreshNonce={refreshNonce}
             />

@@ -1,8 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Lock, MessageSquare, Tag, Unlock, X } from 'lucide-react';
+import EquipoHerramientas, {
+    bloqueoHerramienta,
+    HerramientaModal,
+    type ContextoHerramientas,
+    type HerramientaId,
+} from './EquipoHerramientas';
 import EquipoNavegacion from './EquipoNavegacion';
-import type { InventarioItem, PanelEquipo } from './types';
-import { btnSecondary, KvDd, KvDt, KvList, muted, pillBase } from './ui';
+import { esServidor, estadoAislamiento, type EstadoAislamiento } from './ordenesPcApi';
+import type { HistorialItem, InventarioItem, PanelEquipo } from './types';
+import { KvDd, KvDt, KvList, muted } from './ui';
 import {
     equipoTieneSitios,
     formatFecha,
@@ -30,92 +37,26 @@ const TABS: { id: FichaTab; label: string }[] = [
     { id: 'inv', label: 'Inventario' },
 ];
 
-const HERRAMIENTAS: { icono: string; titulo: string; nivel: string; detalle: string }[] = [
-    {
-        icono: '🔌',
-        titulo: 'Aislar o liberar',
-        nivel: '2',
-        detalle: 'Corta la red del equipo y deja solo Wazuh. Si ya esta aislado, lo libera. Se confirma antes.',
-    },
-    {
-        icono: '🔓',
-        titulo: 'Desbloquear una IP',
-        nivel: '2',
-        detalle: 'Se hace desde la pestaña Bloqueos.',
-    },
-    {
-        icono: '💬',
-        titulo: 'Mensaje en pantalla',
-        nivel: '2',
-        detalle: 'Aviso al usuario. Va con la ventana de IT.',
-    },
-    {
-        icono: '🏷️',
-        titulo: 'Renombrar el equipo',
-        nivel: '3',
-        detalle: 'Pone el nombre guardado. Vale al reiniciar. No reinicia.',
-    },
-    {
-        icono: '🔁',
-        titulo: 'Reiniciar',
-        nivel: '3',
-        detalle: 'Con aviso previo y tiempo de espera.',
-    },
-    {
-        icono: '🛑',
-        titulo: 'Apagar',
-        nivel: '3',
-        detalle: 'Con aviso previo y tiempo de espera.',
-    },
-    {
-        icono: '👤',
-        titulo: 'Usuario local',
-        nivel: '3',
-        detalle: 'Deshabilitar o habilitar una cuenta.',
-    },
-    {
-        icono: '🚪',
-        titulo: 'Cerrar sesion',
-        nivel: '3',
-        detalle: 'Con aviso previo.',
-    },
-    {
-        icono: '🧩',
-        titulo: 'Terminar proceso',
-        nivel: '3',
-        detalle: 'Cierra un proceso puntual.',
-    },
-    {
-        icono: '🗃️',
-        titulo: 'Cuarentena de archivo',
-        nivel: '3',
-        detalle: 'Se mueve, no se borra.',
-    },
-    {
-        icono: '📦',
-        titulo: 'Programas',
-        nivel: '3',
-        detalle: 'Instalar o desinstalar con winget o msiexec.',
-    },
-    {
-        icono: '⬇️',
-        titulo: 'Windows Update',
-        nivel: '3',
-        detalle: 'Fuerza la busqueda e instalacion.',
-    },
-    {
-        icono: '🛠️',
-        titulo: 'Configuracion',
-        nivel: '3',
-        detalle: 'Politicas, servicios y tareas programadas.',
-    },
-];
-
 interface Props {
     equipo: PanelEquipo;
     /** Entrada del inventario de red; sin ella no se muestran sitios ni bloqueos. */
     inv?: InventarioItem | null;
+    /** Historial del panel: de ahí sale si el equipo está aislado. */
+    historial?: HistorialItem[] | null;
+    onRefresh?: () => void;
     onClose: () => void;
+}
+
+/** Orden de aislamiento recién enviada, hasta que aparezca en el historial. */
+interface OrdenLocal {
+    agente: string;
+    modo: 'aislar' | 'desaislar';
+    fecha: string;
+    previo: string;
+}
+
+function firmaAislamiento(a: EstadoAislamiento | null): string {
+    return a ? `${a.estado}|${a.h?.fecha || ''}|${a.hq?.fecha || ''}` : '';
 }
 
 function textoCampo(v: string | number | null | undefined): string {
@@ -135,17 +76,42 @@ const SaludFila: React.FC<{ label: string; lectura: { texto: string; tono: 'ok' 
     </>
 );
 
-const EquipoFicha: React.FC<Props> = ({ equipo: e, inv, onClose }) => {
+const EquipoFicha: React.FC<Props> = ({ equipo: e, inv, historial, onRefresh, onClose }) => {
     const [tab, setTab] = useState<FichaTab>('datos');
+    const [abierta, setAbierta] = useState<HerramientaId | null>(null);
+    const [ordenLocal, setOrdenLocal] = useState<OrdenLocal | null>(null);
     const ipSitios = inv ? inv.ip || e.ip : '';
     const nombreSitios = inv ? inv.nombre || e.nombre || e.wazuh?.nombre || '' : '';
     const energia = textoEnergia(e.energia);
     const w = e.wazuh;
     const nombre = e.nombre || e.nombre_omada || 'Sin nombre';
 
+    const agente = w?.nombre || '';
+    const delHistorial = useMemo(() => estadoAislamiento(historial, agente), [historial, agente]);
+    let aislamiento = delHistorial;
+    if (ordenLocal && ordenLocal.agente === agente && ordenLocal.previo === firmaAislamiento(delHistorial)) {
+        const ev = { fecha: ordenLocal.fecha } as HistorialItem;
+        aislamiento =
+            ordenLocal.modo === 'aislar'
+                ? { estado: 'aislando', h: ev }
+                : { ...delHistorial, estado: 'quitando', hq: ev };
+    }
+    const ctx: ContextoHerramientas = { equipo: e, servidor: esServidor(e, inv?.tipo), aislamiento };
+    const bloqueoCandado = bloqueoHerramienta('aislar', ctx);
+
+    const onAislamiento = (modo: 'aislar' | 'desaislar') => {
+        setOrdenLocal({
+            agente,
+            modo,
+            fecha: new Date().toISOString(),
+            previo: firmaAislamiento(delHistorial),
+        });
+        onRefresh?.();
+    };
+
     useEffect(() => {
         const onKey = (ev: KeyboardEvent) => {
-            if (ev.key === 'Escape') onClose();
+            if (ev.key === 'Escape' && !abierta) onClose();
         };
         document.addEventListener('keydown', onKey);
         const prev = document.body.style.overflow;
@@ -154,11 +120,11 @@ const EquipoFicha: React.FC<Props> = ({ equipo: e, inv, onClose }) => {
             document.removeEventListener('keydown', onKey);
             document.body.style.overflow = prev;
         };
-    }, [onClose]);
+    }, [onClose, abierta]);
 
-    const iconos = [
+    const iconos: { title: string; icon: React.ReactNode; aislar?: boolean }[] = [
         { title: 'Mensaje en pantalla', icon: <MessageSquare className="h-5 w-5" /> },
-        { title: 'Aislar o liberar', icon: <Lock className="h-5 w-5" /> },
+        { title: 'Aislar o liberar', icon: <Lock className="h-5 w-5" />, aislar: true },
         { title: 'Desbloquear', icon: <Unlock className="h-5 w-5" /> },
         { title: 'Etiqueta', icon: <Tag className="h-5 w-5" /> },
     ];
@@ -193,7 +159,24 @@ const EquipoFicha: React.FC<Props> = ({ equipo: e, inv, onClose }) => {
                 </div>
 
                 <div className="flex flex-wrap gap-2 px-4 pt-3 sm:px-5">
-                    {iconos.map((b) => (
+                    {iconos.map((b) =>
+                        b.aislar ? (
+                            <button
+                                key={b.title}
+                                type="button"
+                                className={`inline-flex h-11 w-11 items-center justify-center rounded-xl border ${
+                                    aislamiento
+                                        ? 'border-red-200 bg-red-50 text-red-700'
+                                        : 'border-gray-200 bg-white text-gray-700'
+                                } enabled:hover:bg-gray-50 disabled:opacity-50`}
+                                disabled={Boolean(bloqueoCandado)}
+                                title={bloqueoCandado || (aislamiento ? 'Quitar aislamiento' : b.title)}
+                                aria-label={b.title}
+                                onClick={() => setAbierta('aislar')}
+                            >
+                                {b.icon}
+                            </button>
+                        ) : (
                         <button
                             key={b.title}
                             type="button"
@@ -204,7 +187,8 @@ const EquipoFicha: React.FC<Props> = ({ equipo: e, inv, onClose }) => {
                         >
                             {b.icon}
                         </button>
-                    ))}
+                        )
+                    )}
                 </div>
 
                 <div className="mt-3 flex gap-1 overflow-x-auto border-b border-gray-100 px-4 sm:px-5">
@@ -348,57 +332,22 @@ const EquipoFicha: React.FC<Props> = ({ equipo: e, inv, onClose }) => {
                         )
                     ) : null}
 
-                    {tab === 'herr' ? (
-                        <div>
-                            {!w ? (
-                                <p className={muted}>
-                                    Este equipo no tiene agente Wazuh, así que no hay herramientas
-                                    para usar.
-                                </p>
-                            ) : (
-                                <p className={`${muted} mb-3`}>
-                                    Nivel 2: automática y reversible. Nivel 3: pide confirmar.
-                                </p>
-                            )}
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                {HERRAMIENTAS.map((t) => (
-                                    <div
-                                        key={t.titulo}
-                                        className="flex flex-col gap-2 rounded-xl border border-gray-100 bg-gray-50 p-3"
-                                    >
-                                        <div className="flex items-start justify-between gap-2">
-                                            <span className="text-xl leading-none">{t.icono}</span>
-                                            <span
-                                                className={`${pillBase} ${
-                                                    t.nivel === '3'
-                                                        ? 'bg-amber-100 text-amber-700'
-                                                        : 'bg-emerald-100 text-emerald-700'
-                                                }`}
-                                            >
-                                                Nivel {t.nivel}
-                                            </span>
-                                        </div>
-                                        <b className="text-sm text-gray-900">{t.titulo}</b>
-                                        <p className={muted}>{t.detalle}</p>
-                                        <button
-                                            type="button"
-                                            className={btnSecondary}
-                                            disabled
-                                            title={PROXIMA_ETAPA}
-                                        >
-                                            Usar
-                                        </button>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    ) : null}
+                    {tab === 'herr' ? <EquipoHerramientas ctx={ctx} onAbrir={setAbierta} /> : null}
 
                     {tab === 'msg' || tab === 'inv' ? (
                         <p className={muted}>Todavía no disponible desde tickets.</p>
                     ) : null}
                 </div>
             </aside>
+            {abierta ? (
+                <HerramientaModal
+                    key={`${abierta}|${w?.id || ''}`}
+                    id={abierta}
+                    ctx={ctx}
+                    onClose={() => setAbierta(null)}
+                    onAislamiento={onAislamiento}
+                />
+            ) : null}
         </div>
     );
 };

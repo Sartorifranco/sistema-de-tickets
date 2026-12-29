@@ -30,6 +30,8 @@ const {
     validateReglaNueva,
     validateReglaQuitar,
     validateFiltroYa,
+    ORDENES_PC,
+    validateOrdenPc,
     resolveNetworkOpsRol,
     getBaseUrl,
     getApiToken,
@@ -1650,6 +1652,50 @@ const postFiltroYa = crearPostNavegacion(
     })
 );
 
+/** Órdenes cuyo `valor` se audita. Cuenta local y rutas de archivo quedan afuera. */
+const ORDENES_PC_AUDITAR_VALOR = ['programas_pc', 'terminar_proceso_pc'];
+
+/** Auditoría de una orden a una PC: sin texto del mensaje ni motivo. */
+function auditoriaOrdenPc(accion, campos) {
+    const pc = campos.pc || campos.agente;
+    /** @type {Record<string, unknown>} */
+    const detalle = { agente_id: campos.agente_id, pc };
+    if (campos.modo !== undefined) detalle.modo = campos.modo;
+    if (campos.minutos !== undefined) detalle.minutos = campos.minutos;
+    if (campos.valor !== undefined && ORDENES_PC_AUDITAR_VALOR.includes(accion)) {
+        detalle.valor = campos.valor;
+    }
+    return { texto: `Orden a ${pc}: ${accion}${campos.modo ? ` (${campos.modo})` : ''}`, detalle };
+}
+
+const ORDEN_PC_HANDLERS = new Map(
+    ORDENES_PC.map((accion) => [
+        accion,
+        crearPostNavegacion(
+            accion,
+            (payload) => validateOrdenPc(accion, payload),
+            'Error al enviar la orden a la PC.',
+            accion === 'lista_leer' ? undefined : ({ campos }) => auditoriaOrdenPc(accion, campos)
+        ),
+    ])
+);
+
+/**
+ * @desc    Órdenes a PCs: una sola ruta, `accion` contra la lista fija ORDENES_PC
+ * @route   POST /api/network-ops/acciones/orden-pc
+ */
+const postOrdenPc = (req, res, next) => {
+    const handler = ORDEN_PC_HANDLERS.get(req.body && req.body.accion);
+    if (!handler) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_ACCION',
+            message: 'Acción no permitida.',
+        });
+    }
+    return handler(req, res, next);
+};
+
 module.exports = {
     getNetworkOpsAccess,
     getNetworkOpsResource,
@@ -1678,4 +1724,5 @@ module.exports = {
     postReglaNueva,
     postReglaQuitar,
     postFiltroYa,
+    postOrdenPc,
 };

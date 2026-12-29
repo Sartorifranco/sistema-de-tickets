@@ -22,6 +22,26 @@ const PANEL_LECTURAS = Object.freeze([
     'nombres_pc_leer',
     'mensajes_resumen',
 ]);
+/** Órdenes a PCs (tanda A): van todas por `POST /acciones/orden-pc`. */
+const ORDENES_PC = Object.freeze([
+    'aislar',
+    'reiniciar_pc',
+    'cancelar_reinicio_pc',
+    'apagar_pc',
+    'cerrar_sesion_pc',
+    'cancelar_cierre_pc',
+    'windows_update_pc',
+    'programas_pc',
+    'usuario_local_pc',
+    'terminar_proceso_pc',
+    'cuarentena_pc',
+    'cuarentena_restaurar_pc',
+    'info_pc',
+    'procesos_pc',
+    'archivos_pc',
+    'lista_leer',
+    'mensaje_pc_enviar',
+]);
 const ALLOWED_PANEL_ACCIONES = Object.freeze([
     'alerta',
     'detalle',
@@ -45,6 +65,7 @@ const ALLOWED_PANEL_ACCIONES = Object.freeze([
     'regla_nueva',
     'regla_quitar',
     'filtro_ya',
+    ...ORDENES_PC,
     ...PANEL_LECTURAS,
 ]);
 const ACCIONES_CON_ID = Object.freeze(['alerta', 'detalle', 'alerta_reavisar', 'red_equipo']);
@@ -224,6 +245,23 @@ const PANEL_ACCION_RATE_LIMITS = Object.freeze({
     regla_nueva: 15,
     regla_quitar: 15,
     filtro_ya: 5,
+    aislar: 5,
+    reiniciar_pc: 5,
+    cancelar_reinicio_pc: 5,
+    apagar_pc: 5,
+    cerrar_sesion_pc: 5,
+    cancelar_cierre_pc: 5,
+    windows_update_pc: 5,
+    programas_pc: 5,
+    usuario_local_pc: 5,
+    terminar_proceso_pc: 5,
+    cuarentena_pc: 5,
+    cuarentena_restaurar_pc: 5,
+    info_pc: 10,
+    procesos_pc: 10,
+    archivos_pc: 10,
+    lista_leer: 40,
+    mensaje_pc_enviar: 15,
     equipos: 6,
     telefonos_leer: 20,
     incidentes_leer: 20,
@@ -1267,6 +1305,176 @@ const NAV_VALIDADORES = new Map([
     ['filtro_ya', validateFiltroYa],
 ]);
 
+const PC_AGENTE_ID_RE = /^[0-9]{1,6}$/;
+const PC_NOMBRE_RE = /^[A-Za-z0-9._ -]{1,60}$/;
+const PC_RID_RE = /^[0-9]{10,16}$/;
+const PC_MINUTOS_MAX = 60;
+const PC_MOTIVO_MAX = 200;
+const PC_TEXTO_MAX = 500;
+const PC_BASE64_MAX = 700;
+const PC_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+/**
+ * Campos que usa el panel en cada orden a una PC, además de agente_id y pc.
+ * `valorOpcional`: modo en el que `valor` puede faltar.
+ */
+const ORDEN_PC_CAMPOS = new Map([
+    ['aislar', { modos: ['aislar', 'desaislar'] }],
+    ['reiniciar_pc', { minutos: true }],
+    ['apagar_pc', { minutos: true }],
+    ['cerrar_sesion_pc', { minutos: true }],
+    ['cancelar_reinicio_pc', {}],
+    ['cancelar_cierre_pc', {}],
+    ['windows_update_pc', { modos: ['buscar', 'instalar'] }],
+    [
+        'programas_pc',
+        {
+            modos: ['listar', 'actualizar'],
+            valor: /^[A-Za-z0-9._+-]{1,100}$/,
+            valorOpcional: 'listar',
+            valorMsg: 'Identificador de programa inválido.',
+        },
+    ],
+    [
+        'usuario_local_pc',
+        {
+            modos: ['deshabilitar', 'habilitar'],
+            valor: /^[A-Za-z0-9._-]{1,40}$/,
+            valorMsg: 'Nombre de cuenta inválido.',
+        },
+    ],
+    [
+        'terminar_proceso_pc',
+        {
+            modos: ['terminar'],
+            valor: /^[A-Za-z0-9._ -]{1,80}$/,
+            valorMsg: 'Nombre de proceso inválido.',
+        },
+    ],
+    [
+        'cuarentena_pc',
+        { modos: ['mover'], base64: true, valorMsg: 'Ruta de archivo inválida o demasiado larga.' },
+    ],
+    [
+        'cuarentena_restaurar_pc',
+        {
+            modos: ['restaurar'],
+            valor: /^[A-Za-z0-9._-]{1,120}$/,
+            valorMsg: 'Nombre de archivo en cuarentena inválido.',
+        },
+    ],
+    ['info_pc', { rid: true }],
+    ['procesos_pc', { rid: true }],
+    ['archivos_pc', { rid: true }],
+    ['lista_leer', { rid: true }],
+    ['mensaje_pc_enviar', { texto: true }],
+]);
+
+/** Base64 estándar con relleno, en su forma canónica (la que arma btoa). */
+function isBase64Valido(v) {
+    if (typeof v !== 'string' || !v || v.length > PC_BASE64_MAX || !PC_BASE64_RE.test(v)) {
+        return false;
+    }
+    return Buffer.from(v, 'base64').toString('base64') === v;
+}
+
+/**
+ * Orden a una PC. Devuelve solo los campos que manda el panel para esa acción.
+ * @param {string} accion
+ * @param {object} payload
+ * @returns {{ ok: true, campos: Record<string, string|number> } | { ok: false, message: string }}
+ */
+function validateOrdenPc(accion, payload) {
+    const def = ORDEN_PC_CAMPOS.get(accion);
+    if (!def) return { ok: false, message: 'Acción no permitida.' };
+    const src = payload && typeof payload === 'object' ? payload : {};
+    /** @type {Record<string, string|number>} */
+    const campos = {};
+
+    if (accion === 'lista_leer') {
+        if (typeof src.rid !== 'string' || !PC_RID_RE.test(src.rid)) {
+            return { ok: false, message: 'Pedido inválido.' };
+        }
+        return { ok: true, campos: { rid: src.rid } };
+    }
+
+    // El agente 000 (en cualquier forma) es el servidor de Wazuh.
+    if (
+        typeof src.agente_id !== 'string' ||
+        !PC_AGENTE_ID_RE.test(src.agente_id) ||
+        Number(src.agente_id) === 0
+    ) {
+        return { ok: false, message: 'agente_id inválido.' };
+    }
+    const campoNombre = accion === 'aislar' ? 'agente' : 'pc';
+    const nombre = src[campoNombre];
+    if (typeof nombre !== 'string' || !PC_NOMBRE_RE.test(nombre) || !nombre.trim()) {
+        return { ok: false, message: MSG_EQUIPO_INVALIDO };
+    }
+
+    if (def.modos && (typeof src.modo !== 'string' || !def.modos.includes(src.modo))) {
+        return { ok: false, message: `modo debe ser: ${def.modos.join(' o ')}.` };
+    }
+
+    if (accion === 'aislar') {
+        const motivoCheck = validateTextoCampo(src.motivo, {
+            campo: 'motivo',
+            max: PC_MOTIVO_MAX,
+            allowNewline: true,
+        });
+        if (!motivoCheck.ok) return motivoCheck;
+        return {
+            ok: true,
+            campos: { modo: src.modo, agente_id: src.agente_id, agente: nombre, motivo: motivoCheck.value },
+        };
+    }
+
+    campos.agente_id = src.agente_id;
+    campos.pc = nombre;
+    if (def.modos) campos.modo = src.modo;
+
+    if (def.minutos) {
+        const m = src.minutos;
+        if (typeof m !== 'number' || !Number.isInteger(m) || m < 1 || m > PC_MINUTOS_MAX) {
+            return { ok: false, message: `minutos debe ser un entero entre 1 y ${PC_MINUTOS_MAX}.` };
+        }
+        campos.minutos = m;
+    }
+
+    if (def.base64) {
+        if (!isBase64Valido(src.valor)) return { ok: false, message: def.valorMsg };
+        campos.valor = src.valor;
+    } else if (def.valor) {
+        const vacio = src.valor === undefined || src.valor === null || src.valor === '';
+        if (!(vacio && def.valorOpcional && src.modo === def.valorOpcional)) {
+            if (typeof src.valor !== 'string' || !def.valor.test(src.valor) || !src.valor.trim()) {
+                return { ok: false, message: def.valorMsg };
+            }
+            campos.valor = src.valor;
+        }
+    }
+
+    if (def.rid) {
+        if (typeof src.rid !== 'string' || !PC_RID_RE.test(src.rid)) {
+            return { ok: false, message: 'Pedido inválido.' };
+        }
+        campos.rid = src.rid;
+    }
+
+    if (def.texto) {
+        const textoCheck = validateTextoCampo(src.texto, {
+            campo: 'texto',
+            max: PC_TEXTO_MAX,
+            required: true,
+            allowNewline: true,
+        });
+        if (!textoCheck.ok) return textoCheck;
+        campos.texto = textoCheck.value;
+    }
+
+    return { ok: true, campos };
+}
+
 /**
  * Cambiar vigilado y/o nota de un equipo. No acepta nombre.
  * Nota vacía (tras recortar) se manda como "" para borrarla.
@@ -1982,7 +2190,9 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
 
     const esVpn = accionKey === 'vpn_alta' || accionKey === 'vpn_baja';
 
-    const navValidador = NAV_VALIDADORES.get(accionKey);
+    const navValidador = ORDEN_PC_CAMPOS.has(accionKey)
+        ? (p) => validateOrdenPc(accionKey, p)
+        : NAV_VALIDADORES.get(accionKey);
     if (navValidador) {
         const navCheck = navValidador(payload);
         if (!navCheck.ok) {
@@ -2037,7 +2247,7 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
             try {
                 body = JSON.parse(text);
             } catch {
-                // En VPN y navegación no se reenvía el cuerpo crudo: puede traer datos privados.
+                // En VPN, navegación y órdenes a PCs no se reenvía el cuerpo crudo: puede traer datos privados.
                 const err = new Error(
                     esVpn || navValidador
                         ? `Respuesta no JSON desde n8n (HTTP ${response.status}).`
@@ -2088,6 +2298,7 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
             accionKey === 'nombrar' ||
             accionKey === 'sitios' ||
             accionKey === 'reglas' ||
+            accionKey === 'lista_leer' ||
             isPanelLectura(accionKey)
         ) {
             return { ok: true, data: unwrapPanelData(body) };
@@ -2182,6 +2393,8 @@ module.exports = {
     validateReglaNueva,
     validateReglaQuitar,
     validateFiltroYa,
+    ORDENES_PC,
+    validateOrdenPc,
     NAV_CATEGORIAS,
     NAV_CATEGORIAS_BLOQUEO,
     MSG_DOMINIO_INVALIDO,
