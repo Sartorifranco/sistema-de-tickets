@@ -80,7 +80,7 @@ Cualquier otra acción: 400 `Accion no permitida desde tickets: <accion>`. 429: 
 1. Sin tocar PCs: `telefono_guardar`, `incidente_abrir`, `incidente_guardar`, `nombrar`, `conocimiento_quitar`. **Programado (rama `feat/network-ops-acciones-sin-pc`).** `telefono_guardar` manda `tip` (como el código del panel), no `tipo`. Incidentes: antes de guardar se relee el incidente y se aplica solo el cambio.
 2. Wi-Fi y bloqueos: `wifi` (bloquear, desbloquear, limite, autorizar, quitar, desconectar, filtro, aprobar, rechazar), `bloqueo`, `desbloquear`. **Programado (rama `feat/network-ops-wifi-bloqueos`).** `filtro_ya` pasa a la etapa 4 (Navegación) y `prog_bloq_*` a la 5 (órdenes a PCs, nivel 3).
 3. VPN (`vpn_alta`, `vpn_baja`). **Programado (rama `feat/network-ops-vpn-alta-baja`).** Solo los cuatro grupos fijos y las tres casillas de IT para recibir la configuración.
-4. Navegación (`sitios`, `categoria`, `reglas`, `regla_nueva`, `regla_quitar`, `filtro_ya`).
+4. Navegación (`sitios`, `categoria`, `reglas`, `regla_nueva`, `regla_quitar`, `filtro_ya`). **Programado (rama `feat/network-ops-navegacion`).** Cambio de tipo en Red → Navegación; sitios y bloqueo en la tarjeta del equipo (Cable) y en la ficha (Infra y Equipos). Los campos de `sitios` y `reglas` salen del código del panel, sin muestra real todavía.
 5. Órdenes a PCs (`prog_bloq_*`, aislar, reiniciar, apagar, cerrar sesión, procesos, desinstalar, cuarentena, mensajes, `autorizacion_resolver`): confirmación visible, `x-rol`, las prueba Mauro.
 6. Configuración y Usuarios (solo administradores; Usuarios a confirmar con Mauro).
 

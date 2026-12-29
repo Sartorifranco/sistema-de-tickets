@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Lock, MessageSquare, Tag, Unlock, X } from 'lucide-react';
-import type { PanelEquipo } from './types';
+import EquipoNavegacion from './EquipoNavegacion';
+import type { InventarioItem, PanelEquipo } from './types';
 import { btnSecondary, KvDd, KvDt, KvList, muted, pillBase } from './ui';
 import {
+    equipoTieneSitios,
     formatFecha,
     latAd,
     latBl,
@@ -111,6 +113,8 @@ const HERRAMIENTAS: { icono: string; titulo: string; nivel: string; detalle: str
 
 interface Props {
     equipo: PanelEquipo;
+    /** Entrada del inventario de red; sin ella no se muestran sitios ni bloqueos. */
+    inv?: InventarioItem | null;
     onClose: () => void;
 }
 
@@ -131,8 +135,10 @@ const SaludFila: React.FC<{ label: string; lectura: { texto: string; tono: 'ok' 
     </>
 );
 
-const EquipoFicha: React.FC<Props> = ({ equipo: e, onClose }) => {
+const EquipoFicha: React.FC<Props> = ({ equipo: e, inv, onClose }) => {
     const [tab, setTab] = useState<FichaTab>('datos');
+    const ipSitios = inv ? inv.ip || e.ip : '';
+    const nombreSitios = inv ? inv.nombre || e.nombre || e.wazuh?.nombre || '' : '';
     const energia = textoEnergia(e.energia);
     const w = e.wazuh;
     const nombre = e.nombre || e.nombre_omada || 'Sin nombre';
@@ -269,6 +275,17 @@ const EquipoFicha: React.FC<Props> = ({ equipo: e, onClose }) => {
                                 </>
                             )}
                         </KvList>
+                    ) : null}
+
+                    {tab === 'datos' && inv && ipSitios && equipoTieneSitios(inv.tipo) ? (
+                        <div className="mt-5 space-y-3 border-t border-gray-100 pt-4">
+                            <EquipoNavegacion
+                                key={inv.mac || inv.id}
+                                mac={inv.mac}
+                                ip={ipSitios}
+                                nombre={nombreSitios}
+                            />
+                        </div>
                     ) : null}
 
                     {tab === 'salud' ? (

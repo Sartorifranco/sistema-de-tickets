@@ -710,6 +710,41 @@ export const NAV_CAT_LISTA = [
     'Otros',
 ];
 
+/** Tipos de sitio que admiten reglas (BLOQL del panel). */
+export const NAV_BLOQ_LISTA = [
+    'Redes sociales',
+    'Video y streaming',
+    'Música',
+    'Noticias',
+    'Compras',
+    'Bancos y pagos',
+    'Correo y mensajería',
+    'Inteligencia artificial',
+    'Desarrollo e IT',
+    'Gobierno',
+    'Juegos',
+    'Apuestas',
+    'Adultos',
+    'Publicidad y rastreo',
+    'Otros',
+];
+
+/** Tipos de equipo sin secciones de sitios (fEquipo del panel). */
+const TIPOS_SIN_SITIOS = new Set([
+    'switch',
+    'ap',
+    'router',
+    'telefono',
+    'camara',
+    'impresora',
+    'nvr',
+    'ilo',
+]);
+
+export function equipoTieneSitios(tipo: string | null | undefined): boolean {
+    return !TIPOS_SIN_SITIOS.has(String(tipo || ''));
+}
+
 export function navGrupo(c: string): string {
     return NAV_CAT_COLOR[c] ? c : NAV_RESTO;
 }

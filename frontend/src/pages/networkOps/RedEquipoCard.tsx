@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { toast } from 'react-toastify';
 import api from '../../config/axiosConfig';
+import EquipoNavegacion from './EquipoNavegacion';
 import HistorialConexiones from './HistorialConexiones';
 import type { InventarioItem, RedBuscarData, RedHistorialItem } from './types';
 import { btnSecondary, clCard, KvDd, KvDt, KvList, muted, pillBase, StatusDot } from './ui';
-import { extractErrorMessage, formatFecha, TIPOS } from './utils';
+import { equipoTieneSitios, extractErrorMessage, formatFecha, TIPOS } from './utils';
 
 interface Props {
     equipo: InventarioItem;
@@ -216,6 +217,10 @@ const RedEquipoCard: React.FC<Props> = ({
                         </div>
                     </div>
                 </details>
+
+                {equipoTieneSitios(e.tipo) ? (
+                    <EquipoNavegacion mac={e.mac} ip={e.ip} nombre={e.nombre} />
+                ) : null}
 
                 {pedirHistorial ? (
                     <div>

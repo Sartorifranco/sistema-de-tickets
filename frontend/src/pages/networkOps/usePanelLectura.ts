@@ -29,6 +29,18 @@ export async function leerPanelForzado<T>(accion: PanelLecturaAccion): Promise<T
     return next;
 }
 
+/** Devuelve la lectura guardada si sigue vigente; si no, la pide al panel. */
+export async function leerPanelConCache<T>(accion: PanelLecturaAccion, cacheMs: number): Promise<T> {
+    const hit = cacheVigente(accion, cacheMs);
+    if (hit) return hit.data as T;
+    return leerPanelForzado<T>(accion);
+}
+
+/** Descarta una lectura guardada para que la próxima vez se pida de nuevo. */
+export function invalidarPanelLectura(accion: PanelLecturaAccion): void {
+    cacheByAccion.delete(accion);
+}
+
 /**
  * Lectura del panel (POST /api/network-ops/acciones/lectura).
  * Cachea en memoria 60 s por acción para no repetir al cambiar de pestaña.

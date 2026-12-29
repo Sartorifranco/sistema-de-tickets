@@ -28,6 +28,7 @@ import {
     infraGrupo,
     type InfraFiltros,
     latRb,
+    normalizarMac,
     pillTonoClass,
 } from './utils';
 
@@ -344,7 +345,19 @@ const RedInfraView: React.FC<Props> = ({ inventario, onBack, refreshNonce }) => 
 
             <p className={noteFooter}>{ACTIONS_FOOTER}</p>
 
-            {ficha ? <EquipoFicha equipo={ficha} onClose={() => setFicha(null)} /> : null}
+            {ficha ? (
+                <EquipoFicha
+                    equipo={ficha}
+                    inv={
+                        ficha.mac
+                            ? inventario.find(
+                                  (x) => normalizarMac(x.mac) === normalizarMac(ficha.mac)
+                              )
+                            : null
+                    }
+                    onClose={() => setFicha(null)}
+                />
+            ) : null}
         </div>
     );
 };

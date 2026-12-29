@@ -570,6 +570,45 @@ export interface SitiosResumenData {
     sin_clasificar?: SitiosResumenSitio[];
 }
 
+/** Campos de la acción sitios, tomados de sitiosEquipo del panel. */
+export interface SitiosEquipoSitio {
+    sitio: string;
+    sub?: string[];
+    veces: number;
+    categoria: string;
+    programa?: string;
+    ultimo?: string;
+}
+
+export interface SitiosEquipoData {
+    sitios?: SitiosEquipoSitio[];
+    categorias?: { categoria: string; veces: number; pct: number }[];
+    usuarios?: { usuario: string }[];
+    total?: number;
+    agente?: string;
+}
+
+export type ReglaSitioTipo = 'categoria' | 'sitio';
+export type ReglaSitioAccion = 'bloquear' | 'permitir';
+
+/** Campos de la acción reglas, tomados de pintarReglas del panel. */
+export interface ReglaSitio {
+    id: number;
+    usuario?: string | null;
+    accion: string;
+    tipo: string;
+    valor: string;
+    nota?: string | null;
+    creado_por?: string;
+    fecha?: string;
+}
+
+export interface ReglasSitiosData {
+    reglas?: ReglaSitio[];
+    usuarios_pc?: string[];
+    ultima_consulta?: string | null;
+}
+
 /** Acciones de lectura del panel (POST /acciones/lectura). */
 export type PanelLecturaAccion =
     | 'equipos'

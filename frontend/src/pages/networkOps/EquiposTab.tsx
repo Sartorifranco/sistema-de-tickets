@@ -387,7 +387,13 @@ const EquiposTab: React.FC<Props> = ({
 
             <p className={noteFooter}>{ACTIONS_FOOTER}</p>
 
-            {ficha ? <EquipoFicha equipo={ficha} onClose={() => setFicha(null)} /> : null}
+            {ficha ? (
+                <EquipoFicha
+                    equipo={ficha}
+                    inv={invByMac.get(normalizarMac(ficha.mac))}
+                    onClose={() => setFicha(null)}
+                />
+            ) : null}
         </div>
     );
 };
