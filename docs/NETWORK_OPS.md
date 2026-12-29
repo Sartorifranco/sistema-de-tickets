@@ -141,6 +141,18 @@ Usan el campo `accion` (no `op`). **Silenciar no está disponible.** El ticket a
 - `POST /api/network-ops/acciones/desbloquear` `{ id, ip, agente, agente_id }` (orden al equipo) y `POST /api/network-ops/acciones/bloqueo` `{ id, ip, agente, notas? }` (marcar desbloqueado a mano). 15/min.
 - Confirmaciones con los textos del panel. Auditoría `network_ops_wifi_<op>`, `network_ops_desbloquear`, `network_ops_bloqueo` sin nombres libres ni notas.
 
+## VPN
+
+| Panel | Ruta tickets | Body navegador | Límite/min |
+|---|---|---|---|
+| `vpn_alta` | `POST /api/network-ops/acciones/vpn-alta` | `{ nombre, grupo, email, vence?, enviar_a, notas? }` | 5 |
+| `vpn_baja` | `POST /api/network-ops/acciones/vpn-baja` | `{ id, motivo? }` (hasta 200; vacío → `baja desde el panel`) | 5 |
+
+- `nombre` 2–80; `grupo`: `IT`, `Proveedor Salario`, `Proveedor Vientri` o `Personal Bacar`; `email` hasta 120; `vence` vacío o `YYYY-MM-DD` desde hoy (hora argentina); `notas` hasta 300.
+- `enviar_a` solo `admin@`, `sistemas.ti@` o `hardware.ti@bacarsa.com.ar`; otro valor: 400 `Destinatario no permitido`.
+- `vpn_alta` responde `{ ok, msg, data }` con solo `ip` y `para` en `data`; `vpn_baja` responde `{ ok, msg }`.
+- Auditoría `network_ops_vpn_alta` (grupo, enviar_a, vence, ip si vino, resultado) y `network_ops_vpn_baja` (id, resultado). Sin nombre, email, notas ni motivo.
+
 ## Avisos que abren tickets (etapa 2)
 
 

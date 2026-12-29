@@ -22,6 +22,8 @@ const {
     validateWifiAccion,
     validateDesbloquear,
     validateBloqueo,
+    validateVpnAlta,
+    validateVpnBaja,
     resolveNetworkOpsRol,
     getBaseUrl,
     getApiToken,
@@ -1354,6 +1356,165 @@ const postBloqueo = asyncHandler(async (req, res) => {
     }
 });
 
+/** Auditoría del alta VPN: sin nombre, email ni notas. */
+function auditVpnAltaDetalle(campos, resultado, ip) {
+    /** @type {Record<string, unknown>} */
+    const detalle = {
+        grupo: campos.grupo,
+        enviar_a: campos.enviar_a,
+        vence: campos.vence,
+        resultado,
+    };
+    if (typeof ip === 'string' && /^[0-9A-Fa-f.:/]{1,50}$/.test(ip)) detalle.ip = ip;
+    return detalle;
+}
+
+/**
+ * @desc    Crear un acceso VPN (acción vpn_alta en n8n)
+ * @route   POST /api/network-ops/acciones/vpn-alta
+ */
+const postVpnAlta = asyncHandler(async (req, res) => {
+    const altaCheck = validateVpnAlta(req.body);
+    if (!altaCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_VPN_ALTA',
+            message: altaCheck.message,
+        });
+    }
+
+    const { usuario, userId, username, userRole } = auditUser(req);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    const { campos } = altaCheck;
+
+    try {
+        const result = await runPanelAccion(
+            'vpn_alta',
+            campos,
+            usuario,
+            resolveNetworkOpsRol(req.user)
+        );
+        const data = result.data || {};
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_vpn_alta',
+            `Acceso VPN creado (${campos.grupo})`,
+            'network_ops',
+            null,
+            null,
+            auditVpnAltaDetalle(campos, 'ok', data.ip)
+        );
+
+        return res.status(200).json({
+            ok: true,
+            msg: result.msg || 'Listo',
+            data,
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_vpn_alta',
+            `Alta de acceso VPN (${campos.grupo}) falló (${errorCode})`,
+            'network_ops',
+            null,
+            null,
+            auditVpnAltaDetalle(campos, String(errorCode))
+        );
+
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al crear el acceso VPN.',
+        });
+    }
+});
+
+/**
+ * @desc    Dar de baja un acceso VPN (acción vpn_baja en n8n)
+ * @route   POST /api/network-ops/acciones/vpn-baja
+ */
+const postVpnBaja = asyncHandler(async (req, res) => {
+    const bajaCheck = validateVpnBaja(req.body);
+    if (!bajaCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_VPN_BAJA',
+            message: bajaCheck.message,
+        });
+    }
+
+    const { usuario, userId, username, userRole } = auditUser(req);
+    if (!usuario) {
+        return res.status(400).json({
+            ok: false,
+            error: 'USUARIO_MISSING',
+            message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    try {
+        const result = await runPanelAccion(
+            'vpn_baja',
+            { id: bajaCheck.id, motivo: bajaCheck.motivo },
+            usuario,
+            resolveNetworkOpsRol(req.user)
+        );
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_vpn_baja',
+            `Acceso VPN #${bajaCheck.id} dado de baja`,
+            'network_ops',
+            null,
+            null,
+            { id: bajaCheck.id, resultado: 'ok' }
+        );
+
+        return res.status(200).json({
+            ok: true,
+            msg: result.msg || 'Listo',
+        });
+    } catch (err) {
+        const status = err.statusCode || 502;
+        const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+
+        await logActivity(
+            userId,
+            username,
+            userRole,
+            'network_ops_vpn_baja',
+            `Baja de acceso VPN #${bajaCheck.id} falló (${errorCode})`,
+            'network_ops',
+            null,
+            null,
+            { id: bajaCheck.id, resultado: String(errorCode) }
+        );
+
+        return res.status(status).json({
+            ok: false,
+            error: errorCode,
+            message: err.message || 'Error al dar de baja el acceso VPN.',
+        });
+    }
+});
+
 module.exports = {
     getNetworkOpsAccess,
     getNetworkOpsResource,
@@ -1374,4 +1535,6 @@ module.exports = {
     postWifiAccion,
     postDesbloquear,
     postBloqueo,
+    postVpnAlta,
+    postVpnBaja,
 };

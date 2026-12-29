@@ -91,7 +91,7 @@ async function main() {
         }
         assert(isAllowedPanelAccion('wifi') === true, 'wifi permitida');
         assert(isAllowedPanelAccion('autorizacion_resolver') === false, 'autorizacion_resolver no permitida');
-        assert(isAllowedPanelAccion('vpn_alta') === false, 'vpn_alta no permitida');
+        assert(isAllowedPanelAccion('aislar') === false, 'aislar no permitida');
         assert(isAllowedPanelAccion('bloqueo') === true, 'bloqueo permitida');
         console.log('OK whitelist');
 
@@ -426,14 +426,15 @@ async function main() {
         }
         assert(nombrarVacio, 'nombrar vacío debe fallar');
 
-        let vpn = false;
+        let aislar = false;
         try {
-            await runPanelAccion('vpn_alta', { nombre: 'x' }, 'admin');
+            await runPanelAccion('aislar', { nombre: 'x' }, 'admin');
         } catch (err) {
-            vpn = true;
-            assert(err.statusCode === 400, 'vpn_alta 400');
+            aislar = true;
+            assert(err.statusCode === 400, 'aislar 400');
+            assert(err.code === 'INVALID_ACCION', 'aislar INVALID_ACCION');
         }
-        assert(vpn, 'vpn_alta sigue bloqueada');
+        assert(aislar, 'aislar sigue bloqueada');
         console.log('OK validaciones locales');
 
         section('x-rol');

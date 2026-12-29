@@ -303,7 +303,7 @@ const NetworkOpsPage: React.FC = () => {
                                     refreshNonce={refreshNonce}
                                 />
                             )}
-                            {tab === 'vpn' && <VpnTab resumen={resumen} />}
+                            {tab === 'vpn' && <VpnTab resumen={resumen} onRefresh={actualizar} />}
                             {tab === 'bloqueos' && (
                                 <BloqueosTab
                                     resumen={resumen}
