@@ -153,7 +153,7 @@ async function main() {
         ['archivos_pc', { ...PC, rid: RID }, 10, {}],
         ['lista_leer', { rid: RID }, 40, null],
         ['mensaje_pc_enviar', { ...PC, texto: TEXTO }, 15, {}],
-        ['mensaje_pc_leer', { agente_id: '007' }, 20, null],
+        ['mensajes_pc_leer', { agente_id: '007' }, 20, null],
         ['mensajes_cerrar', { ...PC }, 5, {}],
         ['mensajes_visto', { pc: PC.pc, visto: VISTO }, 20, null],
         ['instalados_pc', { agente_id: '007' }, 10, null],
@@ -255,7 +255,7 @@ async function main() {
                 assert(!valido(acc, { [campo]: n }), `${acc} nombre inválido ${n}`);
             }
         }
-        for (const acc of ['mensaje_pc_leer', 'instalados_pc', 'nombre_pc_guardar', 'nombre_pc_renombrar']) {
+        for (const acc of ['mensajes_pc_leer', 'instalados_pc', 'nombre_pc_guardar', 'nombre_pc_renombrar']) {
             for (const agente_id of ['000', '0', '', '1234567', 'abc', undefined, 7]) {
                 assert(!valido(acc, { agente_id }), `${acc} agente_id inválido ${agente_id}`);
             }
@@ -343,7 +343,7 @@ async function main() {
         assert(!valido('mensajes_visto', { pc: 'PC;x' }), 'visto pc inválida');
 
         assertEqual(
-            validateOrdenPc('mensaje_pc_leer', { agente_id: '007', pc: PC.pc, extra: 1 }).campos,
+            validateOrdenPc('mensajes_pc_leer', { agente_id: '007', pc: PC.pc, extra: 1 }).campos,
             { agente_id: '007' },
             'leer solo agente_id'
         );
@@ -473,7 +473,7 @@ async function main() {
         const datosLeer = { mensajes: [{ texto: TEXTO, de: 'IT', estado: 'enviado' }] };
         panel = { status: 200, body: { ok: true, code: 0, ...datosLeer } };
         assertEqual(
-            await runPanelAccion('mensaje_pc_leer', { agente_id: '007' }, 'admin'),
+            await runPanelAccion('mensajes_pc_leer', { agente_id: '007' }, 'admin'),
             { ok: true, data: datosLeer },
             'leer tal cual'
         );
@@ -588,7 +588,7 @@ async function main() {
         assert(auditoria.length === 0, 'instalados sin auditoría');
 
         panel = { status: 200, body: { ok: true, ...datosLeer } };
-        r = await llamar({ accion: 'mensaje_pc_leer', agente_id: '007' });
+        r = await llamar({ accion: 'mensajes_pc_leer', agente_id: '007' });
         assertEqual(r.body, { ok: true, data: datosLeer }, 'leer body');
         r = await llamar({ accion: 'mensajes_visto', pc: PC.pc, visto: VISTO });
         assertEqual(r.body, { ok: true, msg: 'Listo' }, 'visto body');

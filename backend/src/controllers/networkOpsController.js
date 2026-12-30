@@ -1666,7 +1666,7 @@ const ORDENES_PC_AUDITAR_VALOR = ['programas_pc', 'terminar_proceso_pc', 'reinic
 /** Lecturas de órdenes a PCs: no se auditan. */
 const ORDENES_PC_SIN_AUDITAR = Object.freeze([
     'lista_leer',
-    'mensaje_pc_leer',
+    'mensajes_pc_leer',
     'mensajes_visto',
     'instalados_pc',
     'analizar_programas',
