@@ -90,8 +90,8 @@ async function main() {
             assert(isAllowedPanelAccion(acc) === true, `${acc} permitida`);
         }
         assert(isAllowedPanelAccion('wifi') === true, 'wifi permitida');
-        assert(isAllowedPanelAccion('autorizacion_resolver') === false, 'autorizacion_resolver no permitida');
-        assert(isAllowedPanelAccion('prog_bloq_agregar') === false, 'prog_bloq_agregar no permitida');
+        assert(isAllowedPanelAccion('usuario_guardar') === false, 'usuario_guardar no permitida');
+        assert(isAllowedPanelAccion('cred_ver') === false, 'cred_ver no permitida');
         assert(isAllowedPanelAccion('bloqueo') === true, 'bloqueo permitida');
         console.log('OK whitelist');
 
@@ -428,13 +428,13 @@ async function main() {
 
         let bloqueada = false;
         try {
-            await runPanelAccion('prog_bloq_agregar', { nombre: 'x' }, 'admin');
+            await runPanelAccion('usuario_guardar', { nombre: 'x' }, 'admin');
         } catch (err) {
             bloqueada = true;
-            assert(err.statusCode === 400, 'prog_bloq_agregar 400');
-            assert(err.code === 'INVALID_ACCION', 'prog_bloq_agregar INVALID_ACCION');
+            assert(err.statusCode === 400, 'usuario_guardar 400');
+            assert(err.code === 'INVALID_ACCION', 'usuario_guardar INVALID_ACCION');
         }
-        assert(bloqueada, 'prog_bloq_agregar sigue bloqueada');
+        assert(bloqueada, 'usuario_guardar sigue bloqueada');
         console.log('OK validaciones locales');
 
         section('x-rol');

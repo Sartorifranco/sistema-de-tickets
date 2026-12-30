@@ -482,6 +482,18 @@ export interface AutorizacionesLeerData {
     filas?: AutorizacionFila[];
 }
 
+/** Fila de prog_bloq_leer. */
+export interface ProgBloqFila {
+    programa: string;
+    nota?: string;
+    creado_por?: string;
+    fecha?: string;
+}
+
+export interface ProgBloqLeerData {
+    filas?: ProgBloqFila[];
+}
+
 /** Respuesta de mapa_leer (datos: formato por confirmar). */
 export interface MapaLeer {
     datos?: string;

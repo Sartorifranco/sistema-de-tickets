@@ -84,7 +84,7 @@ async function main() {
             assert(ALLOWED_PANEL_ACCIONES.includes(acc), `${acc} en lista`);
             assert(isAllowedPanelAccion(acc) === true, `${acc} permitida`);
         }
-        assert(isAllowedPanelAccion('prog_bloq_agregar') === false, 'prog_bloq_agregar no permitida');
+        assert(isAllowedPanelAccion('usuario_guardar') === false, 'usuario_guardar no permitida');
         assert(isAllowedPanelAccion('tipo_crear') === false, 'tipo_crear no permitida');
         assert(WIFI_OPS.includes('bloquear') && WIFI_OPS.includes('rechazar'), 'ops wifi');
         assert(!WIFI_OPS.includes('codigo_nuevo'), 'codigo_nuevo no está en ops de esta ruta');

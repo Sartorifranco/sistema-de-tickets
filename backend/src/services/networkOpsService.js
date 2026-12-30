@@ -22,7 +22,7 @@ const PANEL_LECTURAS = Object.freeze([
     'nombres_pc_leer',
     'mensajes_resumen',
 ]);
-/** Órdenes a PCs (tandas A y B): van todas por `POST /acciones/orden-pc`. */
+/** Órdenes a PCs (tandas A, B y C): van todas por `POST /acciones/orden-pc`. */
 const ORDENES_PC = Object.freeze([
     'aislar',
     'reiniciar_pc',
@@ -51,6 +51,9 @@ const ORDENES_PC = Object.freeze([
     'reiniciar_proceso_pc',
     'nombre_pc_guardar',
     'nombre_pc_renombrar',
+    'prog_bloq_agregar',
+    'prog_bloq_quitar',
+    'autorizacion_resolver',
 ]);
 /** Órdenes cuya respuesta al navegador es `{ ok, data }` (el resto, `{ ok, msg }`). */
 const ORDENES_PC_CON_DATA = Object.freeze([
@@ -291,6 +294,9 @@ const PANEL_ACCION_RATE_LIMITS = Object.freeze({
     reiniciar_proceso_pc: 5,
     nombre_pc_guardar: 15,
     nombre_pc_renombrar: 5,
+    prog_bloq_agregar: 5,
+    prog_bloq_quitar: 5,
+    autorizacion_resolver: 15,
     equipos: 6,
     telefonos_leer: 20,
     incidentes_leer: 20,
@@ -1355,6 +1361,15 @@ const PROG_R_MAX = 400;
 const PROG_K_MAX = 200;
 const ANALIZAR_LISTA_MAX = 150;
 const EXPLICAR_TIPOS = Object.freeze(['abierto', 'instalado']);
+const PROG_BLOQ_RE = /^[A-Za-z0-9._ -]{1,80}$/;
+const MSG_PROG_EXE = 'Escribí el nombre del programa con .exe (ej: brave.exe).';
+const PROG_BLOQ_NOTA_MAX = 200;
+const AUT_CODIGO_RE = /^[A-Za-z0-9_-]{1,40}$/;
+const AUT_ESTADOS_RESOLVER = Object.freeze(['Ejecutada', 'Fallida', 'Rechazada']);
+const AUT_ESTADOS_NUEVO = Object.freeze(['Ejecutada', 'Fallida']);
+const AUT_ACCIONES = Object.freeze(['aislar', 'desaislar', 'apagar', 'cerrar_sesion']);
+const AUT_RESULTADO_MAX = 300;
+const AUT_MOTIVO_MAX = 200;
 
 /**
  * Campos que usa el panel en cada orden a una PC, además de agente_id y pc.
@@ -1430,6 +1445,9 @@ const ORDEN_PC_CAMPOS = new Map([
     ],
     ['nombre_pc_guardar', { nombre: true, estado: true }],
     ['nombre_pc_renombrar', { nombre: true, renombrar: true }],
+    ['prog_bloq_agregar', { progBloq: true }],
+    ['prog_bloq_quitar', { progBloq: true }],
+    ['autorizacion_resolver', { autorizacion: true }],
 ]);
 
 /** Base64 estándar con relleno, en su forma canónica (la que arma btoa). */
@@ -1541,6 +1559,95 @@ function validateSectorApellido(value, campo, required) {
 }
 
 /**
+ * Nombre de un programa a bloquear o desbloquear: 1–80 y termina en .exe.
+ * @param {unknown} programa
+ * @returns {{ ok: true, programa: string } | { ok: false, message: string }}
+ */
+function validateProgramaBloq(programa) {
+    if (typeof programa !== 'string') {
+        return { ok: false, message: MSG_PROG_EXE };
+    }
+    const t = programa.trim();
+    if (!t.toLowerCase().endsWith('.exe')) {
+        return { ok: false, message: MSG_PROG_EXE };
+    }
+    if (!PROG_BLOQ_RE.test(t)) {
+        return { ok: false, message: 'Nombre de programa inválido.' };
+    }
+    return { ok: true, programa: t };
+}
+
+/**
+ * Resolver una autorización existente o registrar una orden hecha desde el mapa.
+ * @param {object} src
+ * @returns {{ ok: true, campos: Record<string, unknown> } | { ok: false, message: string }}
+ */
+function validateAutorizacionResolver(src) {
+    if (src.nuevo === true) {
+        if (typeof src.estado !== 'string' || !AUT_ESTADOS_NUEVO.includes(src.estado)) {
+            return { ok: false, message: 'estado debe ser Ejecutada o Fallida.' };
+        }
+        if (typeof src.accion_pedida !== 'string' || !AUT_ACCIONES.includes(src.accion_pedida)) {
+            return { ok: false, message: 'accion_pedida inválida.' };
+        }
+        const agenteRaw = src.agente_id === undefined || src.agente_id === null ? '' : src.agente_id;
+        if (agenteRaw !== '') {
+            const agenteCheck = validateAgenteIdPc(agenteRaw);
+            if (!agenteCheck.ok) return agenteCheck;
+        }
+        const equipoCheck = validatePcNombre(src.equipo);
+        if (!equipoCheck.ok) return equipoCheck;
+        const motivoCheck = validateTextoCampo(src.motivo, {
+            campo: 'motivo',
+            max: AUT_MOTIVO_MAX,
+        });
+        if (!motivoCheck.ok) return motivoCheck;
+        const resultadoCheck = validateTextoCampo(src.resultado, {
+            campo: 'resultado',
+            max: AUT_RESULTADO_MAX,
+        });
+        if (!resultadoCheck.ok) return resultadoCheck;
+        const incidenteRaw = src.incidente === undefined || src.incidente === null ? '' : src.incidente;
+        if (typeof incidenteRaw !== 'string') {
+            return { ok: false, message: 'incidente inválido.' };
+        }
+        const incidente = incidenteRaw.trim();
+        if (incidente !== '' && !AUT_CODIGO_RE.test(incidente)) {
+            return { ok: false, message: 'incidente inválido.' };
+        }
+        return {
+            ok: true,
+            campos: {
+                nuevo: true,
+                estado: src.estado,
+                accion_pedida: src.accion_pedida,
+                agente_id: agenteRaw === '' ? '' : String(agenteRaw),
+                equipo: equipoCheck.pc,
+                motivo: motivoCheck.value,
+                resultado: resultadoCheck.value,
+                incidente,
+            },
+        };
+    }
+
+    if (typeof src.codigo !== 'string' || !AUT_CODIGO_RE.test(src.codigo)) {
+        return { ok: false, message: 'codigo inválido.' };
+    }
+    if (typeof src.estado !== 'string' || !AUT_ESTADOS_RESOLVER.includes(src.estado)) {
+        return { ok: false, message: 'estado debe ser Ejecutada, Fallida o Rechazada.' };
+    }
+    const resultadoCheck = validateTextoCampo(src.resultado, {
+        campo: 'resultado',
+        max: AUT_RESULTADO_MAX,
+    });
+    if (!resultadoCheck.ok) return resultadoCheck;
+    return {
+        ok: true,
+        campos: { codigo: src.codigo, estado: src.estado, resultado: resultadoCheck.value },
+    };
+}
+
+/**
  * Orden a una PC. Devuelve solo los campos que manda el panel para esa acción.
  * @param {string} accion
  * @param {object} payload
@@ -1552,6 +1659,21 @@ function validateOrdenPc(accion, payload) {
     const src = payload && typeof payload === 'object' ? payload : {};
     /** @type {Record<string, unknown>} */
     const campos = {};
+
+    if (accion === 'prog_bloq_agregar' || accion === 'prog_bloq_quitar') {
+        const progCheck = validateProgramaBloq(src.programa);
+        if (!progCheck.ok) return progCheck;
+        if (accion === 'prog_bloq_quitar') {
+            return { ok: true, campos: { programa: progCheck.programa } };
+        }
+        const notaCheck = validateTextoCampo(src.nota, { campo: 'nota', max: PROG_BLOQ_NOTA_MAX });
+        if (!notaCheck.ok) return notaCheck;
+        return { ok: true, campos: { programa: progCheck.programa, nota: notaCheck.value } };
+    }
+
+    if (accion === 'autorizacion_resolver') {
+        return validateAutorizacionResolver(src);
+    }
 
     if (accion === 'lista_leer') {
         if (typeof src.rid !== 'string' || !PC_RID_RE.test(src.rid)) {

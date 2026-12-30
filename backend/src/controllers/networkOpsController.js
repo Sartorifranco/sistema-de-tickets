@@ -1675,6 +1675,21 @@ const ORDENES_PC_SIN_AUDITAR = Object.freeze([
 
 /** Auditoría de una orden a una PC: sin texto del mensaje, motivo, apellido ni sector. */
 function auditoriaOrdenPc(accion, campos) {
+    if (accion === 'prog_bloq_agregar' || accion === 'prog_bloq_quitar') {
+        return {
+            texto: `Programas bloqueados: ${accion} ${campos.programa}`,
+            detalle: { programa: campos.programa },
+        };
+    }
+    if (accion === 'autorizacion_resolver') {
+        /** @type {Record<string, unknown>} */
+        const detalle = { estado: campos.estado };
+        if (campos.nuevo === true) detalle.nuevo = true;
+        else detalle.codigo = campos.codigo;
+        if (campos.accion_pedida !== undefined) detalle.accion_pedida = campos.accion_pedida;
+        if (campos.equipo !== undefined) detalle.equipo = campos.equipo;
+        return { texto: `Autorización: ${campos.estado}`, detalle };
+    }
     if (accion === 'nombre_pc_guardar' || accion === 'nombre_pc_renombrar') {
         /** @type {Record<string, unknown>} */
         const detalle = {

@@ -1,5 +1,5 @@
 /**
- * Tests de órdenes a PCs de Network Ops (tandas A y B).
+ * Tests de órdenes a PCs de Network Ops (tandas A, B y C).
  * Usa un servidor HTTP falso (como test-network-ops-navegacion.js).
  * Uso: npm run test:network-ops-ordenes-pc
  */
@@ -108,6 +108,21 @@ async function main() {
     const VISTO = '2026-12-30T14:05:00.000Z';
     const RUTA_PROG = 'C:/Users/u/AppData/app.exe';
     const LISTA_ANALIZAR = [{ n: 'chrome', f: 'Google', r: RUTA_PROG, k: 'chrome.exe' }];
+    const NOTA_BLOQ = 'nota privada de bloqueo';
+    const RESULTADO_AUT = 'resultado privado de autorizacion';
+    const MOTIVO_MAPA = 'Desde el mapa de equipos';
+    const PROG_BLOQ = { programa: 'brave.exe', nota: NOTA_BLOQ };
+    const AUT_RESOLVER = { codigo: 'AUTH-01', estado: 'Ejecutada', resultado: RESULTADO_AUT };
+    const AUT_NUEVO = {
+        nuevo: true,
+        estado: 'Ejecutada',
+        accion_pedida: 'aislar',
+        agente_id: '007',
+        equipo: 'PC-PRUEBA-01',
+        motivo: MOTIVO_MAPA,
+        resultado: 'Orden enviada',
+        incidente: 'INC-01',
+    };
 
     /** [accion, cuerpo exacto al panel, límite, auditoría extra] */
     const CASOS = [
@@ -181,6 +196,9 @@ async function main() {
             5,
             { agente_id: '007', nombre_actual: 'PC-PRUEBA-01', tipo: 'PC' },
         ],
+        ['prog_bloq_agregar', PROG_BLOQ, 5, { programa: 'brave.exe' }],
+        ['prog_bloq_quitar', { programa: 'brave.exe' }, 5, { programa: 'brave.exe' }],
+        ['autorizacion_resolver', AUT_RESOLVER, 15, { codigo: 'AUTH-01', estado: 'Ejecutada' }],
     ];
     const cuerpo = (acc) => CASOS.find(([a]) => a === acc)[1];
     const valido = (acc, cambios) => validateOrdenPc(acc, { ...cuerpo(acc), ...cambios }).ok === true;
@@ -214,7 +232,7 @@ async function main() {
             assert(isAllowedPanelAccion(acc) === true, `${acc} permitida`);
             assert(isPanelLectura(acc) === false, `${acc} no va por /acciones/lectura`);
         }
-        for (const acc of ['prog_bloq_agregar', 'autorizacion_resolver']) {
+        for (const acc of ['usuario_guardar', 'cred_ver']) {
             assert(isAllowedPanelAccion(acc) === false, `${acc} no permitida`);
         }
         for (const acc of ORDENES_PC_CON_DATA) {
@@ -370,6 +388,51 @@ async function main() {
         assert(!valido('nombre_pc_renombrar', { sector: '' }), 'renombrar sin sector');
         assert(!valido('nombre_pc_renombrar', { apellido: '  ' }), 'renombrar sin apellido');
         assert(valido('nombre_pc_renombrar', { tipo: 'NTB' }), 'renombrar NTB');
+
+        assert(valido('prog_bloq_agregar', { programa: 'BRAVE.EXE' }), 'programa mayúsculas');
+        assert(valido('prog_bloq_agregar', { programa: 'a'.repeat(76) + '.exe' }), 'programa 80');
+        assert(valido('prog_bloq_agregar', { nota: '' }), 'nota vacía');
+        assert(valido('prog_bloq_agregar', { nota: 'a'.repeat(200) }), 'nota 200');
+        assert(!valido('prog_bloq_agregar', { nota: 'a'.repeat(201) }), 'nota 201');
+        assert(!valido('prog_bloq_agregar', { nota: 'a\u0001b' }), 'nota control');
+        const sinExe = validateOrdenPc('prog_bloq_agregar', { programa: 'brave' });
+        assert(sinExe.ok === false && sinExe.message === 'Escribí el nombre del programa con .exe (ej: brave.exe).', 'falta .exe');
+        for (const programa of ['', 'brave.exe.exe.exe' + 'x'.repeat(80), 'brave;.exe', 'C:\\x.exe', undefined, 5]) {
+            assert(!valido('prog_bloq_agregar', { programa }), `programa inválido ${programa}`);
+        }
+        assert(valido('prog_bloq_quitar', { programa: 'brave.exe' }), 'quitar');
+        assert(!valido('prog_bloq_quitar', { programa: 'brave' }), 'quitar sin exe');
+
+        assert(valido('autorizacion_resolver', { estado: 'Fallida' }), 'fallida');
+        assert(valido('autorizacion_resolver', { estado: 'Rechazada' }), 'rechazada');
+        for (const codigo of ['', 'a'.repeat(41), 'AUTH 01', 'AUTH/01', undefined, 5]) {
+            assert(!valido('autorizacion_resolver', { codigo }), `codigo inválido ${codigo}`);
+        }
+        for (const estado of ['Pendiente', 'ejecutada', '', undefined]) {
+            assert(!valido('autorizacion_resolver', { estado }), `estado inválido ${estado}`);
+        }
+        assert(valido('autorizacion_resolver', { resultado: 'a'.repeat(300) }), 'resultado 300');
+        assert(!valido('autorizacion_resolver', { resultado: 'a'.repeat(301) }), 'resultado 301');
+        assert(validateOrdenPc('autorizacion_resolver', AUT_NUEVO).ok === true, 'nuevo válido');
+        assert(validateOrdenPc('autorizacion_resolver', { ...AUT_NUEVO, agente_id: '' }).ok === true, 'nuevo sin agente');
+        assert(validateOrdenPc('autorizacion_resolver', { ...AUT_NUEVO, incidente: '' }).ok === true, 'nuevo sin incidente');
+        assert(validateOrdenPc('autorizacion_resolver', { ...AUT_NUEVO, estado: 'Fallida' }).ok === true, 'nuevo fallida');
+        assert(validateOrdenPc('autorizacion_resolver', { ...AUT_NUEVO, estado: 'Rechazada' }).ok === false, 'nuevo no rechaza');
+        assert(validateOrdenPc('autorizacion_resolver', { ...AUT_NUEVO, accion_pedida: 'reiniciar' }).ok === false, 'accion rara');
+        assert(validateOrdenPc('autorizacion_resolver', { ...AUT_NUEVO, agente_id: '000' }).ok === false, 'agente 000');
+        assert(validateOrdenPc('autorizacion_resolver', { ...AUT_NUEVO, equipo: 'PC;x' }).ok === false, 'equipo raro');
+        assert(validateOrdenPc('autorizacion_resolver', { ...AUT_NUEVO, motivo: 'a'.repeat(201) }).ok === false, 'motivo 201');
+        assert(validateOrdenPc('autorizacion_resolver', { ...AUT_NUEVO, incidente: 'INC 01' }).ok === false, 'incidente raro');
+        assertEqual(
+            validateOrdenPc('autorizacion_resolver', { ...AUT_NUEVO, extra: 1, codigo: 'X' }).campos,
+            AUT_NUEVO,
+            'nuevo descarta extras'
+        );
+        assertEqual(
+            validateOrdenPc('prog_bloq_agregar', { ...PROG_BLOQ, extra: 1, agente_id: '007' }).campos,
+            PROG_BLOQ,
+            'agregar descarta extras'
+        );
         console.log('OK validaciones');
 
         section('Cuerpos al panel y respuestas');
@@ -377,7 +440,7 @@ async function main() {
         for (const [acc, body] of CASOS) {
             resetActionRateLimitForTests();
             panel = { status: 200, body: { ok: true, code: 0 } };
-            const r = await runPanelAccion(acc, { ...body, ...EXTRA, accion: 'prog_bloq_agregar' }, 'admin');
+            const r = await runPanelAccion(acc, { ...body, ...EXTRA, accion: 'usuario_guardar' }, 'admin');
             assertEqual(panel.lastReq.body, { accion: acc, ...body }, `cuerpo ${acc}`);
             assert(panel.lastReq.method === 'POST' && panel.lastReq.url === '/accion', 'POST /accion');
             assert(panel.lastReq.headers['x-usuario'] === 'admin', 'x-usuario');
@@ -399,6 +462,8 @@ async function main() {
         assertEqual(panel.lastReq.body, { accion: 'cancelar_reinicio_pc', ...PC }, 'campos ajenos no viajan');
         await runPanelAccion('aislar', { ...AISLAR, modo: 'desaislar', motivo: '' }, 'admin');
         assertEqual(panel.lastReq.body, { accion: 'aislar', ...AISLAR, modo: 'desaislar', motivo: '' }, 'desaislar');
+        await runPanelAccion('autorizacion_resolver', { ...AUT_NUEVO, extra: 1, codigo: 'NO' }, 'admin');
+        assertEqual(panel.lastReq.body, { accion: 'autorizacion_resolver', ...AUT_NUEVO }, 'nuevo al panel');
 
         const datosLista = { listo: true, lista: [{ n: 'chrome', c: 3, mb: 512, p: false }] };
         for (const datos of [datosLista, { listo: false, lista: null }]) {
@@ -484,7 +549,7 @@ async function main() {
 
         resetActionRateLimitForTests();
         panel = { status: 200, body: { ok: true } };
-        for (const accion of ['prog_bloq_agregar', 'filtro_ya', 'equipos', 'toString', ['aislar'], undefined]) {
+        for (const accion of ['usuario_guardar', 'filtro_ya', 'equipos', 'toString', ['aislar'], undefined]) {
             const r = await llamar({ ...PC, agente: PC.pc, accion });
             assert(r.status === 400 && r.body.error === 'INVALID_ACCION', `ruta rechaza ${accion}`);
         }
@@ -549,14 +614,14 @@ async function main() {
         for (const [acc, body, , extra] of CASOS) {
             if (extra === null) continue;
             const req = { accion: acc, ...body };
-            const detalleOk =
-                acc === 'nombre_pc_guardar' || acc === 'nombre_pc_renombrar'
-                    ? { ...extra, resultado: 'ok' }
-                    : { ...PC, ...extra, resultado: 'ok' };
-            const detalleFail =
-                acc === 'nombre_pc_guardar' || acc === 'nombre_pc_renombrar'
-                    ? { ...extra, resultado: '403' }
-                    : { ...PC, ...extra, resultado: '403' };
+            const sinPc =
+                acc === 'nombre_pc_guardar' ||
+                acc === 'nombre_pc_renombrar' ||
+                acc === 'prog_bloq_agregar' ||
+                acc === 'prog_bloq_quitar' ||
+                acc === 'autorizacion_resolver';
+            const detalleOk = sinPc ? { ...extra, resultado: 'ok' } : { ...PC, ...extra, resultado: 'ok' };
+            const detalleFail = sinPc ? { ...extra, resultado: '403' } : { ...PC, ...extra, resultado: '403' };
             panel = {
                 status: 200,
                 body: acc === 'nombre_pc_guardar' ? { ok: true, nombre_nuevo: 'PC-IT-X', estado: 'listo' } : { ok: true },
@@ -586,6 +651,22 @@ async function main() {
         r = await llamar({ accion: 'lista_leer', rid: RID });
         assert(r.status === 502 && !r.body.message.includes('privado'), 'no reenvía cuerpo crudo');
 
+        resetActionRateLimitForTests();
+        panel = { status: 200, body: { ok: true } };
+        await llamar({ accion: 'autorizacion_resolver', ...AUT_NUEVO }, supervisor);
+        const aNuevo = auditoria[auditoria.length - 1];
+        assertEqual(
+            aNuevo.detalle,
+            {
+                nuevo: true,
+                estado: 'Ejecutada',
+                accion_pedida: 'aislar',
+                equipo: 'PC-PRUEBA-01',
+                resultado: 'ok',
+            },
+            'auditoría nuevo'
+        );
+
         const todo = todoRol + auditoria.map((a) => a.todo).join('\n');
         for (const privado of [
             TEXTO,
@@ -599,6 +680,10 @@ async function main() {
             APELLIDO,
             RUTA_PROG,
             PROG_B64,
+            NOTA_BLOQ,
+            RESULTADO_AUT,
+            MOTIVO_MAPA,
+            'Orden enviada',
         ]) {
             assert(!todo.includes(privado), 'auditoría sin datos personales ni secretos');
         }
