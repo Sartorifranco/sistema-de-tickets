@@ -15,6 +15,7 @@ const {
     getMyNotificationPreferences,
     updateMyNotificationPreferences,
 } = require('../controllers/userController');
+const { resetUserMfa } = require('../controllers/mfaController');
 const { authenticateToken, authorizeAccess } = require('../middleware/authMiddleware');
 const { PERMISSION_KEYS: P } = require('../constants/permissions');
 
@@ -53,6 +54,7 @@ router.put(
     authorizeAccess(['admin'], { adminPermissions: [P.USERS_RESET_PASSWORD] }),
     adminResetPassword
 );
+router.post('/:id/mfa/reset', resetUserMfa);
 router.get(
     '/:id/active-tickets',
     authorizeAccess(['admin', 'agent'], { adminPermissions: [P.TICKETS_VIEW] }),

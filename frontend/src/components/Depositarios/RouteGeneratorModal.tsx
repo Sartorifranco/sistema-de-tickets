@@ -1,10 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { Depositario, MaintenanceTask, User } from '../../types';
-import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import api from '../../config/axiosConfig';
 import { toast } from 'react-toastify';
+import {
+    createBrandedPdf,
+    brandedTable,
+    afterTable,
+    drawSectionTitle,
+    drawKpiRow,
+    finalizePdf,
+    PDF_LAYOUT,
+} from '../../utils/pdfBrand';
 import {
     RoadRoute,
     RouteSheetStop,
@@ -748,43 +756,68 @@ const RouteGeneratorModal: React.FC<Props> = ({ depositarios, onClose, onMainten
         }
     };
 
-    const downloadPDF = () => {
-        const doc = new jsPDF();
+    const downloadPDF = async () => {
         const today = new Date().toLocaleDateString('es-AR');
-        doc.setFillColor(30, 41, 59);
-        doc.rect(0, 0, 210, 42, 'F');
-        doc.setTextColor(255, 255, 255);
-        doc.setFontSize(20);
-        doc.text('HOJA DE RUTA - BACAR', 14, 16);
-        doc.setFontSize(11);
-        doc.text(`Fecha: ${today} | ID: #${routeId || 'Borrador'} | Salida ${startTime}`, 14, 26);
-        doc.text(
-            `${formatDuration(sheet.totalMin)} · ${sheet.distanceKm.toFixed(1)} km · Regreso ${sheet.backAtBase} · ${unitCount} equipos`,
-            14,
-            34,
-        );
-        doc.setTextColor(30, 41, 59);
+        const subtitle = `Fecha: ${today} | ID: #${routeId || 'Borrador'} | Salida ${startTime}`;
+        const generatedBy =
+            [user?.first_name, user?.last_name].filter(Boolean).join(' ').trim() || user?.username;
 
-        autoTable(doc, {
-            startY: 48,
-            head: [['#', 'Llegada', 'Ubicación', 'Equipos', 'Tiempo']],
-            body: sheet.stops.map((stop, index) => [
-                index + 1,
-                stop.arrivalLabel,
-                stop.companyName,
-                stop.items.map((item) => {
-                    const delay = item.never ? 'sin mantenimiento' : item.overdue > 0 ? `${item.overdue} días de atraso` : 'en plazo';
-                    const fail = item.tickets > 0 ? ' · FALLA' : '';
-                    const done = item.done ? ' · HECHO' : '';
-                    return `• ${item.alias} (${item.daysLabel}, ${delay}${fail}${done})`;
-                }).join('\n'),
-                `${Math.round(stop.travelMin)} min viaje + ${stop.serviceMin} min trabajo`,
-            ]),
-            theme: 'striped',
-            styles: { fontSize: 9, cellPadding: 2 },
-            headStyles: { fillColor: [30, 41, 59] },
+        const doc = await createBrandedPdf({
+            title: 'HOJA DE RUTA - BACAR',
+            subtitle,
         });
-        doc.save(`Ruta_BACAR_${today.replace(/\//g, '-')}.pdf`);
+        let y = PDF_LAYOUT.contentTop;
+
+        y = drawKpiRow(
+            doc,
+            [
+                { label: 'Duración', value: formatDuration(sheet.totalMin) },
+                { label: 'Distancia', value: `${sheet.distanceKm.toFixed(1)} km` },
+                { label: 'Equipos', value: unitCount },
+                { label: 'Paradas', value: sheet.stops.length },
+                { label: 'Regreso', value: sheet.backAtBase },
+            ],
+            y
+        );
+
+        y = drawSectionTitle(doc, 'Paradas de la ruta', y);
+        autoTable(
+            doc,
+            brandedTable({
+                startY: y,
+                head: [['#', 'Llegada', 'Ubicación', 'Equipos', 'Tiempo']],
+                body: sheet.stops.map((stop, index) => [
+                    String(index + 1),
+                    stop.arrivalLabel,
+                    stop.companyName,
+                    stop.items
+                        .map((item) => {
+                            const delay = item.never
+                                ? 'sin mantenimiento'
+                                : item.overdue > 0
+                                  ? `${item.overdue} días de atraso`
+                                  : 'en plazo';
+                            const fail = item.tickets > 0 ? ' · FALLA' : '';
+                            const done = item.done ? ' · HECHO' : '';
+                            return `- ${item.alias} (${item.daysLabel}, ${delay}${fail}${done})`;
+                        })
+                        .join('\n'),
+                    `${Math.round(stop.travelMin)} min viaje + ${stop.serviceMin} min trabajo`,
+                ]),
+                columnStyles: {
+                    0: {halign: 'right' },
+                    4: {halign: 'right' },
+                },
+                styles: { fontSize: 9, cellPadding: 2 },
+            })
+        );
+        afterTable(doc);
+
+        finalizePdf(
+            doc,
+            `Ruta_BACAR_${today.replace(/\//g, '-')}.pdf`,
+            generatedBy ? { generatedBy } : {}
+        );
     };
 
     const pickerUnits = useMemo(() => catalog.map((dep) => {

@@ -1,7 +1,7 @@
 // frontend/src/components/Notifications/ToastContainer.tsx
 import React, { useEffect } from 'react';
 import ReactDOM from 'react-dom';
-import { Toast, ToastNotificationType } from '../../types'; // Importar Toast directamente
+import { Toast } from '../../types'; // Importar Toast directamente
 
 interface ToastContainerProps {
     toasts: Toast[]; // Ahora usa la interfaz Toast

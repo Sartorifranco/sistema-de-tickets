@@ -60,7 +60,6 @@ export function getDefaultPathForUser(user: User): string {
             { permission: P.TICKETS_VIEW, path: '/agent/tickets' },
             { permission: P.DEPOSITARIOS_VIEW, path: '/agent/depositarios' },
             { permission: P.TREASURY_MACHINES_VIEW, path: '/agent/tesoreria-maquinas' },
-            { permission: P.MONITORING_EQUIPOS, path: '/agent/equipos' },
             { permission: P.REPORTS_VIEW, path: '/reports' },
         ];
         const match = candidates.find((c) => hasPermission(user, c.permission));

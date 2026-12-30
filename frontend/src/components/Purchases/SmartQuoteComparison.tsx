@@ -214,6 +214,7 @@ const SmartQuoteComparison: React.FC<SmartQuoteComparisonProps> = ({
             rec[i] = { quoteId: best.q.id, reasons };
         }
         return rec;
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- getLowestPriceForItem se recrea en cada render; agregarla recalcularía siempre
     }, [items.length, submittedQuotes]);
 
     const allItemsHaveSelection = items.every((_, i) => selectedByItem[i] != null);

@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Cómo cargar un ticket - Bacar IT</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1280px; height: 720px; overflow: hidden; background: #F2F3F5; }
+  body { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1F2328; }
+  #stage { position: relative; width: 1280px; height: 720px; overflow: hidden;
+    background: radial-gradient(circle at 15% 0%, #ffffff 0%, #F2F3F5 55%, #E9EBEE 100%); }
+  .abs { position: absolute; }
+  .red { color: #DC0634; }
+
+  /* ---------- Intro / outro ---------- */
+  .full { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #intro { background: #fff; }
+  #intro .band { position: absolute; left: 0; right: 0; bottom: 0; height: 14px; background: linear-gradient(90deg, #DC0634, #A80428); }
+  #intro img { height: 84px; margin-bottom: 34px; }
+  #intro h1 { font-size: 64px; font-weight: 800; letter-spacing: -1px; }
+  #intro p { font-size: 26px; color: #5F6670; margin-top: 14px; }
+  #intro .chips { display: flex; gap: 14px; margin-top: 34px; }
+  .chip { background: #FFF0F3; color: #A80428; border: 1px solid #F7D3DB; border-radius: 999px; padding: 9px 20px; font-size: 19px; font-weight: 600; }
+
+  #outro { background: linear-gradient(135deg, #DC0634 0%, #A80428 100%); color: #fff; }
+  #outro .logo { background: #fff; border-radius: 18px; padding: 16px 26px; margin-bottom: 36px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+  #outro .logo img { height: 56px; display: block; }
+  #outro h2 { font-size: 50px; font-weight: 800; text-align: center; line-height: 1.15; }
+  #outro p { font-size: 24px; color: #FFE3E9; margin-top: 16px; }
+  #outro .url { margin-top: 30px; background: #fff; color: #DC0634; font-weight: 800; font-size: 34px; padding: 14px 34px; border-radius: 14px; }
+  #outro .firma { margin-top: 34px; font-size: 20px; font-weight: 700; letter-spacing: .5px; color: #fff; opacity: .95; }
+
+  /* ---------- Navegador ---------- */
+  #browser { left: 110px; top: 26px; width: 1060px; height: 556px; background: #fff; border-radius: 14px;
+    box-shadow: 0 18px 50px rgba(20,25,35,.16), 0 2px 6px rgba(20,25,35,.08); overflow: hidden; }
+  #bar { height: 46px; background: #F1F2F4; border-bottom: 1px solid #E2E4E8; display: flex; align-items: center; padding: 0 16px; gap: 8px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; }
+  #url { margin-left: 18px; flex: 1; height: 30px; background: #fff; border: 1px solid #DADDE2; border-radius: 8px; display: flex; align-items: center; padding: 0 12px; font-size: 15px; color: #1F2328; }
+  #url .lock { color: #1A7F37; margin-right: 8px; font-size: 13px; }
+  #viewport { position: absolute; top: 46px; left: 0; right: 0; bottom: 0; background: #F6F7F9; overflow: hidden; }
+  .screen { position: absolute; inset: 0; }
+
+  /* Login */
+  #login { display: flex; align-items: center; justify-content: center; background: linear-gradient(160deg, #FFF5F7 0%, #F6F7F9 60%); }
+  .card { background: #fff; border-radius: 18px; box-shadow: 0 8px 30px rgba(0,0,0,.08); border: 1px solid #ECEDEF; }
+  #loginCard { width: 400px; padding: 30px 34px; }
+  #loginCard img { height: 40px; display: block; margin: 0 auto 8px; }
+  #loginCard h3 { text-align: center; font-size: 20px; margin-bottom: 20px; }
+  .lbl { font-size: 13px; font-weight: 600; color: #3A3F45; margin-bottom: 5px; }
+  .inp { height: 40px; border: 1.5px solid #D6D9DE; border-radius: 10px; padding: 0 12px; display: flex; align-items: center; font-size: 15px; background: #fff; transition: none; white-space: nowrap; overflow: hidden; }
+  .inp.ph { color: #9AA0A8; }
+  .inp.focus { border-color: #DC0634; box-shadow: 0 0 0 3px rgba(220,6,52,.15); }
+  .forgot { text-align: right; font-size: 13px; color: #DC0634; font-weight: 600; margin: 8px 0 18px; padding: 2px 4px; border-radius: 6px; display: inline-block; float: right; }
+  .btn { background: #DC0634; color: #fff; font-weight: 700; border-radius: 10px; text-align: center; font-size: 15px; }
+  #btnIngresar { clear: both; height: 42px; line-height: 42px; }
+
+  /* App */
+  #app { display: flex; }
+  #side { width: 210px; background: #fff; border-right: 1px solid #ECEDEF; padding: 18px 14px; }
+  #side img { height: 30px; margin: 2px 6px 22px; display: block; }
+  .nav { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; font-size: 15px; color: #3A3F45; margin-bottom: 4px; font-weight: 500; }
+  .nav .ic { width: 18px; text-align: center; }
+  .nav.on { background: #FFF0F3; color: #DC0634; font-weight: 700; }
+  #main { flex: 1; padding: 26px 30px; position: relative; }
+  #main h2 { font-size: 26px; font-weight: 800; }
+  #main .sub { color: #5F6670; font-size: 14px; margin-top: 4px; }
+  #pgInicio, #pgTickets { position: absolute; left: 30px; right: 30px; top: 26px; }
+  #btnCrear { position: absolute; right: 0; top: 2px; padding: 11px 18px; font-size: 15px; border-radius: 10px; box-shadow: 0 4px 12px rgba(220,6,52,.25); }
+  #lista { margin-top: 24px; }
+  .row { background: #fff; border: 1px solid #ECEDEF; border-radius: 12px; padding: 14px 18px; display: flex; align-items: center; gap: 16px; margin-bottom: 10px; font-size: 15px; }
+  .row .num { color: #8A9099; font-weight: 700; width: 64px; }
+  .row .tit { flex: 1; font-weight: 600; }
+  .row .fecha { color: #8A9099; font-size: 13px; width: 90px; text-align: right; }
+  .badge { font-size: 13px; font-weight: 700; padding: 5px 12px; border-radius: 999px; min-width: 104px; text-align: center; }
+  .b-abierto { background: #E7F0FF; color: #1D4ED8; }
+  .b-prog { background: #FFF4DB; color: #9A6700; }
+  .b-res { background: #E3F6E8; color: #1A7F37; }
+  .b-cerr { background: #EEF0F2; color: #5F6670; }
+  #rowNuevo { border-color: #F7D3DB; box-shadow: 0 0 0 3px rgba(220,6,52,.10); }
+
+  /* Modal */
+  #dim { background: rgba(20,25,35,.45); }
+  #modal { left: 170px; top: 14px; width: 720px; padding: 18px 26px 18px; }
+  #modal h3 { font-size: 21px; font-weight: 800; margin-bottom: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+  .fld { margin-bottom: 0; }
+  .fld .inp { height: 36px; font-size: 14px; }
+  .sel { justify-content: space-between; }
+  .sel::after { content: '▾'; color: #8A9099; font-size: 13px; margin-left: 8px; }
+  #fDesc { height: 62px; align-items: flex-start; padding-top: 8px; white-space: normal; line-height: 1.4; }
+  #fAdj { border-style: dashed; justify-content: flex-start; gap: 10px; color: #5F6670; }
+  .file { background: #FFF0F3; color: #A80428; border-radius: 8px; padding: 3px 10px; font-size: 13px; font-weight: 600; }
+  #modalBtns { display: flex; justify-content: flex-end; gap: 12px; margin-top: 14px; }
+  .btn2 { border: 1.5px solid #D6D9DE; border-radius: 10px; padding: 9px 18px; font-size: 14px; font-weight: 600; color: #3A3F45; background: #fff; }
+  #btnGuardar { padding: 10px 20px; }
+
+  /* Toast */
+  #toast { right: 26px; top: 20px; background: #fff; border-left: 5px solid #1A7F37; border-radius: 10px; padding: 13px 18px; font-size: 15px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.14); display: flex; gap: 10px; align-items: center; }
+  #toast .ok { background: #1A7F37; color: #fff; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+
+  /* Comentario del técnico */
+  #bubble { left: 470px; top: 330px; width: 460px; padding: 14px 18px; font-size: 15px; }
+  #bubble .who { font-size: 12px; font-weight: 700; color: #8A9099; margin-bottom: 4px; }
+
+  /* ---------- Subtítulo ---------- */
+  #caption { left: 110px; top: 604px; width: 1060px; height: 92px; background: #fff; border-radius: 16px; display: flex; align-items: center; gap: 20px; padding: 0 26px;
+    box-shadow: 0 8px 26px rgba(20,25,35,.10); border: 1px solid #ECEDEF; }
+  #step { min-width: 54px; height: 54px; border-radius: 14px; background: linear-gradient(135deg, #DC0634, #A80428); color: #fff; font-weight: 800; font-size: 28px; display: flex; align-items: center; justify-content: center; }
+  #capText { font-size: 27px; font-weight: 700; line-height: 1.2; }
+  #capSub { font-size: 17px; color: #5F6670; margin-top: 3px; font-weight: 500; }
+
+  /* ---------- Cursor ---------- */
+  #cursor { width: 28px; height: 28px; z-index: 50; pointer-events: none; }
+  #ripple { width: 46px; height: 46px; border-radius: 50%; border: 3px solid #DC0634; z-index: 49; }
+  #ring { border: 3px solid #DC0634; border-radius: 12px; z-index: 40; box-shadow: 0 0 0 6px rgba(220,6,52,.15); }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- Navegador -->
+  <div id="browser" class="abs">
+    <div id="bar">
+      <div class="dot" style="background:#FF5F57"></div><div class="dot" style="background:#FEBC2E"></div><div class="dot" style="background:#28C840"></div>
+      <div id="url"><span class="lock">🔒</span><span id="urlText"></span></div>
+    </div>
+    <div id="viewport">
+      <div id="blank" class="screen" style="background:#fff"></div>
+
+      <div id="login" class="screen">
+        <div id="loginCard" class="card">
+          <img src="logo.png" alt="">
+          <h3>Sistema de Tickets</h3>
+          <div class="lbl">Correo electrónico</div>
+          <div id="fEmail" class="inp ph" style="margin-bottom:14px"></div>
+          <div class="lbl">Contraseña</div>
+          <div id="fPass" class="inp ph"></div>
+          <div id="forgot" class="forgot">¿Olvidaste tu contraseña?</div>
+          <div id="btnIngresar" class="btn">Ingresar</div>
+        </div>
+      </div>
+
+      <div id="app" class="screen">
+        <div id="side">
+          <img src="logo.png" alt="">
+          <div id="navInicio" class="nav on"><span class="ic">🏠</span>Inicio</div>
+          <div id="navTickets" class="nav"><span class="ic">🎫</span>Mis Tickets</div>
+          <div class="nav"><span class="ic">🔔</span>Notificaciones</div>
+          <div class="nav"><span class="ic">👤</span>Mi perfil</div>
+        </div>
+        <div id="main">
+          <div id="pgInicio">
+            <h2>¡Hola, Juan!</h2>
+            <div class="sub">Acá ves lo que sigue abierto. El historial completo está en Mis Tickets.</div>
+            <div class="row" style="margin-top:24px"><span class="num">#1488</span><span class="tit">Acceso a carpeta compartida de Compras</span><span class="badge b-prog">En Progreso</span></div>
+          </div>
+          <div id="pgTickets">
+            <h2>Mis Tickets</h2>
+            <div class="sub">Todos tus pedidos y su estado.</div>
+            <div id="btnCrear" class="btn">＋ Crear Nuevo Ticket</div>
+            <div id="lista">
+              <div id="rowNuevo" class="row"><span class="num">#1532</span><span class="tit">La impresora de Administración no imprime</span><span class="fecha">Hoy</span><span id="badgeNuevo" class="badge b-abierto">Abierto</span></div>
+              <div class="row"><span class="num">#1488</span><span class="tit">Acceso a carpeta compartida de Compras</span><span class="fecha">12/12</span><span class="badge b-prog">En Progreso</span></div>
+              <div class="row"><span class="num">#1431</span><span class="tit">Instalar programa de facturación</span><span class="fecha">03/12</span><span class="badge b-cerr">Cerrado</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="dim" class="screen"></div>
+      <div id="modal" class="abs card">
+        <h3>Crear Nuevo Ticket</h3>
+        <div class="fld" style="margin-bottom:10px"><div class="lbl">Asunto / Título</div><div id="fTitulo" class="inp ph"></div></div>
+        <div class="grid2">
+          <div class="fld"><div class="lbl">Departamento</div><div id="fDepto" class="inp sel ph"></div></div>
+          <div class="fld"><div class="lbl">Categoría del problema</div><div id="fCat" class="inp sel ph"></div></div>
+          <div class="fld"><div class="lbl">Problema específico</div><div id="fProb" class="inp sel ph"></div></div>
+          <div class="fld"><div class="lbl">Prioridad</div><div id="fPrio" class="inp sel ph"></div></div>
+        </div>
+        <div class="fld" style="margin-top:10px"><div class="lbl">Descripción</div><div id="fDesc" class="inp ph"></div></div>
+        <div class="fld" style="margin-top:10px"><div class="lbl">Adjuntar archivos</div><div id="fAdj" class="inp">📎 <span id="adjTxt">Elegí una foto o captura</span></div></div>
+        <div id="modalBtns"><div class="btn2">Cancelar</div><div id="btnGuardar" class="btn">Guardar ticket</div></div>
+      </div>
+
+      <div id="toast" class="abs"><span class="ok">✓</span>Ticket #1532 creado con éxito</div>
+      <div id="bubble" class="abs card"><div class="who">💬 Respuesta de Bacar IT</div>Ya cambiamos el tóner. ¡Probá imprimir ahora! 🙂</div>
+    </div>
+  </div>
+
+  <!-- Subtítulo -->
+  <div id="caption" class="abs">
+    <div id="step">1</div>
+    <div><div id="capText"></div><div id="capSub"></div></div>
+  </div>
+
+  <div id="ring" class="abs"></div>
+  <div id="ripple" class="abs"></div>
+  <svg id="cursor" class="abs" viewBox="0 0 28 28"><path d="M5 3 L5 23 L10.5 17.8 L14.2 26 L17.6 24.5 L14 16.6 L21.5 16.6 Z" fill="#1F2328" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>
+
+  <!-- Intro -->
+  <div id="intro" class="full">
+    <img src="logo.png" alt="">
+    <h1>¿Cómo cargar un <span class="red">ticket</span>?</h1>
+    <p>Guía rápida para pedir ayuda a Bacar IT</p>
+    <div class="chips"><span class="chip">Desarrollo</span><span class="chip">Hardware</span><span class="chip">Implementaciones</span><span class="chip">Soporte</span></div>
+    <div class="band"></div>
+  </div>
+
+  <!-- Cierre -->
+  <div id="outro" class="full">
+    <div class="logo"><img src="logo.png" alt=""></div>
+    <h2>Cargá tu ticket y llega directo<br>al especialista indicado</h2>
+    <p>Así podés seguir el avance de tu pedido en todo momento.</p>
+    <div class="url">bacarsa.dyndns.org</div>
+    <div class="firma">EQUIPO DE BACAR IT</div>
+  </div>
+</div>
+
+<script>
+/* Todo depende del tiempo t (segundos): render(t) dibuja ese instante exacto. */
+const $ = id => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = x => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const fade = (t, a, b, f = .45) => Math.min(prog(t, a, a + f), 1 - prog(t, b - f, b)); // aparece en a, se va en b
+const type = (txt, t, a, b) => txt.slice(0, Math.round(txt.length * prog(t, a, b)));
+const op = (el, v) => { $(el).style.opacity = v; $(el).style.visibility = v <= 0.001 ? 'hidden' : 'visible'; };
+
+const DUR = 84;
+const STAGE = () => $('stage').getBoundingClientRect();
+function centro(id, dx = 0, dy = 0) {
+  const r = $(id).getBoundingClientRect(), s = STAGE();
+  return [r.left - s.left + r.width / 2 + dx, r.top - s.top + r.height / 2 + dy];
+}
+
+// Recorrido del cursor: [tiempo, destino]. El destino es un id (centro del elemento) o [x, y].
+const RUTA = [
+  [7, [700, 420]], [9.6, [700, 420]], [10.2, ['fEmail', -60]], [13.6, ['fEmail', -60]], [14.1, ['fPass', -60]],
+  [14.9, ['fPass', -60]], [15.6, 'btnIngresar'], [16.6, 'btnIngresar'], [17.4, 'forgot'], [20.4, 'forgot'],
+  [21.4, 'navTickets'], [23.2, 'navTickets'], [24.4, 'btnCrear'], [27.0, 'btnCrear'],
+  [28.2, ['fTitulo', 120]], [32.8, ['fTitulo', 120]], [33.4, 'fDepto'], [35.0, 'fDepto'], [35.6, 'fCat'], [37.6, 'fCat'],
+  [38.2, 'fProb'], [40.2, 'fProb'], [40.8, 'fPrio'], [42.6, 'fPrio'], [43.4, ['fDesc', 150]], [50.0, ['fDesc', 150]],
+  [50.8, 'fAdj'], [54.0, 'fAdj'], [55.0, 'btnGuardar'], [57.2, 'btnGuardar'], [58.4, [1000, 330]], [72, [1000, 330]],
+];
+const CLICKS = [10.3, 14.2, 15.8, 21.5, 24.6, 28.3, 33.5, 35.7, 38.3, 40.9, 43.5, 51.0, 55.4];
+
+function cursorEn(t) {
+  const pos = p => (typeof p === 'string' ? centro(p) : (typeof p[0] === 'string' ? centro(p[0], p[1] || 0, p[2] || 0) : p));
+  if (t <= RUTA[0][0]) return pos(RUTA[0][1]);
+  for (let i = 0; i < RUTA.length - 1; i++) {
+    const [ta, pa] = RUTA[i], [tb, pb] = RUTA[i + 1];
+    if (t <= tb) { const k = ease(prog(t, ta, tb)), A = pos(pa), B = pos(pb); return [A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k]; }
+  }
+  return pos(RUTA[RUTA.length - 1][1]);
+}
+
+const SUBS = [
+  [6.5, 19.0, '1', 'Entrá a bacarsa.dyndns.org', 'Iniciá sesión con tu correo de Bacar y tu contraseña.'],
+  [19.0, 28.0, '1', '¿No te acordás la contraseña?', 'Tocá “¿Olvidaste tu contraseña?” y te llega un correo para crear una nueva.'],
+  [28.0, 38.0, '2', 'Andá a Mis Tickets', 'Y tocá el botón rojo “Crear Nuevo Ticket”.'],
+  [38.0, 50.0, '3', 'Poné un título claro', 'Elegí el departamento, la categoría y el problema que más se parezca.'],
+  [50.0, 58.0, '3', 'Contanos qué pasa', 'Con más detalle, más rápido lo resolvemos. Si podés, sumá una foto o captura.'],
+  [58.0, 64.0, '4', 'Tocá “Guardar ticket”', '¡Listo! Tu pedido ya le llegó al especialista indicado.'],
+  [64.0, 76.0, '5', 'Seguí el avance en Mis Tickets', 'Ves el estado de tu pedido y las respuestas del equipo.'],
+];
+// Los subtítulos van un poco atrasados respecto de la acción para que se lean con calma:
+// se corrigen acá los tiempos reales de cada paso.
+SUBS[1][0] = 16.6; SUBS[0][1] = 16.6; SUBS[1][1] = 21.0; SUBS[2][0] = 21.0; SUBS[2][1] = 28.0;
+SUBS[3][0] = 28.0; SUBS[3][1] = 43.2; SUBS[4][0] = 43.2; SUBS[4][1] = 55.0; SUBS[5][0] = 55.0; SUBS[5][1] = 62.0; SUBS[6][0] = 62.0;
+
+function setVal(id, txt, placeholder, focus) {
+  const el = $(id);
+  el.textContent = txt || placeholder;
+  el.classList.toggle('ph', !txt);
+  el.classList.toggle('focus', !!focus);
+}
+
+function render(t) {
+  // Intro (0-6) y cierre (75-84)
+  op('intro', 1 - prog(t, 5.6, 6.4));
+  $('intro').style.transform = 'scale(' + (1 + .03 * prog(t, 0, 6)) + ')';
+  $('intro').querySelector('h1').style.transform = 'translateY(' + (20 * (1 - ease(prog(t, .2, 1.2)))) + 'px)';
+  $('intro').querySelector('h1').style.opacity = prog(t, .2, 1.1);
+  $('intro').querySelector('p').style.opacity = prog(t, 1.0, 1.8);
+  $('intro').querySelector('.chips').style.opacity = prog(t, 1.8, 2.6);
+  op('outro', prog(t, 75.4, 76.2));
+  $('outro').querySelector('h2').style.transform = 'translateY(' + (24 * (1 - ease(prog(t, 75.8, 77)))) + 'px)';
+  $('outro').querySelector('.url').style.transform = 'scale(' + (0.85 + 0.15 * ease(prog(t, 77, 78))) + ')';
+  $('outro').querySelector('.url').style.opacity = prog(t, 77, 77.8);
+  $('outro').querySelector('.firma').style.opacity = prog(t, 78.3, 79.2);
+
+  // Navegador entra
+  const bIn = ease(prog(t, 5.8, 6.8));
+  $('browser').style.transform = 'translateY(' + (30 * (1 - bIn)) + 'px)';
+  $('caption').style.transform = 'translateY(' + (40 * (1 - ease(prog(t, 6.2, 7.2)))) + 'px)';
+
+  // URL
+  $('urlText').textContent = type('bacarsa.dyndns.org', t, 7.2, 8.8);
+  op('blank', 1 - prog(t, 9.0, 9.5));
+
+  // Pantallas
+  const enApp = t >= 16.2;
+  op('login', enApp ? 1 - prog(t, 16.2, 16.6) : 1);
+  op('app', prog(t, 16.2, 16.6));
+  // Para el recordatorio de contraseña volvemos un momento al login
+  if (t >= 16.2 && t < 21.0) { op('login', 1); op('app', 0); }
+  if (t >= 21.0) { op('login', 1 - prog(t, 21.0, 21.4)); op('app', prog(t, 21.0, 21.4)); }
+
+  setVal('fEmail', type('juan.perez@bacarsa.com.ar', t, 10.4, 13.4), 'nombre@empresa.com', t > 10.3 && t < 14.1);
+  setVal('fPass', '•'.repeat(Math.round(8 * prog(t, 14.3, 15.0))), '••••••••', t > 14.2 && t < 15.6);
+  $('fPass').classList.toggle('ph', t < 14.3);
+  $('btnIngresar').style.filter = (t > 15.7 && t < 16.1) ? 'brightness(.85)' : 'none';
+  const fHl = fade(t, 17.0, 20.8, .3);
+  $('forgot').style.background = 'rgba(220,6,52,' + (.12 * fHl) + ')';
+
+  // App: Inicio -> Mis Tickets
+  const enTickets = t >= 21.6;
+  op('pgInicio', enTickets ? 0 : 1);
+  op('pgTickets', enTickets ? 1 : 0);
+  $('navInicio').classList.toggle('on', !enTickets);
+  $('navTickets').classList.toggle('on', enTickets);
+  $('btnCrear').style.filter = (t > 24.6 && t < 25.0) ? 'brightness(.85)' : 'none';
+  const nuevo = t >= 57.8;
+  $('rowNuevo').style.display = nuevo ? 'flex' : 'none';
+  $('rowNuevo').style.opacity = prog(t, 58.2, 58.8);
+  $('rowNuevo').style.transform = 'translateY(' + (-14 * (1 - ease(prog(t, 58.2, 58.8)))) + 'px)';
+  const badge = $('badgeNuevo');
+  if (t < 66.5) { badge.className = 'badge b-abierto'; badge.textContent = 'Abierto'; }
+  else if (t < 70.5) { badge.className = 'badge b-prog'; badge.textContent = 'En Progreso'; }
+  else { badge.className = 'badge b-res'; badge.textContent = 'Resuelto'; }
+  const pulse = Math.max(1 - Math.abs(t - 66.5) / .35, 1 - Math.abs(t - 70.5) / .35, 0);
+  badge.style.transform = 'scale(' + (1 + .18 * pulse) + ')';
+
+  // Modal
+  const mv = fade(t, 25.0, 57.6, .4);
+  op('dim', mv); op('modal', mv);
+  $('modal').style.transform = 'translateY(' + (16 * (1 - ease(prog(t, 25.0, 25.5)))) + 'px)';
+  setVal('fTitulo', type('La impresora de Administración no imprime', t, 28.6, 32.4), 'Título del ticket', t > 28.3 && t < 33.4);
+  setVal('fDepto', t > 34.2 ? 'Soporte IT' : '', 'Seleccioná un departamento', t > 33.5 && t < 35.6);
+  setVal('fCat', t > 36.6 ? 'Impresoras' : '', 'Seleccioná una categoría', t > 35.7 && t < 38.2);
+  setVal('fProb', t > 39.2 ? 'No imprime' : '', 'Seleccioná el problema', t > 38.3 && t < 40.8);
+  setVal('fPrio', t > 41.6 ? 'Media' : '', 'Seleccioná la prioridad', t > 40.9 && t < 43.4);
+  setVal('fDesc', type('Desde esta mañana los documentos quedan en cola y no sale nada. Ya la apagué y la volví a prender.', t, 43.8, 49.6),
+    'Contanos qué pasa…', t > 43.5 && t < 50.8);
+  const adj = t > 52.0;
+  $('adjTxt').innerHTML = adj ? '<span class="file">foto-impresora.jpg</span>' : 'Elegí una foto o captura';
+  $('fAdj').classList.toggle('focus', t > 51.0 && t < 54.6);
+  $('btnGuardar').style.filter = (t > 55.4 && t < 55.8) ? 'brightness(.85)' : 'none';
+
+  // Toast y respuesta
+  const tv = fade(t, 58.0, 63.0, .35);
+  op('toast', tv); $('toast').style.transform = 'translateX(' + (30 * (1 - ease(prog(t, 58.0, 58.4)))) + 'px)';
+  const bv = fade(t, 71.2, 75.4, .4);
+  op('bubble', bv); $('bubble').style.transform = 'translateY(' + (14 * (1 - ease(prog(t, 71.2, 71.7)))) + 'px)';
+
+  // Anillo que resalta el campo o botón que se está explicando
+  const ringOn = [[17.0, 20.8, 'forgot'], [21.2, 23.4, 'navTickets'], [24.0, 25.0, 'btnCrear'], [63.4, 66.0, 'rowNuevo'], [54.6, 55.6, 'btnGuardar']];
+  let ring = null;
+  ringOn.forEach(([a, b, id]) => { if (t >= a && t < b) ring = [a, b, id]; });
+  if (ring) {
+    const r = $(ring[2]).getBoundingClientRect(), s = STAGE(), pad = 6;
+    Object.assign($('ring').style, { left: r.left - s.left - pad + 'px', top: r.top - s.top - pad + 'px', width: r.width + 2 * pad + 'px', height: r.height + 2 * pad + 'px' });
+    op('ring', fade(t, ring[0], ring[1], .25));
+  } else op('ring', 0);
+
+  // Subtítulos
+  const sub = SUBS.find(([a, b]) => t >= a && t < b);
+  if (sub) {
+    const [a, b, n, txt, s2] = sub;
+    $('step').textContent = n; $('capText').textContent = txt; $('capSub').textContent = s2;
+    const v = fade(t, a, b, .3);
+    $('capText').style.opacity = v; $('capSub').style.opacity = v;
+    $('step').style.opacity = v;
+  } else { $('capText').style.opacity = 0; $('capSub').style.opacity = 0; $('step').style.opacity = 0; }
+  op('caption', clamp(prog(t, 6.2, 6.8) - prog(t, 75.0, 75.6)));
+  op('browser', clamp(prog(t, 5.8, 6.4) - prog(t, 75.0, 75.6)));
+
+  // Cursor y clic
+  const curV = clamp(prog(t, 7.0, 7.4) - prog(t, 72.0, 72.5));
+  const [cx, cy] = cursorEn(t);
+  Object.assign($('cursor').style, { left: (cx - 5) + 'px', top: (cy - 3) + 'px' });
+  op('cursor', curV);
+  const c = CLICKS.find(k => t >= k && t < k + .45);
+  if (c !== undefined && curV > 0) {
+    const k = prog(t, c, c + .45);
+    Object.assign($('ripple').style, { left: (cx - 23) + 'px', top: (cy - 23) + 'px', transform: 'scale(' + (.4 + .9 * k) + ')' });
+    op('ripple', 1 - k);
+  } else op('ripple', 0);
+}
+
+window.DUR = DUR;
+window.render = render;
+render(0);
+</script>
+</body>
+</html>

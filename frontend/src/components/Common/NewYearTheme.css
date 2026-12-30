@@ -1,0 +1,97 @@
+/* ===== Tema Fin de Año (prefijo ny-): activo del 26/12 al 3/1, ver config/newYearTheme.ts ===== */
+.ny-root{--ny-night:#0a0f2c;--ny-night2:#161a45;--ny-ink:#1f1b4d;--ny-gold:#e9c46a;--ny-gold2:#f7e7b4;--ny-gold3:#b8892f;--ny-rose:#f4a7b9;--ny-red:#dc2626}
+
+/* Texto dorado con brillo que recorre */
+.ny-foil{background:linear-gradient(100deg,#b8892f 0%,#f7e7b4 22%,#e9c46a 38%,#fff6d8 50%,#c99a3b 64%,#f7e7b4 80%,#b8892f 100%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ny-shimmer 6s linear infinite}
+@keyframes ny-shimmer{to{background-position:-220% 0}}
+
+/* ---------- Banner del dashboard ---------- */
+.ny-banner{position:relative;overflow:hidden;border-radius:22px;padding:28px 32px;margin-bottom:24px;color:#fff;
+  background:
+    radial-gradient(1200px 300px at 85% -40%,rgba(233,196,106,.28),transparent 60%),
+    radial-gradient(600px 260px at 10% 120%,rgba(244,167,185,.18),transparent 60%),
+    linear-gradient(135deg,#0a0f2c 0%,#141a4a 55%,#231a52 100%);
+  box-shadow:0 20px 50px -20px rgba(10,15,44,.55),inset 0 0 0 1px rgba(233,196,106,.25)}
+.ny-banner::before{content:"";position:absolute;inset:0;background-image:radial-gradient(1px 1px at 12% 22%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 32% 68%,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 58% 18%,#f7e7b4 50%,transparent 51%),radial-gradient(1px 1px at 72% 74%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 88% 40%,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 45% 88%,#f7e7b4 50%,transparent 51%),radial-gradient(1px 1px at 22% 50%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 66% 52%,#fff 50%,transparent 51%);opacity:.7;animation:ny-twinkle 4s ease-in-out infinite alternate}
+@keyframes ny-twinkle{from{opacity:.35}to{opacity:.8}}
+.ny-banner::after{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,transparent,var(--ny-gold),transparent)}
+.ny-banner-inner{position:relative;z-index:2;display:flex;align-items:center;gap:28px}
+.ny-year{font-family:"Playfair Display",Georgia,serif;font-weight:800;font-size:92px;line-height:.9;letter-spacing:-2px;filter:drop-shadow(0 6px 18px rgba(233,196,106,.35))}
+.ny-copy{flex:1;min-width:0}
+.ny-kicker{display:inline-flex;align-items:center;gap:8px;font-size:11px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:var(--ny-gold2);padding:5px 12px;border-radius:999px;background:rgba(233,196,106,.12);border:1px solid rgba(233,196,106,.35)}
+.ny-title{margin:12px 0 4px;font-size:28px;font-weight:800;letter-spacing:-.02em}
+.ny-title em{font-style:normal}
+.ny-sub{margin:0;color:rgba(255,255,255,.72);font-size:14px}
+.ny-count{display:flex;gap:10px;flex-shrink:0}
+.ny-count-box{min-width:74px;text-align:center;padding:12px 10px 10px;border-radius:16px;background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.04));border:1px solid rgba(233,196,106,.35);backdrop-filter:blur(6px);box-shadow:inset 0 1px 0 rgba(255,255,255,.15)}
+.ny-count-num{display:block;font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+.ny-count-lbl{display:block;margin-top:6px;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:rgba(247,231,180,.8)}
+.ny-count-caption{margin-top:8px;text-align:center;font-size:11px;color:rgba(255,255,255,.6)}
+
+/* Fuegos artificiales: el cohete sube con estela, explota y los destellos caen.
+   Cada .ny-fw se ubica con left/bottom y define --h (altura), --c (color), --d (demora), --t (duración). */
+.ny-fw{position:absolute;bottom:0;width:0;height:0;pointer-events:none;z-index:1}
+.ny-fw-trail{position:absolute;left:-1px;bottom:0;width:2px;height:22px;border-radius:2px;
+  background:linear-gradient(to top,transparent,var(--c,#f7e7b4));box-shadow:0 0 6px var(--c,#f7e7b4);opacity:0;
+  animation:ny-rise var(--t,3.6s) cubic-bezier(.2,.7,.3,1) infinite;animation-delay:var(--d,0s)}
+@keyframes ny-rise{0%{opacity:0;transform:translateY(0)}4%{opacity:1}28%{opacity:1;transform:translateY(calc(-1 * var(--h,120px)))}31%,100%{opacity:0;transform:translateY(calc(-1 * var(--h,120px)))}}
+.ny-fw-burst{position:absolute;left:0;bottom:var(--h,120px);width:0;height:0;
+  animation:ny-drop var(--t,3.6s) linear infinite;animation-delay:var(--d,0s)}
+@keyframes ny-drop{0%,29%{transform:translateY(0)}100%{transform:translateY(16px)}}
+.ny-fw-burst::before{content:"";position:absolute;left:-18px;top:-18px;width:36px;height:36px;border-radius:50%;
+  background:radial-gradient(circle,var(--c,#f7e7b4),transparent 70%);opacity:0;
+  animation:ny-flash var(--t,3.6s) ease-out infinite;animation-delay:var(--d,0s)}
+@keyframes ny-flash{0%,28%{opacity:0;transform:scale(.3)}31%{opacity:.9;transform:scale(1.2)}45%,100%{opacity:0;transform:scale(1.6)}}
+.ny-fw-burst i{position:absolute;left:-1px;top:0;width:2px;height:30px;border-radius:2px;transform-origin:50% 0;opacity:0;
+  background:linear-gradient(to bottom,transparent,var(--c,#f7e7b4));
+  animation:ny-burst var(--t,3.6s) ease-out infinite;animation-delay:var(--d,0s)}
+.ny-fw-burst i::after{content:"";position:absolute;bottom:-2px;left:-1px;width:4px;height:4px;border-radius:50%;background:var(--c,#f7e7b4);box-shadow:0 0 6px var(--c,#f7e7b4)}
+@keyframes ny-burst{0%,29%{opacity:0;transform:rotate(var(--r)) translateY(0) scaleY(.2)}33%{opacity:1}72%{opacity:.85;transform:rotate(var(--r)) translateY(34px) scaleY(1)}100%{opacity:0;transform:rotate(var(--r)) translateY(50px) scaleY(.3)}}
+@media (prefers-reduced-motion:reduce){.ny-fw,.ny-glitter{display:none}.ny-foil,.ny-banner::before{animation:none}}
+
+/* ---------- Cinta del encabezado ---------- */
+.ny-ribbon{display:inline-flex;align-items:center;gap:10px;padding:7px 14px 7px 8px;border-radius:999px;font-size:13px;color:#2b2457;
+  background:linear-gradient(90deg,#fff8e6,#fdf1d3);border:1px solid #ecd28f;box-shadow:0 4px 14px -6px rgba(184,137,47,.45)}
+.ny-ribbon-chip{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#0a0f2c,#2a2266);color:var(--ny-gold);font-size:13px}
+.ny-ribbon strong{color:#8a6418}
+.ny-ribbon-sep{width:4px;height:4px;border-radius:50%;background:#d4b064}
+
+/* ---------- Sidebar ---------- */
+.ny-side{margin-top:12px;display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:14px;background:linear-gradient(135deg,#0a0f2c,#231a52);color:#fff;box-shadow:inset 0 0 0 1px rgba(233,196,106,.35)}
+.ny-side-years{font-family:"Playfair Display",Georgia,serif;font-weight:800;font-size:15px;white-space:nowrap}
+.ny-side-years span{color:rgba(255,255,255,.45);font-weight:400;margin:0 4px}
+.ny-side-txt{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ny-gold2)}
+
+/* ---------- Fondo de la app: hilo dorado + destellos que caen ---------- */
+.ny-layout-festive main{background:radial-gradient(900px 300px at 100% 0,rgba(233,196,106,.10),transparent 60%),#f8fafc}
+.ny-glitter{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+.ny-glitter span{position:absolute;top:-10px;width:6px;height:10px;border-radius:1px;opacity:.75;animation:ny-fall linear infinite}
+@keyframes ny-fall{to{transform:translateY(110vh) rotate(540deg)}}
+
+/* Botón del login */
+.ny-btn{background:linear-gradient(135deg,#0a0f2c,#2a2266);color:#f7e7b4;box-shadow:0 10px 24px -10px rgba(10,15,44,.7),inset 0 0 0 1px rgba(233,196,106,.45)}
+
+/* ---------- Login: panel derecho azul noche ---------- */
+.ny-login-panel{background:radial-gradient(500px 260px at 100% 0,rgba(233,196,106,.22),transparent 60%),radial-gradient(400px 300px at 0 100%,rgba(244,167,185,.14),transparent 60%),linear-gradient(170deg,#0a0f2c,#161a45 60%,#231a52)!important;color:#fff}
+.ny-login-panel-festive{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+.ny-login-panel-festive::before{content:"";position:absolute;inset:0;background-image:radial-gradient(1px 1px at 15% 20%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 80% 30%,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 60% 75%,#f7e7b4 50%,transparent 51%),radial-gradient(1px 1px at 30% 85%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 90% 60%,#fff 50%,transparent 51%);opacity:.6}
+.ny-login-hero{position:relative;border-radius:18px;padding:16px 18px;margin-bottom:26px;background:linear-gradient(135deg,rgba(255,255,255,.08),rgba(255,255,255,.02));border:1px solid rgba(233,196,106,.35);display:flex;align-items:center;gap:14px;color:#fff;text-align:left}
+.ny-login-hero-year{font-family:"Playfair Display",Georgia,serif;font-weight:800;font-size:46px;line-height:1}
+.ny-login-hero-kicker{margin:0;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:#f7e7b4}
+.ny-login-hero-title{margin:2px 0 0;font-size:20px;font-weight:800}
+.ny-login-hero-sub{margin:2px 0 0;font-size:12px;color:rgba(255,255,255,.6)}
+.ny-input{background:rgba(255,255,255,.07)!important;border-color:rgba(233,196,106,.35)!important;color:#fff!important}
+.ny-input::placeholder{color:rgba(255,255,255,.45)!important}
+.ny-link{color:#f7e7b4;font-weight:700}
+.ny-link:hover{color:#fff}
+
+/* ---------- Pantallas chicas ---------- */
+@media (max-width:768px){
+  .ny-banner{padding:20px 18px}
+  .ny-banner-inner{flex-wrap:wrap;gap:14px}
+  .ny-year{font-size:52px}
+  .ny-title{font-size:20px}
+  .ny-count{gap:8px}
+  .ny-count-box{min-width:58px;padding:8px 6px}
+  .ny-count-num{font-size:22px}
+}

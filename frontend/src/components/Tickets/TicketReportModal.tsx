@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     ResponsiveContainer,
     PieChart,
@@ -15,12 +15,22 @@ import {
     Area,
     LabelList,
 } from 'recharts';
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
+import autoTable from 'jspdf-autotable';
 import { toast } from 'react-toastify';
 import { Download, X, Ticket, Activity, CheckCircle2, AlertTriangle, UserX, Clock, Percent } from 'lucide-react';
 import { TicketData } from '../../types';
 import { ticketStatusTranslations, ticketPriorityTranslations } from '../../utils/traslations';
+import { useAuth } from '../../context/AuthContext';
+import { formatLocalDate } from '../../utils/dateFormatter';
+import {
+    createBrandedPdf,
+    brandedTable,
+    afterTable,
+    drawSectionTitle,
+    drawKpiRow,
+    finalizePdf,
+    PDF_LAYOUT,
+} from '../../utils/pdfBrand';
 
 export interface ReportFilterChip {
     label: string;
@@ -69,6 +79,13 @@ function toDate(value?: string | null): Date | null {
 }
 
 function formatHours(hours: number | null): string {
+    if (hours === null || !Number.isFinite(hours)) return '-';
+    if (hours < 1) return `${Math.round(hours * 60)} min`;
+    if (hours < 48) return `${hours.toFixed(1)} h`;
+    return `${(hours / 24).toFixed(1)} días`;
+}
+
+function formatHoursUi(hours: number | null): string {
     if (hours === null || !Number.isFinite(hours)) return '—';
     if (hours < 1) return `${Math.round(hours * 60)} min`;
     if (hours < 48) return `${hours.toFixed(1)} h`;
@@ -147,8 +164,7 @@ const TicketReportModal: React.FC<TicketReportModalProps> = ({
     hideClientBreakdown = false,
     hideAgentBreakdown = false,
 }) => {
-    const reportRef = useRef<HTMLDivElement>(null);
-    const pdfHeaderRef = useRef<HTMLDivElement>(null);
+    const { user } = useAuth();
     const [isExporting, setIsExporting] = useState(false);
 
     useEffect(() => {
@@ -277,52 +293,188 @@ const TicketReportModal: React.FC<TicketReportModalProps> = ({
     const activeFilters = filters.filter((f) => f.value && f.value.trim() !== '');
 
     const handleExportPdf = async () => {
-        if (!reportRef.current) return;
+        if (data.total === 0) return;
         setIsExporting(true);
-        const pdfHeader = pdfHeaderRef.current;
         try {
-            pdfHeader?.classList.remove('hidden');
-            const canvas = await html2canvas(reportRef.current, {
-                scale: 1.5,
-                backgroundColor: '#f8fafc',
-                useCORS: true,
-                logging: false,
-            });
-            const pdf = new jsPDF('p', 'mm', 'a4');
-            const pageWidth = pdf.internal.pageSize.getWidth();
-            const pageHeight = pdf.internal.pageSize.getHeight();
-            const margin = 8;
-            const imgWidth = pageWidth - margin * 2;
-            const usableHeight = pageHeight - margin * 2;
-            // Alto (en px del canvas) que entra en una página
-            const pxPerMm = canvas.width / imgWidth;
-            const pageSlicePx = Math.floor(usableHeight * pxPerMm);
+            const subtitle =
+                activeFilters.length === 0
+                    ? 'Sin filtros: todos los tickets visibles'
+                    : activeFilters.map((f) => `${f.label}: ${f.value}`).join(' | ');
+            const generatedBy =
+                [user?.first_name, user?.last_name].filter(Boolean).join(' ').trim() || user?.username;
 
-            // Se recorta el canvas por página (en vez de incrustar la imagen completa N veces) para que el PDF sea liviano
-            let offsetPx = 0;
-            let first = true;
-            while (offsetPx < canvas.height) {
-                const sliceHeight = Math.min(pageSlicePx, canvas.height - offsetPx);
-                const slice = document.createElement('canvas');
-                slice.width = canvas.width;
-                slice.height = sliceHeight;
-                const ctx = slice.getContext('2d');
-                if (!ctx) break;
-                ctx.fillStyle = '#f8fafc';
-                ctx.fillRect(0, 0, slice.width, slice.height);
-                ctx.drawImage(canvas, 0, offsetPx, canvas.width, sliceHeight, 0, 0, canvas.width, sliceHeight);
-                if (!first) pdf.addPage();
-                pdf.addImage(slice.toDataURL('image/jpeg', 0.9), 'JPEG', margin, margin, imgWidth, sliceHeight / pxPerMm, undefined, 'FAST');
-                first = false;
-                offsetPx += sliceHeight;
+            const doc = await createBrandedPdf({
+                title,
+                subtitle,
+                orientation: 'landscape',
+            });
+            let y = PDF_LAYOUT.contentTop;
+
+            y = drawKpiRow(
+                doc,
+                [
+                    { label: 'Total', value: data.total },
+                    { label: 'Activos', value: data.active, hint: 'Abiertos + en progreso' },
+                    { label: 'Finalizados', value: data.finishedCount, hint: 'Resueltos + cerrados' },
+                    {
+                        label: 'Tasa de cierre',
+                        value: data.resolutionRate === null ? '-' : `${data.resolutionRate}%`,
+                    },
+                    { label: 'Alta / Urgente', value: data.highPriority },
+                ],
+                y
+            );
+            y = drawKpiRow(
+                doc,
+                [
+                    {
+                        label: 'Resolucion prom.',
+                        value: formatHours(data.avgResolutionHours),
+                        hint: data.unassigned > 0 ? `${data.unassigned} sin asignar` : 'Creacion a cierre',
+                    },
+                ],
+                y
+            );
+
+            y = drawSectionTitle(doc, 'Distribucion por estado', y);
+            autoTable(
+                doc,
+                brandedTable({
+                    startY: y,
+                    head: [['Estado', 'Cantidad', '%']],
+                    body: data.byStatus.map((s) => [
+                        s.name,
+                        String(s.value),
+                        data.total > 0 ? String(Math.round((s.value / data.total) * 100)) : '0',
+                    ]),
+                    columnStyles: {
+                        1: { halign: 'right' },
+                        2: { halign: 'right' },
+                    },
+                })
+            );
+            y = afterTable(doc);
+
+            y = drawSectionTitle(doc, 'Tickets por prioridad', y);
+            autoTable(
+                doc,
+                brandedTable({
+                    startY: y,
+                    head: [['Prioridad', 'Cantidad']],
+                    body: data.byPriority.map((p) => [p.name, String(p.value)]),
+                    columnStyles: { 1: { halign: 'right' } },
+                })
+            );
+            y = afterTable(doc);
+
+            if (data.timeline.length > 0) {
+                y = drawSectionTitle(
+                    doc,
+                    data.timelineMode === 'day'
+                        ? 'Evolucion en el tiempo (por dia)'
+                        : 'Evolucion en el tiempo (por mes)',
+                    y
+                );
+                autoTable(
+                    doc,
+                    brandedTable({
+                        startY: y,
+                        head: [['Periodo', 'Creados', 'Finalizados']],
+                        body: data.timeline.map((row) => [
+                            row.label,
+                            String(row.creados),
+                            String(row.resueltos),
+                        ]),
+                        columnStyles: {
+                            1: { halign: 'right' },
+                            2: { halign: 'right' },
+                        },
+                    })
+                );
+                y = afterTable(doc);
             }
+
+            if (!hideAgentBreakdown && data.byAgent.length > 0) {
+                y = drawSectionTitle(doc, 'Tickets por agente (Top 8)', y);
+                autoTable(
+                    doc,
+                    brandedTable({
+                        startY: y,
+                        head: [['Agente', 'Cantidad']],
+                        body: data.byAgent.map((a) => [a.name, String(a.value)]),
+                        columnStyles: { 1: { halign: 'right' } },
+                    })
+                );
+                y = afterTable(doc);
+            }
+
+            if (!hideClientBreakdown && data.byClient.length > 0) {
+                y = drawSectionTitle(doc, 'Tickets por cliente (Top 8)', y);
+                autoTable(
+                    doc,
+                    brandedTable({
+                        startY: y,
+                        head: [['Cliente', 'Cantidad']],
+                        body: data.byClient.map((c) => [c.name, String(c.value)]),
+                        columnStyles: { 1: { halign: 'right' } },
+                    })
+                );
+                y = afterTable(doc);
+            }
+
+            if (data.byDepartment.length > 0) {
+                y = drawSectionTitle(doc, 'Tickets por departamento', y);
+                autoTable(
+                    doc,
+                    brandedTable({
+                        startY: y,
+                        head: [['Departamento', 'Cantidad']],
+                        body: data.byDepartment.map((d) => [d.name, String(d.value)]),
+                        columnStyles: { 1: { halign: 'right' } },
+                    })
+                );
+                y = afterTable(doc);
+            }
+
+            y = drawSectionTitle(doc, 'Detalle de tickets', y);
+            autoTable(
+                doc,
+                brandedTable({
+                    startY: y,
+                    head: [['#', 'Titulo', 'Estado', 'Prioridad', 'Area', 'Cliente', 'Agente', 'Creado']],
+                    body: tickets.map((t) => [
+                        String(t.id),
+                        t.title || '',
+                        ticketStatusTranslations[t.status as keyof typeof ticketStatusTranslations] || t.status,
+                        ticketPriorityTranslations[t.priority as keyof typeof ticketPriorityTranslations] ||
+                            t.priority ||
+                            '',
+                        (t.ticket_department_name || t.department_name || t.ticket_category_name || '').toString() ||
+                            '-',
+                        (t.client_name || '').toString() || '-',
+                        (t.agent_names || t.agent_name || 'Sin asignar').toString(),
+                        t.created_at ? formatLocalDate(t.created_at) : '-',
+                    ]),
+                    columnStyles: {
+                        0: { cellWidth: 14, halign: 'right' },
+                        1: { cellWidth: 55 },
+                        2: { cellWidth: 28 },
+                        3: { cellWidth: 24 },
+                        4: { cellWidth: 32 },
+                        5: { cellWidth: 35 },
+                        6: { cellWidth: 35 },
+                        7: { cellWidth: 32 },
+                    },
+                    styles: { fontSize: 7.5 },
+                })
+            );
+
             const stamp = new Date().toISOString().slice(0, 10);
-            pdf.save(`reporte-tickets-${stamp}.pdf`);
+            finalizePdf(doc, `reporte-tickets-${stamp}.pdf`, generatedBy ? { generatedBy } : {});
             toast.success('Reporte exportado en PDF.');
         } catch (err) {
             toast.error('No se pudo generar el PDF del reporte.');
         } finally {
-            pdfHeader?.classList.add('hidden');
             setIsExporting(false);
         }
     };
@@ -369,14 +521,7 @@ const TicketReportModal: React.FC<TicketReportModalProps> = ({
 
                 {/* Cuerpo desplazable (solo vertical) */}
                 <div className="overflow-y-auto overflow-x-hidden flex-1 min-h-0">
-                    <div ref={reportRef} className="p-4 sm:p-6 space-y-5 bg-slate-50">
-                        {/* Encabezado solo para el PDF (se muestra durante la captura) */}
-                        <div ref={pdfHeaderRef} className="hidden">
-                            <h2 className="text-2xl font-bold text-slate-900">{title}</h2>
-                            <p className="text-sm text-slate-500 mt-0.5">
-                                {data.total} {data.total === 1 ? 'ticket' : 'tickets'} en la consulta · generado el {generatedAt}
-                            </p>
-                        </div>
+                    <div className="p-4 sm:p-6 space-y-5 bg-slate-50">
                         {/* Filtros aplicados */}
                         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
                             <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-2">Consulta</p>
@@ -417,7 +562,7 @@ const TicketReportModal: React.FC<TicketReportModalProps> = ({
                                     <KpiTile label="Alta / Urgente" value={data.highPriority} icon={<AlertTriangle className="w-5 h-5 text-red-700" />} accent="bg-red-50" />
                                     <KpiTile
                                         label="Resolución prom."
-                                        value={formatHours(data.avgResolutionHours)}
+                                        value={formatHoursUi(data.avgResolutionHours)}
                                         hint={data.unassigned > 0 ? `${data.unassigned} sin asignar` : 'Creación → cierre'}
                                         icon={data.unassigned > 0 ? <UserX className="w-5 h-5 text-amber-700" /> : <Clock className="w-5 h-5 text-violet-700" />}
                                         accent={data.unassigned > 0 ? 'bg-amber-50' : 'bg-violet-50'}

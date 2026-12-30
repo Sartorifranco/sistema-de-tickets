@@ -13,6 +13,8 @@ const jwt = require('jsonwebtoken');
 dotenv.config();
 
 const app = express();
+// Necesario para leer IP real detrás de Caddy/Nginx (x-forwarded-for) en chequeos de red interna/VPN
+app.set('trust proxy', 1);
 const server = http.createServer(app);
 
 // --- 2. CONFIGURACIÓN ROBUSTA DE CORS ---
@@ -45,12 +47,6 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-
-// FUERZA BRUTA: ruta directa para verificar que el servidor responde (ANTES de routers y catch-all)
-app.post('/api/notifications/register-token', async (req, res) => {
-    console.log('✅ [URGENTE] ¡Endpoint alcanzado! Token recibido:', req.body);
-    return res.status(200).json({ success: true, message: 'Ruta funcionando' });
-});
 
 // CRÍTICO: /api/notifications lo más arriba posible para register-token (evitar 404)
 const notificationRoutes = require('./routes/notificationRoutes');
@@ -102,15 +98,18 @@ app.use('/api/companies', companyRoutes);
 app.use('/api/depositarios', depositarioRoutes);
 app.use('/api/treasury-machines', require('./routes/treasuryMachineRoutes'));
 app.use('/api/monitoring', require('./routes/monitoringRoutes'));
+app.use('/api/network-ops', require('./routes/networkOpsRoutes'));
 app.use('/api/ai', aiRoutes);
 app.use('/api/developer', require('./routes/developerRoutes'));
 app.use('/api/purchases', require('./routes/purchaseRoutes'));
 app.use('/api/suppliers', require('./routes/supplierRoutes'));
 app.use('/api/system-modules', require('./routes/systemModuleRoutes'));
 app.use('/api/authorizations', require('./routes/ticketAuthorizationRoutes'));
+app.use('/api/alert-setup', require('./routes/alertSetupRoutes'));
 
 // ✅ RUTAS PÚBLICAS (Para registro sin token)
 app.use('/api/integrations/bacarnet', require('./routes/bacarnetIntegrationRoutes'));
+app.use('/api/integrations/victor-bravo', require('./routes/victorBravoIntegrationRoutes'));
 
 app.use('/api/public', require('./routes/publicDataRoutes'));
 
@@ -193,6 +192,23 @@ app.get('*', (req, res) => {
       return res.status(404).json({ success: false, message: 'API Endpoint no encontrado' });
   }
   res.sendFile(path.resolve(__dirname, '../../frontend/build', 'index.html'));
+});
+
+// --- 8a. ERRORES DEL FRONTEND ESTÁTICO ---
+// El manejador 7b queda antes de express.static: sin esto, las rutas mal formadas de los
+// bots (p. ej. /%c0%ae%c0%ae/etc/passwd → URIError) caían al manejador de Express y
+// llenaban el log con el stack completo.
+app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    const status = Number(err && (err.status || err.statusCode)) || 0;
+    if (err instanceof URIError || status === 400) {
+        return res.status(400).type('text').send('Solicitud inválida.');
+    }
+    if (status === 404 || status === 416) {
+        return res.status(status).end();
+    }
+    console.error(`[STATIC ERROR] ${req.method} ${String(req.originalUrl).slice(0, 200)}: ${err && err.message}`);
+    return res.status(status >= 400 && status < 600 ? status : 500).type('text').send('Error interno del servidor.');
 });
 
 // --- 8b. CAÍDAS DEL PROCESO (deja rastro en el log antes de que PM2 reinicie) ---

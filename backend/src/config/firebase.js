@@ -3,7 +3,10 @@
  * Para el Módulo de Compras - Arquitectura híbrida
  * FIREBASE_CREDENTIALS: ruta a archivo JSON (ej. ./firebase-service-account.json) o JSON string
  */
-const admin = require('firebase-admin');
+const { initializeApp, cert, getApps } = require('firebase-admin/app');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { getMessaging } = require('firebase-admin/messaging');
+const { getStorage } = require('firebase-admin/storage');
 const path = require('path');
 const fs = require('fs');
 
@@ -45,18 +48,18 @@ try {
             }
         }
 
-        if (credentials && !admin.apps.length) {
+        if (credentials && !getApps().length) {
             const projectId = credentials.project_id || '';
             const storageBucket = (process.env.FIREBASE_STORAGE_BUCKET || '').trim()
                 || (projectId + '.firebasestorage.app')
                 || (projectId + '.appspot.com');
-            admin.initializeApp({
-                credential: admin.credential.cert(credentials),
+            const app = initializeApp({
+                credential: cert(credentials),
                 storageBucket: storageBucket || undefined
             });
-            db = admin.firestore();
+            db = getFirestore(app);
             if (storageBucket) {
-                bucket = admin.storage().bucket(storageBucket);
+                bucket = getStorage(app).bucket(storageBucket);
                 console.log('[Firebase] Firestore y Storage. Proyecto:', projectId, 'Bucket:', storageBucket);
             } else {
                 console.warn('[Firebase] FIREBASE_STORAGE_BUCKET no definido. Storage deshabilitado.');
@@ -74,8 +77,19 @@ try {
     console.error('[Firebase] Error al inicializar:', error.message);
 }
 
+const isFirebaseReady = () => getApps().length > 0;
+
+const getMessagingClient = () => {
+    const apps = getApps();
+    return apps.length ? getMessaging(apps[0]) : null;
+};
+
+const serverTimestamp = () => FieldValue.serverTimestamp();
+
 module.exports = {
     db,
     bucket,
-    admin
+    isFirebaseReady,
+    getMessagingClient,
+    serverTimestamp
 };

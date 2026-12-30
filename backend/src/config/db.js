@@ -1,5 +1,6 @@
 const mysql = require('mysql2/promise');
 require('dotenv').config();
+const { mysqlSecurityOptions } = require('./dbSecurity');
 
 const pool = mysql.createPool({
 host: process.env.DB_HOST,
@@ -16,6 +17,9 @@ queueLimit: 0,
 enableKeepAlive: true,
 keepAliveInitialDelay: 10000,
 connectTimeout: 20000,
+
+// TLS para el login de MySQL 8 después de un reinicio (ver dbSecurity.js).
+...mysqlSecurityOptions(),
 
 // ✅ --- CORRECCIÓN DE ZONA HORARIA ---
 // 'Z' significa UTC. Cambiamos a '-03:00' (UTC-3)

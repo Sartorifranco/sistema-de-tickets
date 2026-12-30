@@ -1,27 +1,26 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import api from '../../config/axiosConfig';
 import { useAuth } from '../../context/AuthContext';
 import { ReportMetrics, ApiResponseError } from '../../types';
 import { isAxiosErrorTypeGuard } from '../../utils/typeGuards';
 import { Bar, Pie } from 'react-chartjs-2';
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend, ArcElement } from 'chart.js';
-import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import html2canvas from 'html2canvas';
-import { ticketStatusTranslations, ticketPriorityTranslations } from '../../utils/traslations';
+import { ticketStatusTranslations } from '../../utils/traslations';
 import { toast } from 'react-toastify';
 import { clCard } from '../../utils/cleanLightUi';
-
-// Type declaration for jspdf-autotable
-declare module 'jspdf' {
-    interface jsPDF {
-        autoTable: (options: any) => jsPDF;
-    }
-}
+import {
+    createBrandedPdf,
+    brandedTable,
+    afterTable,
+    drawSectionTitle,
+    drawKpiRow,
+    finalizePdf,
+    PDF_LAYOUT,
+} from '../../utils/pdfBrand';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend, ArcElement);
 
-// Interfaces for new report data
 interface CompanyReportData {
     companyName: string;
     ticketCount: number;
@@ -40,7 +39,6 @@ const AdminReportsPage: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [isDownloading, setIsDownloading] = useState(false);
-    const reportContainerRef = useRef<HTMLDivElement>(null);
 
     const fetchReportData = useCallback(async () => {
         setLoading(true);
@@ -69,45 +67,65 @@ const AdminReportsPage: React.FC = () => {
     }, [user, fetchReportData]);
 
     const handleDownloadPdf = async () => {
-        if (!metrics || !reportContainerRef.current) return;
+        if (!metrics) return;
         setIsDownloading(true);
         toast.info("Generando PDF, por favor espera...");
 
         try {
-            const doc = new jsPDF('p', 'mm', 'a4');
-            const canvas = await html2canvas(reportContainerRef.current, { scale: 2 });
-            const imgData = canvas.toDataURL('image/png');
+            const totalTickets = metrics.ticketsByStatus.reduce((acc, item) => acc + Number(item.count || 0), 0);
+            const generatedBy = [user?.first_name, user?.last_name].filter(Boolean).join(' ').trim() || user?.username;
 
-            doc.setFontSize(18);
-            doc.text('Reporte General del Sistema de Tickets', 14, 22);
-            doc.setFontSize(11);
-            doc.setTextColor(100);
-            doc.text(`Generado el: ${new Date().toLocaleString('es-AR')}`, 14, 30);
-
-            autoTable(doc, {
-                startY: 40,
-                head: [['Estado del Ticket', 'Cantidad']],
-                body: metrics.ticketsByStatus.map(item => [ticketStatusTranslations[item.status as keyof typeof ticketStatusTranslations] || item.status, item.count]),
+            const doc = await createBrandedPdf({
+                title: 'Reporte General del Sistema de Tickets',
+                subtitle: `Generado el ${new Date().toLocaleDateString('es-AR')}`,
             });
-            autoTable(doc, {
-                head: [['Tickets por Empresa', 'Cantidad']],
-                body: companyReport.map(item => [item.companyName, item.ticketCount]),
-            });
-            autoTable(doc, {
-                head: [['Agente', 'Tickets Asignados', 'Tickets Cerrados']],
-                body: agentReport.map(item => [item.username, item.assignedTickets, item.closedTickets]),
-            });
+            let y = PDF_LAYOUT.contentTop;
 
-            doc.addPage();
-            doc.setFontSize(18);
-            doc.text('Visualización Gráfica', 14, 22);
-            
-            const pdfWidth = doc.internal.pageSize.getWidth() - 28;
-            const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-            doc.addImage(imgData, 'PNG', 14, 30, pdfWidth, pdfHeight);
+            y = drawKpiRow(doc, [
+                { label: 'Tickets', value: totalTickets },
+                { label: 'Empresas', value: companyReport.length },
+                { label: 'Agentes', value: agentReport.length },
+            ], y);
 
-            doc.save(`reporte-completo-${new Date().toISOString().split('T')[0]}.pdf`);
-        } catch(err) {
+            y = drawSectionTitle(doc, 'Tickets por estado', y);
+            autoTable(doc, brandedTable({
+                startY: y,
+                head: [['Estado', 'Cantidad']],
+                body: metrics.ticketsByStatus.map((item) => [
+                    ticketStatusTranslations[item.status as keyof typeof ticketStatusTranslations] || item.status,
+                    String(item.count),
+                ]),
+                columnStyles: { 1: { halign: 'right' } },
+            }));
+            y = afterTable(doc);
+
+            y = drawSectionTitle(doc, 'Tickets por empresa', y);
+            autoTable(doc, brandedTable({
+                startY: y,
+                head: [['Empresa', 'Cantidad']],
+                body: companyReport.map((item) => [item.companyName, String(item.ticketCount)]),
+                columnStyles: { 1: { halign: 'right' } },
+            }));
+            y = afterTable(doc);
+
+            y = drawSectionTitle(doc, 'Rendimiento por agente', y);
+            autoTable(doc, brandedTable({
+                startY: y,
+                head: [['Agente', 'Asignados', 'Cerrados']],
+                body: agentReport.map((item) => [
+                    item.username,
+                    String(item.assignedTickets),
+                    String(item.closedTickets),
+                ]),
+                columnStyles: {
+                    1: { halign: 'right' },
+                    2: { halign: 'right' },
+                },
+            }));
+
+            const stamp = new Date().toISOString().split('T')[0];
+            finalizePdf(doc, `reporte-completo-${stamp}.pdf`, generatedBy ? { generatedBy } : {});
+        } catch (err) {
             toast.error("No se pudo generar el PDF.");
             console.error(err);
         } finally {
@@ -149,7 +167,7 @@ const AdminReportsPage: React.FC = () => {
                 </button>
             </div>
             
-            <div ref={reportContainerRef} className="space-y-8 bg-slate-50/80 p-4 sm:p-6 rounded-2xl border border-gray-100">
+            <div className="space-y-8 bg-slate-50/80 p-4 sm:p-6 rounded-2xl border border-gray-100">
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                     <div className={`${clCard} p-6`}>
                         <h2 className="text-xl font-bold text-gray-800 mb-4 text-center border-b border-gray-100 pb-2">Tickets por Estado</h2>

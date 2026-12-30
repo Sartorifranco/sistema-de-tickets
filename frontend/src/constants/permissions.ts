@@ -18,6 +18,9 @@ export const PERMISSION_KEYS = {
     DEPOSITARIOS_MANAGE: 'depositarios.manage',
     MONITORING_EQUIPOS: 'monitoring.equipos',
     MONITORING_REALTIME: 'monitoring.realtime',
+    MONITORING_NETWORK_OPS: 'monitoring.network_ops',
+    MONITORING_NETWORK_OPS_SUPERVISOR: 'monitoring.network_ops_supervisor',
+    MONITORING_NETWORK_OPS_ADMIN: 'monitoring.network_ops_admin',
     LOCATIONS_MANAGE: 'locations.manage',
     PROBLEMS_MANAGE: 'problems.manage',
     REPORTS_VIEW: 'reports.view',
@@ -100,6 +103,18 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
         permissions: [
             { key: PERMISSION_KEYS.MONITORING_EQUIPOS, label: 'Monitoreo de equipos' },
             { key: PERMISSION_KEYS.MONITORING_REALTIME, label: 'Monitoreo en tiempo real' },
+            {
+                key: PERMISSION_KEYS.MONITORING_NETWORK_OPS,
+                label: 'Operaciones de red (IT / Victor Bravo)',
+            },
+            {
+                key: PERMISSION_KEYS.MONITORING_NETWORK_OPS_SUPERVISOR,
+                label: 'Operaciones de Red: supervisor',
+            },
+            {
+                key: PERMISSION_KEYS.MONITORING_NETWORK_OPS_ADMIN,
+                label: 'Operaciones de Red: administrador',
+            },
         ],
     },
     {
@@ -169,7 +184,12 @@ export const LIMITED_AGENT_PRESET: PermissionKey[] = [
     PERMISSION_KEYS.TICKETS_ASSIGN,
 ];
 
-/** Agente sin permisos guardados en BD: preset operativo completo */
-export const AGENT_DEFAULT_PRESET: PermissionKey[] = [...AGENT_ASSIGNABLE_KEYS];
+/** Agente sin permisos guardados en BD: preset operativo completo, salvo Operaciones de Red (solo a mano) */
+export const AGENT_DEFAULT_PRESET: PermissionKey[] = AGENT_ASSIGNABLE_KEYS.filter(
+    (k) =>
+        k !== PERMISSION_KEYS.MONITORING_NETWORK_OPS &&
+        k !== PERMISSION_KEYS.MONITORING_NETWORK_OPS_SUPERVISOR &&
+        k !== PERMISSION_KEYS.MONITORING_NETWORK_OPS_ADMIN
+);
 
 export const STAFF_ROLES_WITH_PERMISSIONS = ['admin', 'agent'] as const;

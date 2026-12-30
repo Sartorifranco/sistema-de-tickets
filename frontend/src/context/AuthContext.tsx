@@ -17,13 +17,28 @@ interface RegisterData {
     department_id?: number | null;
 }
 
+export type LoginResult = true | { mfaRequired: true; mfaToken: string };
+
+export type MfaVerifyResult = { recoveryCodesLeft?: number };
+
+export class AuthApiError extends Error {
+    code?: string;
+    constructor(message: string, code?: string) {
+        super(message);
+        this.name = 'AuthApiError';
+        this.code = code;
+    }
+}
+
 interface AuthContextType {
     user: User | null;
     token: string | null;
     isAuthenticated: boolean;
     loading: boolean;
     error: string | null;
-    login: (credentials: LoginData) => Promise<boolean>;
+    login: (credentials: LoginData, options?: { mfaCapable?: boolean }) => Promise<LoginResult>;
+    verifyMfa: (mfaToken: string, code: string) => Promise<MfaVerifyResult>;
+    applySession: (token: string, refreshToken: string | null | undefined, user: User) => void;
     register: (userData: any) => Promise<boolean>;
     logout: () => void;
     refreshSession: () => Promise<boolean>;
@@ -32,6 +47,15 @@ interface AuthContextType {
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+function extractApiError(err: unknown, fallback: string): AuthApiError {
+    if (isAxiosErrorTypeGuard(err)) {
+        const data = err.response?.data as ApiResponseError | undefined;
+        return new AuthApiError(data?.message || fallback, data?.code);
+    }
+    if (err instanceof Error) return new AuthApiError(err.message);
+    return new AuthApiError(fallback);
+}
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     const [user, setUser] = useState<User | null>(null);
@@ -47,6 +71,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setToken(null);
         setUser(null);
         setIsAuthenticated(false);
+        setError(null);
+    }, []);
+
+    const applySession = useCallback((newToken: string, newRefreshToken: string | null | undefined, userData: User) => {
+        localStorage.setItem('token', newToken);
+        if (newRefreshToken) localStorage.setItem('refreshToken', newRefreshToken);
+        api.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
+        setToken(newToken);
+        setUser(normalizeAuthUser(userData));
+        setIsAuthenticated(true);
         setError(null);
     }, []);
     
@@ -72,39 +106,52 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         verifyUserSession();
     }, [logout]); // logout está en las dependencias
 
-    // ✅ CORRECCIÓN: La función 'login' ahora es más segura y explícita.
-    const login = useCallback(async (credentials: LoginData) => {
-        setLoading(true);
+    const login = useCallback(async (credentials: LoginData, options?: { mfaCapable?: boolean }): Promise<LoginResult> => {
+        // No tocar `loading` global: desmontaría LoginPage y perdería el mfaToken en estado.
         setError(null);
         try {
-            const response = await api.post('/api/auth/login', credentials);
+            const body = options?.mfaCapable === true
+                ? { ...credentials, mfaCapable: true }
+                : credentials;
+            const response = await api.post('/api/auth/login', body);
+
+            if (response.data?.mfaRequired === true && response.data?.mfaToken) {
+                return { mfaRequired: true, mfaToken: String(response.data.mfaToken) };
+            }
             
             if (response.data && response.data.token && response.data.user) {
                 const { token: newToken, refreshToken: newRefreshToken, user: userData } = response.data;
-    
-                localStorage.setItem('token', newToken);
-                if (newRefreshToken) localStorage.setItem('refreshToken', newRefreshToken);
-                api.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
-                setToken(newToken);
-                setUser(normalizeAuthUser(userData));
-                setIsAuthenticated(true);
-    
-                setLoading(false);
-                return true; // Login fue exitoso
-            } else {
-                throw new Error('La respuesta del servidor no tiene el formato esperado.');
+                applySession(newToken, newRefreshToken, userData);
+                return true;
             }
+
+            throw new Error('La respuesta del servidor no tiene el formato esperado.');
         } catch (err: unknown) {
-            setLoading(false);
-            const message = isAxiosErrorTypeGuard(err)
-                ? (err.response?.data as ApiResponseError)?.message || 'Error de inicio de sesión.'
-                : 'Error inesperado.';
-            setError(message);
+            const apiErr = extractApiError(err, 'Error de inicio de sesión.');
+            setError(apiErr.message);
             logout();
-            // Propagar el mensaje para que LoginPage pueda mostrarlo en toast
-            throw new Error(message);
+            throw apiErr;
         }
-    }, [logout]);
+    }, [logout, applySession]);
+
+    const verifyMfa = useCallback(async (mfaToken: string, code: string): Promise<MfaVerifyResult> => {
+        setError(null);
+        try {
+            const response = await api.post('/api/auth/mfa/verify', { mfaToken, code });
+            if (!response.data?.token || !response.data?.user) {
+                throw new AuthApiError('La respuesta del servidor no tiene el formato esperado.');
+            }
+            const { token: newToken, refreshToken: newRefreshToken, user: userData, recoveryCodesLeft } = response.data;
+            applySession(newToken, newRefreshToken, userData);
+            const result: MfaVerifyResult = {};
+            if (typeof recoveryCodesLeft === 'number') {
+                result.recoveryCodesLeft = recoveryCodesLeft;
+            }
+            return result;
+        } catch (err: unknown) {
+            throw extractApiError(err, 'Error al verificar el código.');
+        }
+    }, [applySession]);
 
 
     const refreshSession = useCallback(async (): Promise<boolean> => {
@@ -125,13 +172,27 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         }
     }, [logout]);
 
-    const register = useCallback(async (userData: any) => { return false; }, []);
+    const register = useCallback(async (_userData: RegisterData) => { return false; }, []);
     const clearError = useCallback(() => setError(null), []);
     const updateUserContext = useCallback((updatedUserData: Partial<User>) => {
         setUser(prevUser => prevUser ? { ...prevUser, ...updatedUserData } : null);
     }, []);
 
-    const value = { user, token, isAuthenticated, loading, error, login, register, logout, refreshSession, clearError, updateUserContext };
+    const value = {
+        user,
+        token,
+        isAuthenticated,
+        loading,
+        error,
+        login,
+        verifyMfa,
+        applySession,
+        register,
+        logout,
+        refreshSession,
+        clearError,
+        updateUserContext,
+    };
     
     // Muestra una pantalla de carga solo durante la verificación inicial
     if (loading) {

@@ -4,7 +4,7 @@ import { toast } from 'react-toastify';
 import api from '../config/axiosConfig';
 import { useAuth } from '../context/AuthContext';
 // ✅ MODIFICACIÓN: Se importa TicketPriority
-import { TicketData, Comment as TicketComment, TicketStatus, User, Attachment, TicketPriority } from '../types';
+import { TicketData, TicketStatus, User, TicketPriority } from '../types';
 import { ticketStatusTranslations, ticketPriorityTranslations } from '../utils/traslations';
 import { formatLocalDate } from '../utils/dateFormatter';
 import CommentForm from '../components/Common/CommentForm';
@@ -85,6 +85,28 @@ const AgentTicketDetailPage: React.FC = () => {
             toast.error("Error al reasignar el ticket.");
         } finally {
             setIsReassignModalOpen(false);
+        }
+    };
+
+    const assigneeLabel = (assignee: NonNullable<TicketData['assignees']>[number]) =>
+        assignee.first_name && assignee.last_name
+            ? `${assignee.first_name} ${assignee.last_name}`
+            : assignee.username || `Usuario #${assignee.id}`;
+
+    const handleRemoveAssignee = async (assignee: NonNullable<TicketData['assignees']>[number]) => {
+        if (!ticket) return;
+        const nombre = assigneeLabel(assignee);
+        if (!window.confirm(`¿Quitar a ${nombre} de este ticket?`)) return;
+        try {
+            await api.delete(`/api/tickets/${ticket.id}/assignees/${assignee.id}`);
+            toast.success(`Se quitó a ${nombre} del ticket.`);
+            await fetchAllData();
+        } catch (error: unknown) {
+            const message =
+                typeof error === 'object' && error !== null && 'response' in error
+                    ? (error as { response?: { data?: { message?: string } } }).response?.data?.message
+                    : undefined;
+            toast.error(message || 'No se pudo quitar al agente.');
         }
     };
 
@@ -288,7 +310,31 @@ const AgentTicketDetailPage: React.FC = () => {
                     
                     <div className={`${clCard} p-6`}>
                         <strong className="block text-sm text-gray-500 mb-2">Agente Asignado</strong>
-                        <p className="text-lg font-medium">{ticket.agent_names || ticket.agent_name || 'No asignado'}</p>
+                        {ticket.assignees && ticket.assignees.length > 0 ? (
+                            <ul className="space-y-2">
+                                {ticket.assignees.map((assignee) => (
+                                    <li key={assignee.id} className="flex items-center justify-between gap-3">
+                                        <span className="text-lg font-medium min-w-0 break-words">
+                                            {assigneeLabel(assignee)}
+                                            {assignee.is_primary ? (
+                                                <span className="ml-2 text-xs font-semibold text-gray-500">Principal</span>
+                                            ) : null}
+                                        </span>
+                                        {ticket.status !== 'closed' && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleRemoveAssignee(assignee)}
+                                                className="bg-gray-200 hover:bg-gray-300 text-red-600 font-semibold text-xs px-3 py-1.5 rounded-xl shrink-0"
+                                            >
+                                                Quitar
+                                            </button>
+                                        )}
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <p className="text-lg font-medium">{ticket.agent_names || ticket.agent_name || 'No asignado'}</p>
+                        )}
                     </div>
                     {(user?.role === 'admin' || user?.role === 'agent') && (
                         <div className={`${clCard} p-6`}>

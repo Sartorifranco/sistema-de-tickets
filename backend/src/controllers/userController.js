@@ -418,7 +418,7 @@ const adminResetPassword = asyncHandler(async (req, res) => {
     const hashedNewPassword = await bcrypt.hash(newPassword, salt);
 
     await pool.execute(
-        'UPDATE users SET password = ?, is_active = 1, activation_token = NULL, activation_token_expires = NULL WHERE id = ?',
+        'UPDATE users SET password = ?, password_changed_at = NOW(), is_active = 1, activation_token = NULL, activation_token_expires = NULL WHERE id = ?',
         [hashedNewPassword, userId]
     );
 

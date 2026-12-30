@@ -136,6 +136,28 @@ const AdminTicketDetailPage: React.FC = () => {
         }
     };
 
+    const assigneeLabel = (assignee: NonNullable<TicketData['assignees']>[number]) =>
+        assignee.first_name && assignee.last_name
+            ? `${assignee.first_name} ${assignee.last_name}`
+            : assignee.username || `Usuario #${assignee.id}`;
+
+    const handleRemoveAssignee = async (assignee: NonNullable<TicketData['assignees']>[number]) => {
+        if (!ticket) return;
+        const nombre = assigneeLabel(assignee);
+        if (!window.confirm(`¿Quitar a ${nombre} de este ticket?`)) return;
+        try {
+            await api.delete(`/api/tickets/${ticket.id}/assignees/${assignee.id}`);
+            toast.success(`Se quitó a ${nombre} del ticket.`);
+            fetchTicketDetails();
+        } catch (error: unknown) {
+            const message =
+                typeof error === 'object' && error !== null && 'response' in error
+                    ? (error as { response?: { data?: { message?: string } } }).response?.data?.message
+                    : undefined;
+            toast.error(message || 'No se pudo quitar al agente.');
+        }
+    };
+
     // ✅ AÑADIDO: Función para eliminar el ticket
     const handleDeleteTicket = async () => {
         if (!ticket) return;
@@ -337,7 +359,31 @@ const AdminTicketDetailPage: React.FC = () => {
 
                         <div className={`${clCard} p-6`}>
                             <h2 className="text-xl font-bold text-gray-800 mb-4 border-b border-gray-100 pb-2">Agente Asignado</h2>
-                            <p className="font-semibold text-lg">{ticket.agent_names || ticket.agent_name || 'Sin asignar'}</p>
+                            {ticket.assignees && ticket.assignees.length > 0 ? (
+                                <ul className="space-y-2">
+                                    {ticket.assignees.map((assignee) => (
+                                        <li key={assignee.id} className="flex items-center justify-between gap-3">
+                                            <span className="font-semibold text-lg min-w-0 break-words">
+                                                {assigneeLabel(assignee)}
+                                                {assignee.is_primary ? (
+                                                    <span className="ml-2 text-xs font-semibold text-gray-500">Principal</span>
+                                                ) : null}
+                                            </span>
+                                            {ticket.status !== 'closed' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleRemoveAssignee(assignee)}
+                                                    className="bg-gray-200 hover:bg-gray-300 text-red-600 font-semibold text-xs px-3 py-1.5 rounded-xl shrink-0"
+                                                >
+                                                    Quitar
+                                                </button>
+                                            )}
+                                        </li>
+                                    ))}
+                                </ul>
+                            ) : (
+                                <p className="font-semibold text-lg">{ticket.agent_names || ticket.agent_name || 'Sin asignar'}</p>
+                            )}
                         </div>
 
                         <div className={`${clCard} p-6`}>

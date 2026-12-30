@@ -1,15 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams, Link, useNavigate } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 
 // Rutas de importación validadas para la estructura del proyecto
 import api from '../config/axiosConfig';
-import { ApiResponseError } from '../types';
 import { isAxiosErrorTypeGuard } from '../utils/typeGuards';
 
 const ActivateAccountPage: React.FC = () => {
     const [searchParams] = useSearchParams();
-    const navigate = useNavigate();
 
     const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
     const [message, setMessage] = useState('Verificando tu cuenta, por favor espera...');

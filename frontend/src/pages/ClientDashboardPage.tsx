@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import api from '../config/axiosConfig';
-import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { Department } from '../types';
 
@@ -15,7 +14,6 @@ interface ClientMetrics {
 
 // --- Componente del Modal para Crear Ticket ---
 const CreateTicketModal: React.FC<{ isOpen: boolean; onClose: () => void; onSuccess: () => void; }> = ({ isOpen, onClose, onSuccess }) => {
-    const { user } = useAuth();
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
     const [departmentId, setDepartmentId] = useState('');

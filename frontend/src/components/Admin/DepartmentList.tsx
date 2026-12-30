@@ -3,7 +3,6 @@ import departmentService, { Department } from '../../services/departmentService'
 import { useAuth } from '../../context/AuthContext';
 import { useNotification } from '../../context/NotificationContext';
 import { isAxiosErrorTypeGuard, ApiResponseError } from '../../utils/typeGuards';
-import { formatLocalDate } from '../../utils/dateFormatter';
 
 const DepartmentList: React.FC = () => {
     const { token } = useAuth();
@@ -12,11 +11,11 @@ const DepartmentList: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const [currentDepartment, setCurrentDepartment] = useState<Department | null>(null);
-    const [newDepartmentName, setNewDepartmentName] = useState('');
-    const [newDepartmentDescription, setNewDepartmentDescription] = useState('');
+    const [, setCurrentDepartment] = useState<Department | null>(null);
+    const [, setNewDepartmentName] = useState('');
+    const [, setNewDepartmentDescription] = useState('');
     const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
-    const [departmentToDeleteId, setDepartmentToDeleteId] = useState<number | null>(null);
+    const [, setDepartmentToDeleteId] = useState<number | null>(null);
 
     const fetchDepartments = useCallback(async () => {
         setLoading(true);
@@ -42,81 +41,16 @@ const DepartmentList: React.FC = () => {
         fetchDepartments();
     }, [fetchDepartments]);
 
-    const handleCreateDepartment = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!newDepartmentName.trim()) {
-            addNotification('Department name cannot be empty.', 'warning');
-            return;
-        }
-        setLoading(true);
-        try {
-            if (!token) return;
-            await departmentService.createDepartment(token, { name: newDepartmentName, description: newDepartmentDescription });
-            addNotification('Department created successfully.', 'success');
-            setIsModalOpen(false);
-            setNewDepartmentName('');
-            setNewDepartmentDescription('');
-            fetchDepartments();
-        } catch (err: unknown) {
-            const message = isAxiosErrorTypeGuard(err) ? (err.response?.data as ApiResponseError)?.message || 'Error creating department.' : 'An unexpected error occurred.';
-            addNotification(`Error creating department: ${message}`, 'error');
-        } finally {
-            setLoading(false);
-        }
-    };
-
     const handleEditDepartment = (department: Department) => {
         setCurrentDepartment(department);
         setNewDepartmentName(department.name);
         setNewDepartmentDescription(department.description);
         setIsModalOpen(true);
     };
-
-    const handleUpdateDepartment = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!currentDepartment || !newDepartmentName.trim()) {
-            addNotification('Department name cannot be empty.', 'warning');
-            return;
-        }
-        setLoading(true);
-        try {
-            if (!token) return;
-            await departmentService.updateDepartment(token, currentDepartment.id, { name: newDepartmentName, description: newDepartmentDescription });
-            addNotification('Department updated successfully.', 'success');
-            setIsModalOpen(false);
-            setCurrentDepartment(null);
-            setNewDepartmentName('');
-            setNewDepartmentDescription('');
-            fetchDepartments();
-        } catch (err: unknown) {
-            const message = isAxiosErrorTypeGuard(err) ? (err.response?.data as ApiResponseError)?.message || 'Error updating department.' : 'An unexpected error occurred.';
-            addNotification(`Error updating department: ${message}`, 'error');
-        } finally {
-            setLoading(false);
-        }
-    };
     
     const handleDeleteClick = (id: number) => {
         setDepartmentToDeleteId(id);
         setIsConfirmModalOpen(true);
-    };
-
-    const confirmDeleteDepartment = async () => {
-        if (departmentToDeleteId === null) return;
-        setIsConfirmModalOpen(false);
-        setLoading(true);
-        try {
-            if (!token) return;
-            await departmentService.deleteDepartment(token, departmentToDeleteId);
-            addNotification('Department deleted successfully.', 'success');
-            fetchDepartments();
-        } catch (err: unknown) {
-            const message = isAxiosErrorTypeGuard(err) ? (err.response?.data as ApiResponseError)?.message || 'Error deleting department.' : 'An unexpected error occurred.';
-            addNotification(`Error deleting department: ${message}`, 'error');
-        } finally {
-            setLoading(false);
-            setDepartmentToDeleteId(null);
-        }
     };
 
     if (loading) return <p className="p-8 text-center text-gray-600">Loading departments...</p>;

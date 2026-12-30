@@ -5,6 +5,7 @@ const {
     userHasAllPermissions,
     userHasAnyPermission,
 } = require('../services/userPermissionsService');
+const { isTokenIssuedBeforePasswordChange } = require('../services/passwordResetCore');
 
 /**
  * Middleware de autenticación JWT.
@@ -51,10 +52,19 @@ const authenticateToken = async (req, res, next) => {
         });
     }
 
+    // El token temporal del segundo paso del login no es una sesión.
+    if (decoded && decoded.type === 'mfa_pending') {
+        return res.status(401).json({
+            success: false,
+            message: 'No autorizado: el token es inválido.',
+            code: 'TOKEN_INVALID',
+        });
+    }
+
     try {
         const [rows] = await pool.execute(
             `SELECT u.id, u.username, u.email, u.role, u.department_id, u.company_id,
-                    u.is_super_admin,
+                    u.is_super_admin, u.password_changed_at,
                     c.name AS company_name
              FROM users u
              LEFT JOIN companies c ON u.company_id = c.id
@@ -71,11 +81,21 @@ const authenticateToken = async (req, res, next) => {
         }
 
         const user = rows[0];
+
+        if (isTokenIssuedBeforePasswordChange(decoded.iat, user.password_changed_at)) {
+            return res.status(401).json({
+                success: false,
+                message: 'Tu sesión ha expirado. Por favor, iniciá sesión nuevamente.',
+                code: 'TOKEN_EXPIRED',
+            });
+        }
+
         const extras = await loadUserAuthExtras(user.id);
         req.user = {
             ...user,
             is_super_admin: extras.is_super_admin,
             permissions: extras.permissions,
+            mfa_verified: decoded.mfa === true,
         };
         return next();
     } catch (dbError) {

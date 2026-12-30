@@ -47,6 +47,31 @@ async function resolveAssignableUserIds(ids, allowedRoles = ASSIGNABLE_ROLES) {
 }
 
 /**
+ * Quita un ID de la lista de asignados conservando el orden (primario primero).
+ * @param {Array<number|string>} currentIds
+ * @param {number|string} userId
+ * @returns {number[]|null} lista restante, o null si ese usuario no estaba
+ */
+function removeAssigneeFromList(currentIds, userId) {
+    const target = parseInt(userId, 10);
+    if (Number.isNaN(target)) return null;
+    const ids = [];
+    const seen = new Set();
+    let found = false;
+    for (const item of currentIds || []) {
+        const id = parseInt(item, 10);
+        if (Number.isNaN(id) || seen.has(id)) continue;
+        seen.add(id);
+        if (id === target) {
+            found = true;
+            continue;
+        }
+        ids.push(id);
+    }
+    return found ? ids : null;
+}
+
+/**
  * Reemplaza assignees de un ticket. El primero es primario.
  * También actualiza tickets.assigned_to_user_id.
  */
@@ -74,7 +99,12 @@ async function syncTicketAssignees(ticketId, userIds, db = pool) {
             [ticketId, unique[i], i === 0 ? 1 : 0]
         );
     }
-    await db.execute('UPDATE tickets SET assigned_to_user_id = ? WHERE id = ?', [primaryId, ticketId]);
+    // assigned_at solo cambia si cambia el responsable principal (sumar co-asignados no lo toca).
+    // MySQL evalúa el SET de izquierda a derecha: assigned_at va primero para comparar con el valor anterior.
+    await db.execute(
+        'UPDATE tickets SET assigned_at = IF(assigned_to_user_id <=> ?, assigned_at, NOW()), assigned_to_user_id = ? WHERE id = ?',
+        [primaryId, primaryId, ticketId]
+    );
     return { primaryId, assigneeIds: unique };
 }
 
@@ -150,6 +180,7 @@ module.exports = {
     MAINTENANCE_COMPANION_ROLES,
     parseAssigneeIdList,
     resolveAssignableUserIds,
+    removeAssigneeFromList,
     syncTicketAssignees,
     getTicketAssignees,
     isUserTicketAssignee,

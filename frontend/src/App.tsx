@@ -9,6 +9,7 @@ import { SystemModulesProvider } from './context/SystemModulesContext';
 import { getSocketUrl } from './config/axiosConfig';
 import { NotificationProvider } from './context/NotificationContext';
 import Layout from './components/Layout/Layout';
+import { HttpsNotice, isInsecureRemote } from './components/Common/HttpsNotice';
 import AdminModuleSettingsPage from './pages/AdminModuleSettingsPage';
 
 // Importaciones de páginas
@@ -16,6 +17,8 @@ import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/Auth/RegisterPage';
 import ActivateAccountPage from './pages/ActivateAccountPage';
 import SetPasswordPage from './pages/SetPasswordPage';
+import ForgotPasswordPage from './pages/ForgotPasswordPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
 import NotFoundPage from './pages/NotFoundPage';
 import ProfilePage from './pages/ProfilePage';
 import AdminDashboard from './pages/AdminDashboard';
@@ -39,8 +42,7 @@ import AdminProblemsPage from './pages/AdminProblemsPage';
 import AdminLocationsPage from './pages/AdminLocationPage';
 // ✅ NUEVO: Importar la página de depositarios
 import DepositariosPage from './pages/DepositariosPage';
-import EquipmentMonitoringPage from './pages/EquipmentMonitoringPage';
-import MonitoringPage from './pages/MonitoringPage';
+import NetworkOpsPage from './pages/networkOps/NetworkOpsPage';
 import TreasuryMachinesDashboard from './pages/TreasuryMachinesDashboard';
 import MyPurchasesPage from './pages/MyPurchasesPage';
 import PurchaseRequestPage from './pages/PurchaseRequestPage';
@@ -89,6 +91,7 @@ const SocketConnectionManager: React.FC<{ children: React.ReactNode }> = ({ chil
 };
 
 const App: React.FC = () => {
+    if (isInsecureRemote()) return <HttpsNotice />;
     return (
         <Router>
             <AuthProvider>
@@ -102,6 +105,8 @@ const App: React.FC = () => {
                         <Route path="/register" element={<RegisterPage />} />
                         <Route path="/activate-account" element={<ActivateAccountPage />} />
                         <Route path="/set-password/:token" element={<SetPasswordPage />} />
+                        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                        <Route path="/reset-password" element={<ResetPasswordPage />} />
                         <Route path="/success-approval" element={<SuccessApprovalPage />} />
                         <Route path="/mock-email" element={<MockEmailPage />} />
                         <Route path="/autorizar" element={<AuthorizeEquipmentPage />} />
@@ -124,8 +129,7 @@ const App: React.FC = () => {
                             <Route path="/admin/problemas" element={<PrivateRoute roles={['admin']} permission={P.PROBLEMS_MANAGE} module="problems"><AdminProblemsPage /></PrivateRoute>} />
                             <Route path="/admin/ubicaciones" element={<PrivateRoute roles={['admin']} permission={P.LOCATIONS_MANAGE} module="locations"><AdminLocationsPage /></PrivateRoute>} />
                             <Route path="/admin/depositarios" element={<PrivateRoute roles={['admin']} permission={P.DEPOSITARIOS_VIEW} module="depositarios"><DepositariosPage /></PrivateRoute>} />
-                            <Route path="/admin/equipos" element={<PrivateRoute roles={['admin']} permission={P.MONITORING_EQUIPOS} module="monitoring"><EquipmentMonitoringPage /></PrivateRoute>} />
-                            <Route path="/admin/monitoreo" element={<PrivateRoute roles={['admin']} permission={P.MONITORING_REALTIME} module="monitoring"><MonitoringPage /></PrivateRoute>} />
+                            <Route path="/admin/red" element={<PrivateRoute roles={['admin']} permission={P.MONITORING_NETWORK_OPS} module="monitoring"><NetworkOpsPage /></PrivateRoute>} />
                             <Route path="/admin/tesoreria-maquinas" element={<PrivateRoute roles={['admin']} permission={P.TREASURY_MACHINES_VIEW} module="treasury"><TreasuryMachinesDashboard /></PrivateRoute>} />
 
                             {/* Rutas de Agente */}
@@ -134,8 +138,7 @@ const App: React.FC = () => {
                             <Route path="/agent/tickets/:id" element={<PrivateRoute roles={['agent']} permission={P.TICKETS_VIEW}><AgentTicketDetailPage /></PrivateRoute>} />
                             <Route path="/reports" element={<PrivateRoute roles={['admin', 'agent']} permission={P.REPORTS_VIEW} module="reports"><ReportsPage /></PrivateRoute>} />
                             <Route path="/agent/depositarios" element={<PrivateRoute roles={['agent']} permission={P.DEPOSITARIOS_VIEW} module="depositarios"><DepositariosPage /></PrivateRoute>} />
-                            <Route path="/agent/equipos" element={<PrivateRoute roles={['agent']} permission={P.MONITORING_EQUIPOS} module="monitoring"><EquipmentMonitoringPage /></PrivateRoute>} />
-                            <Route path="/agent/monitoreo" element={<PrivateRoute roles={['agent']} permission={P.MONITORING_REALTIME} module="monitoring"><MonitoringPage /></PrivateRoute>} />
+                            <Route path="/agent/red" element={<PrivateRoute roles={['agent']} permission={P.MONITORING_NETWORK_OPS} module="monitoring"><NetworkOpsPage /></PrivateRoute>} />
                             <Route path="/agent/tesoreria-maquinas" element={<PrivateRoute roles={['agent']} permission={P.TREASURY_MACHINES_VIEW} module="treasury"><TreasuryMachinesDashboard /></PrivateRoute>} />
                             
                             {/* Rutas de Cliente (también para Jefe y Compras - empleados Bacar) */}

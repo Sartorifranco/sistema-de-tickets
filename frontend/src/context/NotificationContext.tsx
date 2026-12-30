@@ -4,6 +4,7 @@ import { toast } from 'react-toastify';
 import io, * as SocketIOClient from 'socket.io-client'; 
 import api, { getSocketUrl } from '../config/axiosConfig'; 
 import { useAuth } from './AuthContext'; 
+import { playAlertSound, unlockAudio } from '../utils/alertSound';
 
 // 1. DEFINICIÓN DE TIPOS CLAVE
 interface Notification {
@@ -101,10 +102,26 @@ export const NotificationProvider: React.FC<{ children: ReactNode; socket?: Sock
         }
     }, [isAuthenticated, user, externalSocket]);
 
+    // --- Lógica de Desbloqueo de Audio por Interacción ---
+    useEffect(() => {
+        const handleUserInteraction = () => {
+            unlockAudio();
+        };
+
+        document.addEventListener('click', handleUserInteraction, { once: true });
+        document.addEventListener('keydown', handleUserInteraction, { once: true });
+
+        return () => {
+            document.removeEventListener('click', handleUserInteraction);
+            document.removeEventListener('keydown', handleUserInteraction);
+        };
+    }, []);
+
     // --- Lógica de Escucha de Eventos (Real-time) ---
     useEffect(() => {
         if (socket) { 
             const handleNewNotification = (notification: Notification) => {
+                playAlertSound(String(notification?.type || '').startsWith('security') ? 'security' : 'ticket');
                 setNotifications((prev: Notification[]) => [notification, ...prev]); 
                 setUnreadCount((prev) => prev + 1);
             };

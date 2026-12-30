@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import api from '../../config/axiosConfig';
 import { useAuth } from '../../context/AuthContext';
 import { useNotification } from '../../context/NotificationContext';
-import { TicketData, ApiResponseError, Department, User, TicketStatus } from '../../types';
+import { TicketData, ApiResponseError, TicketStatus } from '../../types';
 import { isAxiosErrorTypeGuard } from '../../utils/typeGuards';
 import { ticketPriorityTranslations } from '../../utils/traslations';
 import TicketDetailModal from './TicketDetailModal'; 

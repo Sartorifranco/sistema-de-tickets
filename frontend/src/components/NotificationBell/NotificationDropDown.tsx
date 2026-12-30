@@ -4,7 +4,6 @@ import { useAuth } from '../../context/AuthContext';
 import { useNotification } from '../../context/NotificationContext';
 import { Notification } from '../../types';
 import { isAxiosErrorTypeGuard, ApiResponseError } from '../../utils/typeGuards';
-import { format } from 'date-fns';
 import { formatLocalDate } from '../../utils/dateFormatter'; // Using the centralized date formatter
 
 interface NotificationDropdownProps {

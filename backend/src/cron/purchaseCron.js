@@ -3,14 +3,13 @@
  * Ejecuta: Lunes a Viernes a las 9:00 AM
  */
 const cron = require('node-cron');
-const admin = require('firebase-admin');
-const { db } = require('../config/firebase');
+const { db, serverTimestamp: firestoreServerTimestamp } = require('../config/firebase');
 const { notifyUserWithPrefs } = require('../services/notificationService');
 const pool = require('../config/db');
 
 const serverTimestamp = () => {
     try {
-        return admin.firestore.FieldValue.serverTimestamp();
+        return firestoreServerTimestamp();
     } catch {
         return new Date();
     }
