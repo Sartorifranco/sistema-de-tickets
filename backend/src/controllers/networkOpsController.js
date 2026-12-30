@@ -24,6 +24,13 @@ const {
     validateBloqueo,
     validateVpnAlta,
     validateVpnBaja,
+    gruposVpnPermitidos,
+    validateUsuarioGuardar,
+    validateTipoCrear,
+    validateCatEquipoGuardar,
+    validateCatEquipoBorrar,
+    MSG_SOLO_ADMIN_NETWORK_OPS,
+    recortarCamposAdminNetworkOps,
     validateSitios,
     validateReglas,
     validateCategoria,
@@ -95,14 +102,15 @@ const getNetworkOpsResource = asyncHandler(async (req, res) => {
 
     try {
         const usuario = resolveUsuarioLabel(req.user);
-        const result = await fetchNetworkOpsResource(recurso, usuario, resolveNetworkOpsRol(req.user));
+        const rol = resolveNetworkOpsRol(req.user);
+        const result = await fetchNetworkOpsResource(recurso, usuario, rol);
 
         return res.status(200).json({
             success: true,
             recurso: result.recurso,
             source: result.source,
             clientIp: getClientIp(req),
-            data: result.data,
+            data: recortarCamposAdminNetworkOps(result.data, rol),
         });
     } catch (err) {
         const status = err.statusCode || 502;
@@ -1383,21 +1391,22 @@ function auditVpnAltaDetalle(campos, resultado, ip) {
  * @route   POST /api/network-ops/acciones/vpn-alta
  */
 const postVpnAlta = asyncHandler(async (req, res) => {
-    const altaCheck = validateVpnAlta(req.body);
-    if (!altaCheck.ok) {
-        return res.status(400).json({
-            ok: false,
-            error: 'INVALID_VPN_ALTA',
-            message: altaCheck.message,
-        });
-    }
-
     const { usuario, userId, username, userRole } = auditUser(req);
     if (!usuario) {
         return res.status(400).json({
             ok: false,
             error: 'USUARIO_MISSING',
             message: 'No se pudo determinar el usuario para x-usuario.',
+        });
+    }
+
+    const grupos = await gruposVpnPermitidos(usuario, resolveNetworkOpsRol(req.user));
+    const altaCheck = validateVpnAlta(req.body, grupos);
+    if (!altaCheck.ok) {
+        return res.status(400).json({
+            ok: false,
+            error: 'INVALID_VPN_ALTA',
+            message: altaCheck.message,
         });
     }
 
@@ -1745,6 +1754,142 @@ const postOrdenPc = (req, res, next) => {
     return handler(req, res, next);
 };
 
+/**
+ * Acción de administrador: 403 antes de validar o llamar al panel.
+ * @param {string} accion
+ * @param {(payload: object, usuario?: string) => any} validar
+ * @param {string} errorMsg
+ * @param {(check: any) => { texto: string, detalle: Record<string, unknown> }} auditoria
+ */
+function crearPostAdmin(accion, validar, errorMsg, auditoria) {
+    return asyncHandler(async (req, res) => {
+        if (resolveNetworkOpsRol(req.user) !== 'administrador') {
+            return res.status(403).json({
+                ok: false,
+                error: 'FORBIDDEN',
+                message: MSG_SOLO_ADMIN_NETWORK_OPS,
+            });
+        }
+
+        const { usuario, userId, username, userRole } = auditUser(req);
+        if (!usuario) {
+            return res.status(400).json({
+                ok: false,
+                error: 'USUARIO_MISSING',
+                message: 'No se pudo determinar el usuario para x-usuario.',
+            });
+        }
+
+        const check = validar(req.body, usuario);
+        if (!check.ok) {
+            return res.status(400).json({
+                ok: false,
+                error: `INVALID_${accion.toUpperCase()}`,
+                message: check.message,
+            });
+        }
+
+        const audit = auditoria(check);
+
+        try {
+            const result = await runPanelAccion(
+                accion,
+                check.campos,
+                usuario,
+                resolveNetworkOpsRol(req.user)
+            );
+
+            await logActivity(
+                userId,
+                username,
+                userRole,
+                `network_ops_${accion}`,
+                audit.texto,
+                'network_ops',
+                null,
+                null,
+                { ...audit.detalle, resultado: 'ok' }
+            );
+
+            return res.status(200).json({ ok: true, msg: result.msg || 'Listo' });
+        } catch (err) {
+            const status = err.statusCode || 502;
+            const errorCode = err.code != null ? err.code : 'NETWORK_OPS_ACTION_ERROR';
+
+            await logActivity(
+                userId,
+                username,
+                userRole,
+                `network_ops_${accion}`,
+                `${audit.texto} falló (${errorCode})`,
+                'network_ops',
+                null,
+                null,
+                { ...audit.detalle, resultado: String(errorCode) }
+            );
+
+            return res.status(status).json({
+                ok: false,
+                error: errorCode,
+                message: err.message || errorMsg,
+            });
+        }
+    });
+}
+
+/** @route POST /api/network-ops/acciones/usuario-guardar */
+const postUsuarioGuardar = crearPostAdmin(
+    'usuario_guardar',
+    (payload, usuario) => validateUsuarioGuardar(payload, usuario),
+    'Error al guardar el usuario.',
+    ({ campos }) => ({
+        texto: `Usuario ${campos.id == null ? 'nuevo' : `#${campos.id}`} (${campos.usuario})`,
+        detalle: {
+            id: campos.id == null ? 'nuevo' : campos.id,
+            usuario: campos.usuario,
+            admin: campos.admin,
+            rol: campos.rol,
+            activo: campos.activo,
+        },
+    })
+);
+
+/** @route POST /api/network-ops/acciones/tipo-crear */
+const postTipoCrear = crearPostAdmin(
+    'tipo_crear',
+    (payload) => validateTipoCrear(payload),
+    'Error al crear el tipo de acceso.',
+    ({ campos }) => ({
+        texto: `Tipo de acceso VPN ${campos.nombre}`,
+        detalle: {
+            nombre: campos.nombre,
+            rutas: campos.rutas.split(',').filter((p) => p.trim()).length,
+        },
+    })
+);
+
+/** @route POST /api/network-ops/acciones/cat-equipo-guardar */
+const postCatEquipoGuardar = crearPostAdmin(
+    'cat_equipo_guardar',
+    (payload) => validateCatEquipoGuardar(payload),
+    'Error al guardar la categoría.',
+    ({ campos }) => ({
+        texto: `Categoría de ${campos.mac}: ${campos.categoria}`,
+        detalle: { mac: campos.mac, categoria: campos.categoria, tipo: campos.tipo },
+    })
+);
+
+/** @route POST /api/network-ops/acciones/cat-equipo-borrar */
+const postCatEquipoBorrar = crearPostAdmin(
+    'cat_equipo_borrar',
+    (payload) => validateCatEquipoBorrar(payload),
+    'Error al quitar la categoría.',
+    ({ campos }) => ({
+        texto: `Quitar categoría de ${campos.mac}`,
+        detalle: { mac: campos.mac },
+    })
+);
+
 module.exports = {
     getNetworkOpsAccess,
     getNetworkOpsResource,
@@ -1774,4 +1919,8 @@ module.exports = {
     postReglaQuitar,
     postFiltroYa,
     postOrdenPc,
+    postUsuarioGuardar,
+    postTipoCrear,
+    postCatEquipoGuardar,
+    postCatEquipoBorrar,
 };

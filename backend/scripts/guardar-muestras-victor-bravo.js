@@ -18,6 +18,7 @@
  *  Por defecto elige solos un equipo y un switch en línea del inventario. Opcional:
  *    --q "texto"  --mac AA:BB:CC:DD:EE:FF  --switch-mac AA:BB:CC:DD:EE:FF  --sitio "Bacar"
  *    --solo-acciones   → no vuelve a guardar resumen/red/wifi/seguridad
+ *    --rol administrador|supervisor   → se manda en x-rol (lecturas GET y acciones de lectura)
  */
 require('dotenv').config({ path: require('path').join(__dirname, '../.env') });
 
@@ -62,9 +63,16 @@ const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 const DYNAMIC_KEY_PARENTS = new Set(['qr_red']);
 
 const KEEP_KEYS = new Set(['estado', 'gravedad', 'tipo', 'conexion', 'grupo', 'uso', 'accion', 'clave']);
+/** Campos personales o de equipos que hay que tapar aunque parezcan fechas u otros valores fijos. */
+const TAPAR_SIEMPRE = new Set(['nombre', 'email', 'usuario', 'dueno', 'nota', 'fab']);
 
 function maskString(key, value) {
     if (value.trim() === '') return value;
+    if (TAPAR_SIEMPRE.has(key)) {
+        EMAIL.lastIndex = 0;
+        if (EMAIL.test(value) || key === 'email') return 'usuario@ejemplo.com';
+        return `ejemplo-${key || 'texto'}`;
+    }
     const isDate = !Number.isNaN(Date.parse(value)) && /\d{4}-\d{2}-\d{2}/.test(value);
     if (isDate) return value;
     if (KEEP_KEYS.has(key)) {
@@ -128,26 +136,32 @@ function leerArgs(argv) {
         else if (a === '--mac') args.mac = argv[++i];
         else if (a === '--switch-mac') args.switchMac = argv[++i];
         else if (a === '--sitio') args.sitio = argv[++i];
+        else if (a === '--rol') args.rol = argv[++i];
+    }
+    if (args.rol && args.rol !== 'administrador' && args.rol !== 'supervisor') {
+        throw new Error('El --rol tiene que ser administrador o supervisor.');
     }
     return args;
 }
 
 /** POST a la API de acciones del panel. Solo acepta las acciones de ACCIONES_LECTURA. */
-async function consultarAccion(cuerpo) {
+async function consultarAccion(cuerpo, rol) {
     if (!ACCIONES_LECTURA.has(cuerpo.accion)) throw new Error(`Acción no permitida en este script: ${cuerpo.accion}`);
     const token = getApiToken();
     if (!token) throw new Error('Falta VICTOR_BRAVO_API_TOKEN en el .env del backend.');
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Number(process.env.N8N_NETWORK_OPS_TIMEOUT_MS) || 30_000);
     try {
+        const headers = {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            'x-api-token': token,
+            'x-usuario': sanitizeUsuario('muestras-sistema-tickets'),
+        };
+        if (rol === 'administrador' || rol === 'supervisor') headers['x-rol'] = rol;
         const res = await fetch(getAccionUrl(), {
             method: 'POST',
-            headers: {
-                Accept: 'application/json',
-                'Content-Type': 'application/json',
-                'x-api-token': token,
-                'x-usuario': sanitizeUsuario('muestras-sistema-tickets'),
-            },
+            headers,
             body: JSON.stringify(cuerpo),
             signal: controller.signal,
         });
@@ -185,6 +199,7 @@ function elegirParametros(args, inventario) {
 }
 
 async function guardarAcciones(args, inventario, lines, warnings) {
+    const rol = args.rol || null;
     const p = elegirParametros(args, inventario);
     const consultas = [
         ['red_buscar-q', p.q && { accion: 'red_buscar', q: p.q }, 'falta un texto para buscar (--q)'],
@@ -200,7 +215,7 @@ async function guardarAcciones(args, inventario, lines, warnings) {
             continue;
         }
         try {
-            const data = await consultarAccion(cuerpo);
+            const data = await consultarAccion(cuerpo, rol);
             const tapado = sanitize(data);
             fs.writeFileSync(path.join(RAW_DIR, `accion-${nombre}.json`), JSON.stringify({ pedido: cuerpo, respuesta: data }, null, 2));
             fs.writeFileSync(path.join(DOC_DIR, `accion-${nombre}.json`), JSON.stringify(tapado, null, 2));
@@ -228,7 +243,11 @@ async function main() {
     for (const recurso of ALLOWED_RECURSOS) {
         if (args.soloAcciones && recurso !== 'resumen') continue;
         try {
-            const { data } = await fetchNetworkOpsResource(recurso, 'muestras-sistema-tickets');
+            const { data } = await fetchNetworkOpsResource(
+                recurso,
+                'muestras-sistema-tickets',
+                args.rol || null
+            );
             if (recurso === 'resumen') inventario = (data && data.inventario) || [];
             if (args.soloAcciones) continue;
             fs.writeFileSync(path.join(RAW_DIR, `${recurso}.json`), JSON.stringify(data, null, 2));

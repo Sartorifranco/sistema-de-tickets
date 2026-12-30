@@ -398,7 +398,7 @@ async function main() {
             );
         }
         assert(isPanelLectura('red_buscar') === false, 'red_buscar no es lectura');
-        assert(isAllowedPanelAccion('usuario_guardar') === false, 'usuario_guardar no permitida');
+        assert(isAllowedPanelAccion('cred_ver') === false, 'cred_ver no permitida');
 
         panel = {
             status: 200,

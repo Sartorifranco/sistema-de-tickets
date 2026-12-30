@@ -87,6 +87,10 @@ const ALLOWED_PANEL_ACCIONES = Object.freeze([
     'regla_nueva',
     'regla_quitar',
     'filtro_ya',
+    'usuario_guardar',
+    'tipo_crear',
+    'cat_equipo_guardar',
+    'cat_equipo_borrar',
     ...ORDENES_PC,
     ...PANEL_LECTURAS,
 ]);
@@ -184,6 +188,45 @@ const VPN_FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
 const VPN_NOTAS_MAX = 300;
 const VPN_MOTIVO_MAX = 200;
 const VPN_MOTIVO_DEFAULT = 'baja desde el panel';
+const TIPOS_VPN_CACHE_MS = 60_000;
+const MSG_SOLO_ADMIN_NETWORK_OPS =
+    'Solo los administradores de Operaciones de Red pueden hacer esto.';
+const USUARIO_PANEL_NOMBRE_RE = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ .'’-]+$/;
+const USUARIO_PANEL_CORTO_RE = /^[a-z0-9._-]{2,30}$/;
+const USUARIO_PANEL_EMAIL_MAX = 120;
+const USUARIO_PANEL_NOMBRE_MAX = 80;
+const TIPO_VPN_NOMBRE_RE = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9 ]{3,40}$/;
+const TIPO_VPN_RUTAS_MAX = 10;
+const TIPO_VPN_DESTINO_MAX = 200;
+const CAT_EQUIPO_CATEGORIAS = Object.freeze(['propio_con_wazuh', 'propio_sin_wazuh', 'tercero']);
+/** Tipos de categoría de equipo: copia exacta de TIPOS_C del panel. */
+const TIPOS_C = Object.freeze([
+    'PC',
+    'Notebook',
+    'Servidor',
+    'Router',
+    'Switch',
+    'Punto de acceso',
+    'Impresora',
+    'Camara',
+    'NVR',
+    'Telefono IP',
+    'Celular/Tablet',
+    'Alarma',
+    'Otro',
+]);
+const CAT_EQUIPO_NOMBRE_MAX = 60;
+const CAT_EQUIPO_DUENO_MAX = 60;
+const CAT_EQUIPO_NOTA_MAX = 200;
+const MSG_FALTA_DUENO = 'Falta el dueño (es de terceros).';
+const MSG_NO_QUITARTE_ACCESO = 'No podés quitarte el acceso a vos mismo.';
+const MSG_NO_QUITARTE_ADMIN = 'No podés quitarte el permiso de administrador a vos mismo.';
+const ACCIONES_CONFIG_ADMIN = Object.freeze([
+    'usuario_guardar',
+    'tipo_crear',
+    'cat_equipo_guardar',
+    'cat_equipo_borrar',
+]);
 /** Categorías de sitios: copia exacta de CATL del panel. */
 const NAV_CATEGORIAS = Object.freeze([
     'Redes sociales',
@@ -261,6 +304,10 @@ const PANEL_ACCION_RATE_LIMITS = Object.freeze({
     desbloquear: 15,
     vpn_alta: 5,
     vpn_baja: 5,
+    usuario_guardar: 5,
+    tipo_crear: 5,
+    cat_equipo_guardar: 5,
+    cat_equipo_borrar: 5,
     sitios: 15,
     reglas: 15,
     categoria: 15,
@@ -314,6 +361,9 @@ const actionTimestampsByUsuario = new Map();
 
 /** @type {Map<string, number[]>} clave = `${usuario}\0${accion}` */
 const panelAccionTimestampsByKey = new Map();
+
+/** @type {Map<string, { t: number, grupos: string[] }>} clave = `${usuario}\0${rol}` */
+const tiposVpnCacheByKey = new Map();
 
 function getBaseUrl() {
     return (
@@ -464,6 +514,7 @@ function checkAndRecordPanelAccionRate(usuario, accion) {
 function resetActionRateLimitForTests() {
     actionTimestampsByUsuario.clear();
     panelAccionTimestampsByKey.clear();
+    tiposVpnCacheByKey.clear();
 }
 
 /**
@@ -1081,8 +1132,10 @@ function validateVpnVence(vence) {
  * @param {object} payload
  * @returns {{ ok: true, campos: { nombre: string, grupo: string, email: string, vence: string, enviar_a: string, notas: string } } | { ok: false, message: string }}
  */
-function validateVpnAlta(payload) {
+function validateVpnAlta(payload, gruposPermitidos) {
     const src = payload && typeof payload === 'object' ? payload : {};
+    const grupos =
+        Array.isArray(gruposPermitidos) && gruposPermitidos.length ? gruposPermitidos : VPN_GRUPOS;
 
     const nombre = typeof src.nombre === 'string' ? src.nombre.trim() : '';
     if (typeof src.nombre === 'string' && hasControlChars(src.nombre, false)) {
@@ -1095,7 +1148,7 @@ function validateVpnAlta(payload) {
         };
     }
 
-    if (typeof src.grupo !== 'string' || !VPN_GRUPOS.includes(src.grupo)) {
+    if (typeof src.grupo !== 'string' || !grupos.includes(src.grupo)) {
         return { ok: false, message: 'Grupo inválido.' };
     }
 
@@ -1150,6 +1203,293 @@ function validateVpnBaja(payload) {
     });
     if (!motivoCheck.ok) return motivoCheck;
     return { ok: true, id: idCheck.id, motivo: motivoCheck.value || VPN_MOTIVO_DEFAULT };
+}
+
+/**
+ * Quita de resumen/red los campos de administrador si el rol no es administrador.
+ * Defensa en profundidad: aunque el panel los mande, no llegan al navegador.
+ * @param {unknown} data
+ * @param {'supervisor'|'administrador'|null} rol
+ * @returns {unknown}
+ */
+function recortarCamposAdminNetworkOps(data, rol) {
+    if (rol === 'administrador') return data;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+    const out = { ...data };
+    if ('usuarios_full' in out) out.usuarios_full = null;
+    delete out.chat;
+    delete out.categorias_equipos;
+    return out;
+}
+
+/**
+ * MAC de categoría: válida y normalizada a AA:BB:CC:DD:EE:FF.
+ * @param {unknown} mac
+ * @returns {{ ok: true, mac: string } | { ok: false, message: string }}
+ */
+function validateMacCatEquipo(mac) {
+    if (typeof mac !== 'string') {
+        return { ok: false, message: 'mac debe ser un texto.' };
+    }
+    const hex = mac.trim().toUpperCase().replace(/[^0-9A-F]/g, '');
+    if (hex.length !== 12) {
+        return { ok: false, message: 'mac inválida.' };
+    }
+    const t = mac.trim();
+    if (t && !/^([0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}$/.test(t) && !/^[0-9A-Fa-f]{12}$/.test(t)) {
+        return { ok: false, message: 'mac inválida.' };
+    }
+    return { ok: true, mac: hex.match(/.{2}/g).join(':') };
+}
+
+/**
+ * CIDR IPv4 a.b.c.d/n con n 8–32.
+ * @param {string} cidr
+ * @returns {boolean}
+ */
+function esCidrIpv4(cidr) {
+    const m = /^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/.exec(String(cidr || '').trim());
+    if (!m) return false;
+    const ipCheck = validateIpv4(m[1]);
+    if (!ipCheck.ok) return false;
+    const n = Number(m[2]);
+    return Number.isInteger(n) && n >= 8 && n <= 32 && String(n) === m[2];
+}
+
+/**
+ * Fecha YYYY-MM-DD real, o vacío.
+ * @param {unknown} value
+ * @returns {{ ok: true, value: string } | { ok: false, message: string }}
+ */
+function validateFechaIsoOpcional(value) {
+    if (value === undefined || value === null) return { ok: true, value: '' };
+    if (typeof value !== 'string') {
+        return { ok: false, message: 'revisar_el debe ser una fecha YYYY-MM-DD.' };
+    }
+    const t = value.trim();
+    if (t === '') return { ok: true, value: '' };
+    if (!VPN_FECHA_RE.test(t)) {
+        return { ok: false, message: 'revisar_el debe ser una fecha YYYY-MM-DD.' };
+    }
+    const d = new Date(`${t}T00:00:00Z`);
+    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== t) {
+        return { ok: false, message: 'revisar_el debe ser una fecha YYYY-MM-DD.' };
+    }
+    return { ok: true, value: t };
+}
+
+/**
+ * Alta o edición de un usuario del panel.
+ * @param {object} payload
+ * @param {string} [usuarioHeader] — x-usuario que mandamos; si no se puede comparar, se omite el autocontrol
+ * @returns {{ ok: true, campos: object } | { ok: false, message: string }}
+ */
+function validateUsuarioGuardar(payload, usuarioHeader) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+
+    let id = null;
+    if (src.id !== undefined && src.id !== null && src.id !== '') {
+        const idCheck = validateAlertaId(src.id);
+        if (!idCheck.ok) return { ok: false, message: 'id debe ser un entero positivo o null.' };
+        id = idCheck.id;
+    }
+
+    if (typeof src.nombre !== 'string') {
+        return { ok: false, message: 'El nombre debe tener entre 1 y 80 caracteres.' };
+    }
+    const nombre = src.nombre.trim();
+    if (
+        nombre.length < 1 ||
+        nombre.length > USUARIO_PANEL_NOMBRE_MAX ||
+        !USUARIO_PANEL_NOMBRE_RE.test(nombre)
+    ) {
+        return { ok: false, message: 'El nombre debe tener entre 1 y 80 caracteres.' };
+    }
+
+    if (typeof src.email !== 'string') {
+        return { ok: false, message: 'El email tiene que ser una cuenta @bacarsa.com.ar.' };
+    }
+    const email = src.email.trim();
+    if (
+        email.length < 1 ||
+        email.length > USUARIO_PANEL_EMAIL_MAX ||
+        hasControlChars(email, false) ||
+        !/^[^@\s]+@bacarsa\.com\.ar$/i.test(email)
+    ) {
+        return { ok: false, message: 'El email tiene que ser una cuenta @bacarsa.com.ar.' };
+    }
+
+    if (typeof src.usuario !== 'string') {
+        return { ok: false, message: 'Usuario inválido.' };
+    }
+    const usuario = src.usuario.trim().toLowerCase();
+    if (!USUARIO_PANEL_CORTO_RE.test(usuario)) {
+        return { ok: false, message: 'Usuario inválido.' };
+    }
+
+    if (typeof src.admin !== 'boolean') {
+        return { ok: false, message: 'admin debe ser verdadero o falso.' };
+    }
+    if (src.rol !== 'supervisor' && src.rol !== '') {
+        return { ok: false, message: 'rol debe ser supervisor o vacío.' };
+    }
+    if (typeof src.activo !== 'boolean') {
+        return { ok: false, message: 'activo debe ser verdadero o falso.' };
+    }
+
+    const yo = String(usuarioHeader || '')
+        .trim()
+        .toLowerCase();
+    if (yo && usuario === yo) {
+        if (src.activo === false) {
+            return { ok: false, message: MSG_NO_QUITARTE_ACCESO };
+        }
+        if (src.admin === false) {
+            return { ok: false, message: MSG_NO_QUITARTE_ADMIN };
+        }
+    }
+
+    return {
+        ok: true,
+        campos: {
+            id,
+            nombre,
+            email,
+            usuario,
+            admin: src.admin,
+            rol: src.rol,
+            activo: src.activo,
+        },
+    };
+}
+
+/**
+ * Crear un tipo de acceso VPN.
+ * @param {object} payload
+ * @returns {{ ok: true, campos: { nombre: string, rutas: string, destino: string } } | { ok: false, message: string }}
+ */
+function validateTipoCrear(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+
+    if (typeof src.nombre !== 'string') {
+        return { ok: false, message: 'El nombre del tipo debe tener entre 3 y 40 caracteres.' };
+    }
+    const nombre = src.nombre.trim();
+    if (!TIPO_VPN_NOMBRE_RE.test(nombre) || hasControlChars(nombre, false)) {
+        return { ok: false, message: 'El nombre del tipo debe tener entre 3 y 40 caracteres.' };
+    }
+
+    if (typeof src.rutas !== 'string') {
+        return { ok: false, message: 'Rutas inválidas.' };
+    }
+    if (hasControlChars(src.rutas, false)) {
+        return { ok: false, message: 'Rutas inválidas.' };
+    }
+    const partes = src.rutas
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+    if (partes.length < 1 || partes.length > TIPO_VPN_RUTAS_MAX) {
+        return { ok: false, message: 'Indicá entre 1 y 10 rutas IPv4 (CIDR).' };
+    }
+    for (const p of partes) {
+        if (!esCidrIpv4(p)) {
+            return { ok: false, message: 'Rutas inválidas.' };
+        }
+    }
+
+    const destinoCheck = validateTextoCampo(src.destino, {
+        campo: 'destino',
+        max: TIPO_VPN_DESTINO_MAX,
+        required: true,
+    });
+    if (!destinoCheck.ok) return destinoCheck;
+    if (destinoCheck.value.length < 1) {
+        return { ok: false, message: 'destino es obligatorio.' };
+    }
+
+    return {
+        ok: true,
+        campos: { nombre, rutas: partes.join(', '), destino: destinoCheck.value },
+    };
+}
+
+/**
+ * Guardar la categoría de un equipo.
+ * @param {object} payload
+ * @returns {{ ok: true, campos: object } | { ok: false, message: string }}
+ */
+function validateCatEquipoGuardar(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+
+    const macCheck = validateMacCatEquipo(src.mac);
+    if (!macCheck.ok) return macCheck;
+
+    if (typeof src.categoria !== 'string' || !CAT_EQUIPO_CATEGORIAS.includes(src.categoria)) {
+        return { ok: false, message: 'Categoría inválida.' };
+    }
+
+    const tipo = src.tipo === undefined || src.tipo === null ? '' : src.tipo;
+    if (typeof tipo !== 'string' || (tipo !== '' && !TIPOS_C.includes(tipo))) {
+        return { ok: false, message: 'Tipo inválido.' };
+    }
+
+    const nombreCheck = validateTextoCampo(src.nombre, {
+        campo: 'nombre',
+        max: CAT_EQUIPO_NOMBRE_MAX,
+    });
+    if (!nombreCheck.ok) return nombreCheck;
+
+    const duenoCheck = validateTextoCampo(src.dueno, {
+        campo: 'dueno',
+        max: CAT_EQUIPO_DUENO_MAX,
+    });
+    if (!duenoCheck.ok) return duenoCheck;
+    if (src.categoria === 'tercero' && !duenoCheck.value) {
+        return { ok: false, message: MSG_FALTA_DUENO };
+    }
+
+    let ipFija = '';
+    if (src.ip_fija !== undefined && src.ip_fija !== null && String(src.ip_fija).trim() !== '') {
+        const ipCheck = validateIpv4(src.ip_fija);
+        if (!ipCheck.ok) return { ok: false, message: 'IP fija inválida.' };
+        ipFija = ipCheck.ip;
+    }
+
+    const notaCheck = validateTextoCampo(src.nota, {
+        campo: 'nota',
+        max: CAT_EQUIPO_NOTA_MAX,
+    });
+    if (!notaCheck.ok) return notaCheck;
+
+    const fechaCheck = validateFechaIsoOpcional(src.revisar_el);
+    if (!fechaCheck.ok) return fechaCheck;
+
+    return {
+        ok: true,
+        campos: {
+            mac: macCheck.mac,
+            ip_fija: ipFija,
+            categoria: src.categoria,
+            tipo,
+            nombre: nombreCheck.value,
+            dueno: duenoCheck.value,
+            nota: notaCheck.value,
+            revisar_el: fechaCheck.value,
+        },
+    };
+}
+
+/**
+ * Quitar la categoría de un equipo.
+ * @param {object} payload
+ * @returns {{ ok: true, campos: { mac: string } } | { ok: false, message: string }}
+ */
+function validateCatEquipoBorrar(payload) {
+    const src = payload && typeof payload === 'object' ? payload : {};
+    const macCheck = validateMacCatEquipo(src.mac);
+    if (!macCheck.ok) return macCheck;
+    return { ok: true, campos: { mac: macCheck.mac } };
 }
 
 /**
@@ -2026,7 +2366,12 @@ function validateSilenciar(silenciar, estado, notas) {
  */
 function mapAccionError(httpStatus, body, rateLimitMessage) {
     const upstreamCode = body && body.code != null ? body.code : httpStatus;
-    const upstreamMsg = body && typeof body.msg === 'string' ? body.msg : null;
+    const upstreamMsg =
+        body && typeof body.msg === 'string'
+            ? body.msg
+            : body && typeof body.mensaje === 'string'
+              ? body.mensaje
+              : null;
 
     if (httpStatus === 401) {
         return {
@@ -2163,7 +2508,7 @@ async function fetchNetworkOpsResource(recurso, usuarioLabel, rol = null) {
             recurso: key,
             source: 'n8n-network-ops',
             upstreamUrl: url,
-            data: body,
+            data: recortarCamposAdminNetworkOps(body, rol),
         };
     } catch (err) {
         if (err.code && err.statusCode) throw err;
@@ -2303,6 +2648,43 @@ async function runNetworkOpsAction(op, payload, usuario, rol = null) {
     } finally {
         clearTimeout(timer);
     }
+}
+
+/**
+ * Nombres de tipos VPN: los 4 fijos más los que devuelve tipos_listar.
+ * Cache 60 s. Si el panel falla, solo los fijos.
+ * @param {string} usuario
+ * @param {'supervisor'|'administrador'|null} [rol]
+ * @returns {Promise<string[]>}
+ */
+async function gruposVpnPermitidos(usuario, rol = null) {
+    const usuarioHeader = sanitizeUsuario(usuario);
+    const key = `${usuarioHeader}\0${rol || ''}`;
+    const hit = tiposVpnCacheByKey.get(key);
+    if (hit && Date.now() - hit.t < TIPOS_VPN_CACHE_MS) {
+        return hit.grupos;
+    }
+    const grupos = VPN_GRUPOS.slice();
+    try {
+        const result = await runPanelAccion('tipos_listar', {}, usuario, rol);
+        const data = result && result.data && typeof result.data === 'object' ? result.data : {};
+        const lista = Array.isArray(data.tipos)
+            ? data.tipos
+            : Array.isArray(data)
+              ? data
+              : [];
+        for (const item of lista) {
+            const nombre =
+                item && typeof item === 'object' && typeof item.nombre === 'string'
+                    ? item.nombre.trim()
+                    : '';
+            if (nombre && !grupos.includes(nombre)) grupos.push(nombre);
+        }
+    } catch {
+        // Si tipos_listar falla, vpn_alta solo acepta los grupos fijos.
+    }
+    tiposVpnCacheByKey.set(key, { t: Date.now(), grupos });
+    return grupos;
 }
 
 /**
@@ -2534,7 +2916,8 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
     }
 
     if (accionKey === 'vpn_alta') {
-        const altaCheck = validateVpnAlta(payload);
+        const grupos = await gruposVpnPermitidos(usuario, rol);
+        const altaCheck = validateVpnAlta(payload, grupos);
         if (!altaCheck.ok) {
             const err = new Error(altaCheck.message);
             err.code = 'INVALID_VPN_ALTA';
@@ -2556,7 +2939,52 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
         bodyOut.motivo = bajaCheck.motivo;
     }
 
+    if (accionKey === 'usuario_guardar') {
+        const userCheck = validateUsuarioGuardar(payload, usuarioHeader);
+        if (!userCheck.ok) {
+            const err = new Error(userCheck.message);
+            err.code = 'INVALID_USUARIO_GUARDAR';
+            err.statusCode = 400;
+            throw err;
+        }
+        Object.assign(bodyOut, userCheck.campos);
+    }
+
+    if (accionKey === 'tipo_crear') {
+        const tipoCheck = validateTipoCrear(payload);
+        if (!tipoCheck.ok) {
+            const err = new Error(tipoCheck.message);
+            err.code = 'INVALID_TIPO_CREAR';
+            err.statusCode = 400;
+            throw err;
+        }
+        Object.assign(bodyOut, tipoCheck.campos);
+    }
+
+    if (accionKey === 'cat_equipo_guardar') {
+        const catCheck = validateCatEquipoGuardar(payload);
+        if (!catCheck.ok) {
+            const err = new Error(catCheck.message);
+            err.code = 'INVALID_CAT_EQUIPO_GUARDAR';
+            err.statusCode = 400;
+            throw err;
+        }
+        Object.assign(bodyOut, catCheck.campos);
+    }
+
+    if (accionKey === 'cat_equipo_borrar') {
+        const catDelCheck = validateCatEquipoBorrar(payload);
+        if (!catDelCheck.ok) {
+            const err = new Error(catDelCheck.message);
+            err.code = 'INVALID_CAT_EQUIPO_BORRAR';
+            err.statusCode = 400;
+            throw err;
+        }
+        Object.assign(bodyOut, catDelCheck.campos);
+    }
+
     const esVpn = accionKey === 'vpn_alta' || accionKey === 'vpn_baja';
+    const esConfigAdmin = ACCIONES_CONFIG_ADMIN.includes(accionKey);
 
     const navValidador = ORDEN_PC_CAMPOS.has(accionKey)
         ? (p) => validateOrdenPc(accionKey, p)
@@ -2617,7 +3045,7 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
             } catch {
                 // En VPN, navegación y órdenes a PCs no se reenvía el cuerpo crudo: puede traer datos privados.
                 const err = new Error(
-                    esVpn || navValidador
+                    esVpn || navValidador || esConfigAdmin
                         ? `Respuesta no JSON desde n8n (HTTP ${response.status}).`
                         : `Respuesta no JSON desde n8n (HTTP ${response.status}): ${text.slice(0, 160)}`
                 );
@@ -2695,6 +3123,14 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
             };
         }
 
+        if (accionKey === 'tipo_crear') {
+            const msgTipo =
+                (body && typeof body.mensaje === 'string' && body.mensaje) ||
+                (body && typeof body.msg === 'string' && body.msg) ||
+                'Tipo creado.';
+            return { ok: true, msg: msgTipo };
+        }
+
         return {
             ok: true,
             msg: (body && typeof body.msg === 'string' && body.msg) || 'Listo',
@@ -2750,8 +3186,19 @@ module.exports = {
     validateIpv4,
     validateVpnAlta,
     validateVpnBaja,
+    gruposVpnPermitidos,
+    validateUsuarioGuardar,
+    validateTipoCrear,
+    validateCatEquipoGuardar,
+    validateCatEquipoBorrar,
+    recortarCamposAdminNetworkOps,
     hoyArgentina,
     VPN_GRUPOS,
+    TIPOS_C,
+    CAT_EQUIPO_CATEGORIAS,
+    MSG_SOLO_ADMIN_NETWORK_OPS,
+    MSG_FALTA_DUENO,
+    ACCIONES_CONFIG_ADMIN,
     VPN_DESTINATARIOS,
     MSG_VPN_DESTINATARIO,
     validateDominio,

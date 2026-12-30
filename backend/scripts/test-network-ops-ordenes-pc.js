@@ -232,7 +232,7 @@ async function main() {
             assert(isAllowedPanelAccion(acc) === true, `${acc} permitida`);
             assert(isPanelLectura(acc) === false, `${acc} no va por /acciones/lectura`);
         }
-        for (const acc of ['usuario_guardar', 'cred_ver']) {
+        for (const acc of ['cred_ver', 'cred_borrar']) {
             assert(isAllowedPanelAccion(acc) === false, `${acc} no permitida`);
         }
         for (const acc of ORDENES_PC_CON_DATA) {

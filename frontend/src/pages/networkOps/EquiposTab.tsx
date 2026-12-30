@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import api from '../../config/axiosConfig';
+import BarridoRed from './BarridoRed';
 import EquipoFicha from './EquipoFicha';
 import ProgramasBloqueadosModal from './ProgramasBloqueadosModal';
 import type {
+    BarridoRedData,
     EquiposLeerData,
     HistorialItem,
     InventarioItem,
@@ -48,6 +50,7 @@ interface Props {
     isLoading: boolean;
     refreshNonce?: number;
     onRefresh?: () => void;
+    barridoRed?: BarridoRedData | null;
 }
 
 type EquipoFila = SeguridadEquipo & {
@@ -83,6 +86,7 @@ const EquiposTab: React.FC<Props> = ({
     isLoading,
     refreshNonce = 0,
     onRefresh,
+    barridoRed,
 }) => {
     const [q, setQ] = useState('');
     const [tipoFiltro, setTipoFiltro] = useState('');
@@ -394,6 +398,8 @@ const EquiposTab: React.FC<Props> = ({
             {lista.length === 0 ? (
                 <div className={emptyBox}>Ningún equipo coincide con el filtro.</div>
             ) : null}
+
+            <BarridoRed barrido={barridoRed} />
 
             <p className={noteFooter}>{ACTIONS_FOOTER}</p>
 

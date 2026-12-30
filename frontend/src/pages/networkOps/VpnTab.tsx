@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import api from '../../config/axiosConfig';
-import type { ResumenData, VpnSesion, VpnUsuario } from './types';
+import type { ResumenData, TiposListarData, VpnSesion, VpnUsuario } from './types';
 import {
     btnPrimary,
     clCard,
     clInput,
+    CollapsibleSection,
     muted,
     sectionTitle,
     Table,
@@ -15,6 +16,7 @@ import {
     Thead,
     Tr,
 } from './ui';
+import { invalidarPanelLectura, usePanelLectura } from './usePanelLectura';
 import {
     extractErrorMessage,
     formatFechaCorta,
@@ -28,6 +30,7 @@ import {
 interface Props {
     resumen: ResumenData;
     onRefresh?: () => void;
+    esAdmin?: boolean;
 }
 
 // Mismas listas y reglas que validateVpnAlta / validateVpnBaja del backend.
@@ -94,7 +97,7 @@ function hoyArgentina(): string {
     return `${parte('year')}-${parte('month')}-${parte('day')}`;
 }
 
-function validarAlta(form: FormVpn): string | null {
+function validarAlta(form: FormVpn, grupos: string[]): string | null {
     if (tieneCaracteresDeControl(form.nombre, false)) {
         return 'El nombre no puede contener caracteres de control.';
     }
@@ -102,7 +105,7 @@ function validarAlta(form: FormVpn): string | null {
     if (nombre.length < 2 || nombre.length > 80) {
         return 'El nombre debe tener entre 2 y 80 caracteres.';
     }
-    if (!GRUPOS.includes(form.grupo)) return 'Grupo inválido.';
+    if (!grupos.includes(form.grupo)) return 'Grupo inválido.';
     const email = form.email.trim();
     if (email.length > 120) return 'El email no puede superar 120 caracteres.';
     if (!EMAIL_RE.test(email) || tieneCaracteresDeControl(email, false)) return 'Email inválido.';
@@ -135,9 +138,25 @@ function validarBaja(id: unknown, motivo: string): string | null {
     return null;
 }
 
-const VpnTab: React.FC<Props> = ({ resumen, onRefresh }) => {
+const VpnTab: React.FC<Props> = ({ resumen, onRefresh, esAdmin }) => {
     const [form, setForm] = useState<FormVpn>(FORM_VACIO);
     const [busyKey, setBusyKey] = useState<string | null>(null);
+    const [tipoOpen, setTipoOpen] = useState(false);
+    const [tipoForm, setTipoForm] = useState({ nombre: '', rutas: '', destino: '' });
+    const [tipoMsg, setTipoMsg] = useState('');
+    const { data: tiposData, recargar: recargarTipos } = usePanelLectura<TiposListarData>(
+        'tipos_listar',
+        { auto: true }
+    );
+    const tipos = useMemo(
+        () => (tiposData && Array.isArray(tiposData.tipos) ? tiposData.tipos : []),
+        [tiposData]
+    );
+    const grupos = useMemo(() => {
+        const extra = tipos.map((t) => t.nombre).filter((n) => n && !GRUPOS.includes(n));
+        return [...GRUPOS, ...extra];
+    }, [tipos]);
+    const tiposNuevos = tipos.filter((t) => !t.fijo);
     /** Alta que falló del lado del panel: puede haber quedado creada a medias. */
     const [altaFallida, setAltaFallida] = useState<{ nombre: string; mensaje: string } | null>(null);
     const activos = useMemo(
@@ -206,7 +225,7 @@ const VpnTab: React.FC<Props> = ({ resumen, onRefresh }) => {
 
     const crearAcceso = async () => {
         if (busyKey) return;
-        const errVal = validarAlta(form);
+        const errVal = validarAlta(form, grupos);
         if (errVal) {
             toast.error(errVal);
             return;
@@ -253,6 +272,35 @@ const VpnTab: React.FC<Props> = ({ resumen, onRefresh }) => {
                 setAltaFallida({ nombre: body.nombre, mensaje });
             }
             onRefresh?.();
+        } finally {
+            setBusyKey(null);
+        }
+    };
+
+    const crearTipo = async () => {
+        if (busyKey) return;
+        setBusyKey('tipo');
+        setTipoMsg('Creando...');
+        try {
+            const { data } = await api.post<{ ok?: boolean; msg?: string }>(
+                '/api/network-ops/acciones/tipo-crear',
+                {
+                    nombre: tipoForm.nombre,
+                    rutas: tipoForm.rutas,
+                    destino: tipoForm.destino,
+                }
+            );
+            const msg = data?.msg || 'Tipo creado.';
+            setTipoMsg(msg);
+            toast.success(msg);
+            setTipoForm({ nombre: '', rutas: '', destino: '' });
+            invalidarPanelLectura('tipos_listar');
+            await recargarTipos();
+            onRefresh?.();
+        } catch (err) {
+            const mensaje = extractErrorMessage(err);
+            setTipoMsg(mensaje);
+            toast.error(mensaje);
         } finally {
             setBusyKey(null);
         }
@@ -409,7 +457,7 @@ const VpnTab: React.FC<Props> = ({ resumen, onRefresh }) => {
                             Grupo
                         </label>
                         <select {...campo('grupo')}>
-                            {GRUPOS.map((g) => (
+                            {grupos.map((g) => (
                                 <option key={g} value={g}>
                                     {g}
                                 </option>
@@ -480,6 +528,88 @@ const VpnTab: React.FC<Props> = ({ resumen, onRefresh }) => {
                     </div>
                 ) : null}
             </div>
+
+            {esAdmin ? (
+                <CollapsibleSection
+                    open={tipoOpen}
+                    onToggle={setTipoOpen}
+                    title="Nuevo tipo de acceso"
+                >
+                    <p className={`${muted} mb-3`}>
+                        Crea un tipo nuevo de usuario VPN (por ejemplo otro proveedor). El sistema le
+                        asigna un bloque de IP, arma su manual en PDF y lo agrega a la lista de
+                        Grupo.
+                    </p>
+                    <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        <div>
+                            <label htmlFor="tpN" className={labelCls}>
+                                Nombre del tipo
+                            </label>
+                            <input
+                                id="tpN"
+                                className={clInput}
+                                placeholder="Proveedor Contabilidad"
+                                value={tipoForm.nombre}
+                                disabled={!!busyKey}
+                                onChange={(e) =>
+                                    setTipoForm((p) => ({ ...p, nombre: e.target.value }))
+                                }
+                            />
+                        </div>
+                        <div>
+                            <label htmlFor="tpR" className={labelCls}>
+                                Rutas permitidas
+                            </label>
+                            <input
+                                id="tpR"
+                                className={clInput}
+                                placeholder="192.168.0.50/32"
+                                value={tipoForm.rutas}
+                                disabled={!!busyKey}
+                                onChange={(e) =>
+                                    setTipoForm((p) => ({ ...p, rutas: e.target.value }))
+                                }
+                            />
+                        </div>
+                        <div>
+                            <label htmlFor="tpD" className={labelCls}>
+                                Destino (texto del manual)
+                            </label>
+                            <input
+                                id="tpD"
+                                className={clInput}
+                                placeholder="contasrv (192.168.0.50) por Escritorio remoto"
+                                value={tipoForm.destino}
+                                disabled={!!busyKey}
+                                onChange={(e) =>
+                                    setTipoForm((p) => ({ ...p, destino: e.target.value }))
+                                }
+                            />
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        className={btnPrimary}
+                        disabled={!!busyKey}
+                        onClick={() => void crearTipo()}
+                    >
+                        {busyKey === 'tipo' ? 'Creando…' : 'Crear tipo'}
+                    </button>
+                    {tipoMsg ? <p className={`${muted} mt-2`}>{tipoMsg}</p> : null}
+                    <div className="mt-3">
+                        {tiposNuevos.length ? (
+                            tiposNuevos.map((x) => (
+                                <div key={x.nombre} className={`${muted} my-1`}>
+                                    {x.nombre} - prefijo {x.pref} - IP 10.10.10.{x.desde} a {x.hasta}{' '}
+                                    - {x.destino}
+                                </div>
+                            ))
+                        ) : (
+                            <div className={muted}>Todavia no hay tipos nuevos.</div>
+                        )}
+                    </div>
+                </CollapsibleSection>
+            ) : null}
 
             <h3 className={sectionTitle}>Bajas y vencidos</h3>
             <TableWrap>
