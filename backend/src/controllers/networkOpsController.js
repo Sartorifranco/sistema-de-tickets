@@ -31,6 +31,7 @@ const {
     validateReglaQuitar,
     validateFiltroYa,
     ORDENES_PC,
+    ORDENES_PC_CON_DATA,
     validateOrdenPc,
     resolveNetworkOpsRol,
     getBaseUrl,
@@ -1526,12 +1527,14 @@ const postVpnBaja = asyncHandler(async (req, res) => {
 /**
  * Handler de una acción de navegación. Sin `auditoria` es lectura: responde
  * `{ ok, data }` y no se registra. Con `auditoria` responde `{ ok, msg }`.
+ * Si `opciones.data` es true, responde `{ ok, data }` aunque se audite.
  * @param {string} accion
  * @param {(payload: object) => any} validar
  * @param {string} errorMsg
  * @param {(check: any) => { texto: string, detalle: Record<string, unknown> }} [auditoria]
+ * @param {{ data?: boolean }} [opciones]
  */
-function crearPostNavegacion(accion, validar, errorMsg, auditoria) {
+function crearPostNavegacion(accion, validar, errorMsg, auditoria, opciones) {
     return asyncHandler(async (req, res) => {
         const check = validar(req.body);
         if (!check.ok) {
@@ -1574,10 +1577,16 @@ function crearPostNavegacion(accion, validar, errorMsg, auditoria) {
             );
 
             if (!audit) {
+                if (opciones && opciones.data === false) {
+                    return res.status(200).json({ ok: true, msg: result.msg || 'Listo' });
+                }
                 return res.status(200).json({ ok: true, data: result.data || {} });
             }
 
             await registrar(audit.texto, 'ok');
+            if (opciones && opciones.data) {
+                return res.status(200).json({ ok: true, data: result.data || {} });
+            }
             return res.status(200).json({ ok: true, msg: result.msg || 'Listo' });
         } catch (err) {
             const status = err.statusCode || 502;
@@ -1653,10 +1662,29 @@ const postFiltroYa = crearPostNavegacion(
 );
 
 /** Órdenes cuyo `valor` se audita. Cuenta local y rutas de archivo quedan afuera. */
-const ORDENES_PC_AUDITAR_VALOR = ['programas_pc', 'terminar_proceso_pc'];
+const ORDENES_PC_AUDITAR_VALOR = ['programas_pc', 'terminar_proceso_pc', 'reiniciar_proceso_pc'];
+/** Lecturas de órdenes a PCs: no se auditan. */
+const ORDENES_PC_SIN_AUDITAR = Object.freeze([
+    'lista_leer',
+    'mensaje_pc_leer',
+    'mensajes_visto',
+    'instalados_pc',
+    'analizar_programas',
+    'explicar_programa',
+]);
 
-/** Auditoría de una orden a una PC: sin texto del mensaje ni motivo. */
+/** Auditoría de una orden a una PC: sin texto del mensaje, motivo, apellido ni sector. */
 function auditoriaOrdenPc(accion, campos) {
+    if (accion === 'nombre_pc_guardar' || accion === 'nombre_pc_renombrar') {
+        /** @type {Record<string, unknown>} */
+        const detalle = {
+            agente_id: campos.agente_id,
+            nombre_actual: campos.nombre_actual,
+            tipo: campos.tipo,
+        };
+        if (campos.estado !== undefined) detalle.estado = campos.estado;
+        return { texto: `Nombre de equipo: ${accion}`, detalle };
+    }
     const pc = campos.pc || campos.agente;
     /** @type {Record<string, unknown>} */
     const detalle = { agente_id: campos.agente_id, pc };
@@ -1664,6 +1692,9 @@ function auditoriaOrdenPc(accion, campos) {
     if (campos.minutos !== undefined) detalle.minutos = campos.minutos;
     if (campos.valor !== undefined && ORDENES_PC_AUDITAR_VALOR.includes(accion)) {
         detalle.valor = campos.valor;
+    }
+    if (accion === 'desinstalar_pc' && typeof campos.valor === 'string') {
+        detalle.valor = Buffer.from(campos.valor, 'base64').toString('utf8');
     }
     return { texto: `Orden a ${pc}: ${accion}${campos.modo ? ` (${campos.modo})` : ''}`, detalle };
 }
@@ -1675,7 +1706,10 @@ const ORDEN_PC_HANDLERS = new Map(
             accion,
             (payload) => validateOrdenPc(accion, payload),
             'Error al enviar la orden a la PC.',
-            accion === 'lista_leer' ? undefined : ({ campos }) => auditoriaOrdenPc(accion, campos)
+            ORDENES_PC_SIN_AUDITAR.includes(accion)
+                ? undefined
+                : ({ campos }) => auditoriaOrdenPc(accion, campos),
+            { data: ORDENES_PC_CON_DATA.includes(accion) }
         ),
     ])
 );

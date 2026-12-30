@@ -1,5 +1,5 @@
 /**
- * Tests de órdenes a PCs de Network Ops (tanda A: aislar y herramientas de la ficha).
+ * Tests de órdenes a PCs de Network Ops (tandas A y B).
  * Usa un servidor HTTP falso (como test-network-ops-navegacion.js).
  * Uso: npm run test:network-ops-ordenes-pc
  */
@@ -84,6 +84,7 @@ async function main() {
         ALLOWED_PANEL_ACCIONES,
         PANEL_ACCION_RATE_LIMITS,
         ORDENES_PC,
+        ORDENES_PC_CON_DATA,
         isAllowedPanelAccion,
         isPanelLectura,
         validateOrdenPc,
@@ -100,6 +101,13 @@ async function main() {
     const RID = '1798567680000';
     const PC = { agente_id: '007', pc: 'PC-PRUEBA-01' };
     const AISLAR = { modo: 'aislar', agente_id: '007', agente: 'PC-PRUEBA-01', motivo: MOTIVO };
+    const PROG = '7-Zip 24.08';
+    const PROG_B64 = b64(PROG);
+    const SECTOR = 'SectorPrivado';
+    const APELLIDO = 'ApellidoPrivado';
+    const VISTO = '2026-12-30T14:05:00.000Z';
+    const RUTA_PROG = 'C:/Users/u/AppData/app.exe';
+    const LISTA_ANALIZAR = [{ n: 'chrome', f: 'Google', r: RUTA_PROG, k: 'chrome.exe' }];
 
     /** [accion, cuerpo exacto al panel, límite, auditoría extra] */
     const CASOS = [
@@ -130,9 +138,73 @@ async function main() {
         ['archivos_pc', { ...PC, rid: RID }, 10, {}],
         ['lista_leer', { rid: RID }, 40, null],
         ['mensaje_pc_enviar', { ...PC, texto: TEXTO }, 15, {}],
+        ['mensaje_pc_leer', { agente_id: '007' }, 20, null],
+        ['mensajes_cerrar', { ...PC }, 5, {}],
+        ['mensajes_visto', { pc: PC.pc, visto: VISTO }, 20, null],
+        ['instalados_pc', { agente_id: '007' }, 10, null],
+        ['analizar_programas', { lista: LISTA_ANALIZAR }, 20, null],
+        [
+            'explicar_programa',
+            { n: 'chrome', f: 'Google', v: '120.0', r: RUTA_PROG, k: 'chrome.exe', tipo: 'abierto' },
+            15,
+            null,
+        ],
+        ['desinstalar_pc', { ...PC, valor: PROG_B64 }, 5, { valor: PROG }],
+        [
+            'reiniciar_proceso_pc',
+            { ...PC, modo: 'terminar', valor: 'mi proceso' },
+            5,
+            { modo: 'terminar', valor: 'mi proceso' },
+        ],
+        [
+            'nombre_pc_guardar',
+            {
+                agente_id: '007',
+                nombre_actual: 'PC-PRUEBA-01',
+                tipo: 'PC',
+                sector: SECTOR,
+                apellido: APELLIDO,
+                estado: 'listo',
+            },
+            15,
+            { agente_id: '007', nombre_actual: 'PC-PRUEBA-01', tipo: 'PC', estado: 'listo' },
+        ],
+        [
+            'nombre_pc_renombrar',
+            {
+                agente_id: '007',
+                nombre_actual: 'PC-PRUEBA-01',
+                tipo: 'PC',
+                sector: SECTOR,
+                apellido: APELLIDO,
+            },
+            5,
+            { agente_id: '007', nombre_actual: 'PC-PRUEBA-01', tipo: 'PC' },
+        ],
     ];
     const cuerpo = (acc) => CASOS.find(([a]) => a === acc)[1];
     const valido = (acc, cambios) => validateOrdenPc(acc, { ...cuerpo(acc), ...cambios }).ok === true;
+    const CON_AGENTE_PC = [
+        'aislar',
+        'reiniciar_pc',
+        'cancelar_reinicio_pc',
+        'apagar_pc',
+        'cerrar_sesion_pc',
+        'cancelar_cierre_pc',
+        'windows_update_pc',
+        'programas_pc',
+        'usuario_local_pc',
+        'terminar_proceso_pc',
+        'cuarentena_pc',
+        'cuarentena_restaurar_pc',
+        'info_pc',
+        'procesos_pc',
+        'archivos_pc',
+        'mensaje_pc_enviar',
+        'mensajes_cerrar',
+        'desinstalar_pc',
+        'reiniciar_proceso_pc',
+    ];
 
     try {
         section('Whitelist de accion');
@@ -142,16 +214,18 @@ async function main() {
             assert(isAllowedPanelAccion(acc) === true, `${acc} permitida`);
             assert(isPanelLectura(acc) === false, `${acc} no va por /acciones/lectura`);
         }
-        for (const acc of ['nombre_pc_renombrar', 'prog_bloq_agregar']) {
+        for (const acc of ['prog_bloq_agregar', 'autorizacion_resolver']) {
             assert(isAllowedPanelAccion(acc) === false, `${acc} no permitida`);
+        }
+        for (const acc of ORDENES_PC_CON_DATA) {
+            assert(ORDENES_PC.includes(acc), `${acc} con data`);
         }
         console.log('OK whitelist');
 
         section('Validaciones');
         assert(validateOrdenPc('reiniciar_pc', null).ok === false, 'sin cuerpo');
         assert(validateOrdenPc('constructor', PC).ok === false, 'acción desconocida');
-        for (const [acc] of CASOS) {
-            if (acc === 'lista_leer') continue;
+        for (const acc of CON_AGENTE_PC) {
             for (const agente_id of ['000', '0', '', '1234567', 'abc', '07a', ' 007', undefined, 7, ['007']]) {
                 assert(!valido(acc, { agente_id }), `${acc} agente_id inválido ${agente_id}`);
             }
@@ -162,6 +236,12 @@ async function main() {
             for (const n of ['', '   ', 'a'.repeat(61), 'PC;calc', 'PC\\uno', 'PC/1', 'Peña', undefined, 5]) {
                 assert(!valido(acc, { [campo]: n }), `${acc} nombre inválido ${n}`);
             }
+        }
+        for (const acc of ['mensaje_pc_leer', 'instalados_pc', 'nombre_pc_guardar', 'nombre_pc_renombrar']) {
+            for (const agente_id of ['000', '0', '', '1234567', 'abc', undefined, 7]) {
+                assert(!valido(acc, { agente_id }), `${acc} agente_id inválido ${agente_id}`);
+            }
+            assert(valido(acc, { agente_id: '1' }) && valido(acc, { agente_id: '123456' }), `${acc} agente_id`);
         }
 
         for (const acc of ['reiniciar_pc', 'apagar_pc', 'cerrar_sesion_pc']) {
@@ -177,6 +257,7 @@ async function main() {
             programas_pc: ['listar', 'actualizar'],
             usuario_local_pc: ['deshabilitar', 'habilitar'],
             terminar_proceso_pc: ['terminar'],
+            reiniciar_proceso_pc: ['terminar'],
             cuarentena_pc: ['mover'],
             cuarentena_restaurar_pc: ['restaurar'],
         };
@@ -192,6 +273,7 @@ async function main() {
             ['programas_pc', 100, ['Google Chrome', 'a;b', 'a&b', 'a|b', '$(x)']],
             ['usuario_local_pc', 40, ['ana paz', 'PC\\ana', 'ana@x', 'ana;x', 'a+b']],
             ['terminar_proceso_pc', 80, ['chrome;calc', '*', 'C:\\x.exe', 'a|b', '   ']],
+            ['reiniciar_proceso_pc', 80, ['chrome;calc', '*', 'C:\\x.exe', 'a|b', '   ']],
             ['cuarentena_restaurar_pc', 120, ['..\\x.bacarit', 'a b.bacarit', 'C:/x', 'x;y']],
         ];
         for (const [acc, max, raros] of VALORES) {
@@ -209,9 +291,11 @@ async function main() {
         }
         assert(!valido('programas_pc', { modo: 'listar', valor: 'a;b' }), 'listar con valor raro');
 
-        assert(valido('cuarentena_pc', { valor: 'QUFB'.repeat(175) }), 'base64 700');
-        for (const valor of ['QUFB'.repeat(176), RUTA, 'QUFB!', 'QUF', 'QR==', '====', 'QUFB\n', '', undefined, 4]) {
-            assert(!valido('cuarentena_pc', { valor }), `base64 inválido ${valor}`);
+        for (const acc of ['cuarentena_pc', 'desinstalar_pc']) {
+            assert(valido(acc, { valor: 'QUFB'.repeat(175) }), `${acc} base64 700`);
+            for (const valor of ['QUFB'.repeat(176), RUTA, 'QUFB!', 'QUF', 'QR==', '====', 'QUFB\n', '', undefined, 4]) {
+                assert(!valido(acc, { valor }), `${acc} base64 inválido ${valor}`);
+            }
         }
 
         for (const acc of ['info_pc', 'procesos_pc', 'archivos_pc', 'lista_leer']) {
@@ -231,6 +315,61 @@ async function main() {
         for (const texto of ['', '  ', 'a'.repeat(501), 'a\u0001b', undefined, 3]) {
             assert(!valido('mensaje_pc_enviar', { texto }), 'texto inválido');
         }
+
+        assert(valido('mensajes_visto', { visto: '2026-12-30T14:05:00+00:00' }), 'visto ISO');
+        assert(valido('mensajes_visto', { visto: 'a'.replace('a', '1').repeat(40) }), 'visto 40');
+        for (const visto of ['', 'a'.repeat(41), 'visto!', 'con/barra', undefined, 5]) {
+            assert(!valido('mensajes_visto', { visto }), `visto inválido ${visto}`);
+        }
+        assert(valido('mensajes_visto', { pc: 'PC Prueba_01.local' }), 'visto pc');
+        assert(!valido('mensajes_visto', { pc: 'PC;x' }), 'visto pc inválida');
+
+        assertEqual(
+            validateOrdenPc('mensaje_pc_leer', { agente_id: '007', pc: PC.pc, extra: 1 }).campos,
+            { agente_id: '007' },
+            'leer solo agente_id'
+        );
+        assertEqual(
+            validateOrdenPc('instalados_pc', { agente_id: '007', pc: PC.pc }).campos,
+            { agente_id: '007' },
+            'instalados solo agente_id'
+        );
+
+        assert(validateOrdenPc('analizar_programas', { lista: [{ n: 'a', f: '', r: '', k: '', extra: 9 }] }).ok, 'analizar 1');
+        assertEqual(
+            validateOrdenPc('analizar_programas', {
+                lista: [{ n: 'chrome', f: 'Google', r: RUTA_PROG, k: 'x', extra: 1, tipo: 'abierto' }],
+            }).campos.lista,
+            [{ n: 'chrome', f: 'Google', r: RUTA_PROG, k: 'x' }],
+            'analizar descarta extras'
+        );
+        assert(!validateOrdenPc('analizar_programas', { lista: [] }).ok, 'lista vacía');
+        assert(
+            !validateOrdenPc('analizar_programas', { lista: Array.from({ length: 151 }, () => ({ n: 'a' })) }).ok,
+            'lista 151'
+        );
+        assert(!validateOrdenPc('analizar_programas', { lista: [{ n: '' }] }).ok, 'n vacío');
+        assert(!validateOrdenPc('analizar_programas', { lista: [{ n: 'a'.repeat(201) }] }).ok, 'n 201');
+        assert(!validateOrdenPc('analizar_programas', { lista: 'no' }).ok, 'lista no array');
+
+        assert(valido('explicar_programa', { n: 'a', tipo: 'instalado' }), 'explicar instalado');
+        assert(!valido('explicar_programa', { n: '', tipo: 'abierto' }), 'explicar n vacío');
+        assert(!valido('explicar_programa', { tipo: 'otro' }), 'explicar tipo');
+        assert(!valido('explicar_programa', { r: 'a'.repeat(401) }), 'explicar r 401');
+
+        assert(valido('nombre_pc_guardar', { nombre_actual: '', tipo: '', sector: '', apellido: '' }), 'guardar vacío');
+        assert(valido('nombre_pc_guardar', { tipo: 'SRV', sector: 'Sistemas', apellido: 'Núñez' }), 'guardar SRV');
+        assert(!valido('nombre_pc_guardar', { tipo: 'LAP' }), 'tipo inválido');
+        assert(!valido('nombre_pc_guardar', { sector: 'a'.repeat(31) }), 'sector 31');
+        assert(!valido('nombre_pc_guardar', { apellido: 'Perez!' }), 'apellido raro');
+        assert(!valido('nombre_pc_guardar', { nombre_actual: 'PC;x' }), 'nombre_actual raro');
+        assert(!valido('nombre_pc_guardar', { estado: 'reemplazado' }), 'estado inválido');
+        assert(valido('nombre_pc_guardar', { estado: 'ordenado' }), 'estado ordenado');
+        assert(!valido('nombre_pc_renombrar', { tipo: 'SRV' }), 'renombrar SRV');
+        assert(!valido('nombre_pc_renombrar', { tipo: '' }), 'renombrar sin tipo');
+        assert(!valido('nombre_pc_renombrar', { sector: '' }), 'renombrar sin sector');
+        assert(!valido('nombre_pc_renombrar', { apellido: '  ' }), 'renombrar sin apellido');
+        assert(valido('nombre_pc_renombrar', { tipo: 'NTB' }), 'renombrar NTB');
         console.log('OK validaciones');
 
         section('Cuerpos al panel y respuestas');
@@ -238,12 +377,24 @@ async function main() {
         for (const [acc, body] of CASOS) {
             resetActionRateLimitForTests();
             panel = { status: 200, body: { ok: true, code: 0 } };
-            const r = await runPanelAccion(acc, { ...body, ...EXTRA, accion: 'nombre_pc_renombrar' }, 'admin');
+            const r = await runPanelAccion(acc, { ...body, ...EXTRA, accion: 'prog_bloq_agregar' }, 'admin');
             assertEqual(panel.lastReq.body, { accion: acc, ...body }, `cuerpo ${acc}`);
             assert(panel.lastReq.method === 'POST' && panel.lastReq.url === '/accion', 'POST /accion');
             assert(panel.lastReq.headers['x-usuario'] === 'admin', 'x-usuario');
-            if (acc !== 'lista_leer') assertEqual(r, { ok: true, msg: 'Listo' }, `respuesta ${acc}`);
+            if (!ORDENES_PC_CON_DATA.includes(acc)) {
+                assertEqual(r, { ok: true, msg: 'Listo' }, `respuesta ${acc}`);
+            }
         }
+        await runPanelAccion(
+            'analizar_programas',
+            { lista: [{ n: 'chrome', f: 'Google', r: RUTA_PROG, k: 'chrome.exe', extra: 1 }] },
+            'admin'
+        );
+        assertEqual(
+            panel.lastReq.body,
+            { accion: 'analizar_programas', lista: LISTA_ANALIZAR },
+            'analizar reenvía solo n f r k'
+        );
         await runPanelAccion('cancelar_reinicio_pc', { ...PC, minutos: 10, valor: 'x', modo: 'y' }, 'admin');
         assertEqual(panel.lastReq.body, { accion: 'cancelar_reinicio_pc', ...PC }, 'campos ajenos no viajan');
         await runPanelAccion('aislar', { ...AISLAR, modo: 'desaislar', motivo: '' }, 'admin');
@@ -254,6 +405,20 @@ async function main() {
             panel = { status: 200, body: { ok: true, code: 0, ...datos } };
             assertEqual(await runPanelAccion('lista_leer', { rid: RID }, 'admin'), { ok: true, data: datos }, 'lista tal cual');
         }
+        const datosLeer = { mensajes: [{ texto: TEXTO, de: 'IT', estado: 'enviado' }] };
+        panel = { status: 200, body: { ok: true, code: 0, ...datosLeer } };
+        assertEqual(
+            await runPanelAccion('mensaje_pc_leer', { agente_id: '007' }, 'admin'),
+            { ok: true, data: datosLeer },
+            'leer tal cual'
+        );
+        const datosGuardar = { nombre_nuevo: 'PC-IT-PRUEBA', estado: 'listo' };
+        panel = { status: 200, body: { ok: true, code: 0, ...datosGuardar } };
+        assertEqual(
+            await runPanelAccion('nombre_pc_guardar', cuerpo('nombre_pc_guardar'), 'admin'),
+            { ok: true, data: datosGuardar },
+            'guardar tal cual'
+        );
         console.log('OK cuerpos');
 
         section('Validaciones locales no llaman al panel');
@@ -319,7 +484,7 @@ async function main() {
 
         resetActionRateLimitForTests();
         panel = { status: 200, body: { ok: true } };
-        for (const accion of ['nombre_pc_renombrar', 'prog_bloq_agregar', 'filtro_ya', 'equipos', 'toString', ['aislar'], undefined]) {
+        for (const accion of ['prog_bloq_agregar', 'filtro_ya', 'equipos', 'toString', ['aislar'], undefined]) {
             const r = await llamar({ ...PC, agente: PC.pc, accion });
             assert(r.status === 400 && r.body.error === 'INVALID_ACCION', `ruta rechaza ${accion}`);
         }
@@ -351,22 +516,66 @@ async function main() {
         assert(r.status === 400 && r.body.message === 'Pedido invalido', 'error de lista');
         assert(auditoria.length === 0, 'lista_leer sin auditoría');
 
+        const datosInst = { lista: [{ n: PROG, v: '24', e: 'Igor Pavlov' }] };
+        panel = { status: 200, body: { ok: true, ...datosInst } };
+        r = await llamar({ accion: 'instalados_pc', agente_id: '007' });
+        assertEqual(r.body, { ok: true, data: datosInst }, 'instalados body');
+        assert(auditoria.length === 0, 'instalados sin auditoría');
+
+        panel = { status: 200, body: { ok: true, ...datosLeer } };
+        r = await llamar({ accion: 'mensaje_pc_leer', agente_id: '007' });
+        assertEqual(r.body, { ok: true, data: datosLeer }, 'leer body');
+        r = await llamar({ accion: 'mensajes_visto', pc: PC.pc, visto: VISTO });
+        assertEqual(r.body, { ok: true, msg: 'Listo' }, 'visto body');
+        assert(auditoria.length === 0, 'lecturas de mensajes sin auditoría');
+
+        panel = { status: 200, body: { ok: true, res: [{ v: 'Normal' }] } };
+        r = await llamar({ accion: 'analizar_programas', lista: LISTA_ANALIZAR });
+        assertEqual(r.body, { ok: true, data: { res: [{ v: 'Normal' }] } }, 'analizar body');
+        panel = { status: 200, body: { ok: true, que_es: 'Navegador' } };
+        r = await llamar({
+            accion: 'explicar_programa',
+            n: 'chrome',
+            f: 'Google',
+            v: '120.0',
+            r: RUTA_PROG,
+            k: 'chrome.exe',
+            tipo: 'abierto',
+        });
+        assertEqual(r.body, { ok: true, data: { que_es: 'Navegador' } }, 'explicar body');
+        assert(auditoria.length === 0, 'análisis sin auditoría');
+
         const SIN_ROL = 'Esta acción requiere rol supervisor';
         for (const [acc, body, , extra] of CASOS) {
             if (extra === null) continue;
             const req = { accion: acc, ...body };
-            panel = { status: 200, body: { ok: true } };
+            const detalleOk =
+                acc === 'nombre_pc_guardar' || acc === 'nombre_pc_renombrar'
+                    ? { ...extra, resultado: 'ok' }
+                    : { ...PC, ...extra, resultado: 'ok' };
+            const detalleFail =
+                acc === 'nombre_pc_guardar' || acc === 'nombre_pc_renombrar'
+                    ? { ...extra, resultado: '403' }
+                    : { ...PC, ...extra, resultado: '403' };
+            panel = {
+                status: 200,
+                body: acc === 'nombre_pc_guardar' ? { ok: true, nombre_nuevo: 'PC-IT-X', estado: 'listo' } : { ok: true },
+            };
             r = await llamar(req, supervisor);
-            assertEqual(r.body, { ok: true, msg: 'Listo' }, `${acc} body`);
+            if (acc === 'nombre_pc_guardar') {
+                assertEqual(r.body, { ok: true, data: { nombre_nuevo: 'PC-IT-X', estado: 'listo' } }, `${acc} body`);
+            } else {
+                assertEqual(r.body, { ok: true, msg: 'Listo' }, `${acc} body`);
+            }
             let a = auditoria[auditoria.length - 1];
             assert(a.accion === `network_ops_${acc}`, `acción auditoría ${acc}`);
-            assertEqual(a.detalle, { ...PC, ...extra, resultado: 'ok' }, `auditoría ${acc}`);
+            assertEqual(a.detalle, detalleOk, `auditoría ${acc}`);
 
             panel = { status: 403, body: { ok: false, code: 403, msg: SIN_ROL } };
             r = await llamar(req);
             assert(r.status === 403 && r.body.ok === false && r.body.message === SIN_ROL, `${acc} 403 tal cual`);
             a = auditoria[auditoria.length - 1];
-            assertEqual(a.detalle, { ...PC, ...extra, resultado: '403' }, `auditoría ${acc} fallida`);
+            assertEqual(a.detalle, detalleFail, `auditoría ${acc} fallida`);
         }
 
         resetActionRateLimitForTests();
@@ -378,9 +587,22 @@ async function main() {
         assert(r.status === 502 && !r.body.message.includes('privado'), 'no reenvía cuerpo crudo');
 
         const todo = todoRol + auditoria.map((a) => a.todo).join('\n');
-        for (const privado of [TEXTO, MOTIVO, CUENTA, 'privado', RUTA_B64, RESTAURAR, 'test-token-pc']) {
+        for (const privado of [
+            TEXTO,
+            MOTIVO,
+            CUENTA,
+            'privado',
+            RUTA_B64,
+            RESTAURAR,
+            'test-token-pc',
+            SECTOR,
+            APELLIDO,
+            RUTA_PROG,
+            PROG_B64,
+        ]) {
             assert(!todo.includes(privado), 'auditoría sin datos personales ni secretos');
         }
+        assert(todo.includes(PROG), 'desinstalar audita el nombre decodificado');
         console.log('OK controlador y auditoría');
 
         console.log('\nTodos los tests de network-ops-ordenes-pc pasaron.');

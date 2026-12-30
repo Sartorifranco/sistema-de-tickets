@@ -17,11 +17,21 @@ export type OrdenPcAccion =
     | 'info_pc'
     | 'procesos_pc'
     | 'archivos_pc'
-    | 'mensaje_pc_enviar';
+    | 'mensaje_pc_enviar'
+    | 'mensaje_pc_leer'
+    | 'mensajes_cerrar'
+    | 'mensajes_visto'
+    | 'instalados_pc'
+    | 'analizar_programas'
+    | 'explicar_programa'
+    | 'desinstalar_pc'
+    | 'reiniciar_proceso_pc'
+    | 'nombre_pc_guardar'
+    | 'nombre_pc_renombrar';
 
-export type OrdenPcCampos = Record<string, string | number>;
+export type OrdenPcCampos = Record<string, unknown>;
 
-/** Elemento de lista_leer: procesos (n, c, mb, p), archivos (r, kb, f, q) o info (s, t). */
+/** Elemento de lista_leer: procesos, instalados, archivos o info. */
 export interface ListaPcItem {
     n?: string;
     c?: number | string;
@@ -33,6 +43,11 @@ export interface ListaPcItem {
     q?: boolean | number;
     s?: string;
     t?: string;
+    u?: string;
+    w?: boolean | number;
+    k?: string;
+    v?: string;
+    e?: string;
 }
 
 export interface ListaPcData {
@@ -56,9 +71,95 @@ export async function enviarOrdenPc(accion: OrdenPcAccion, campos: OrdenPcCampos
     await post(accion, campos);
 }
 
+/** Lectura o guardado que responde `{ ok, data }`. */
+export async function leerOrdenPc<T>(accion: OrdenPcAccion, campos: OrdenPcCampos): Promise<T> {
+    const res = await post<{ data?: T }>(accion, campos);
+    return (res.data ?? {}) as T;
+}
+
 export async function leerListaPc(rid: string): Promise<ListaPcData> {
     const res = await post<{ data?: ListaPcData }>('lista_leer', { rid });
     return res.data ?? {};
+}
+
+export interface MensajePc {
+    texto?: string;
+    fecha?: string;
+    de?: string;
+    estado?: string;
+    respuesta?: string;
+    actualizado?: string;
+}
+
+export interface MensajesLeerData {
+    mensajes?: MensajePc[];
+}
+
+export interface MensajesResumenItem {
+    pc?: string;
+    ultima?: string;
+    ultima_mia?: string;
+    visto?: string;
+    agente_id?: string;
+    de?: string;
+}
+
+export interface MensajesResumenData {
+    items?: MensajesResumenItem[];
+}
+
+export interface NombrePcFila {
+    agente_id?: string;
+    nombre_actual?: string;
+    tipo?: string;
+    sector?: string;
+    apellido?: string;
+    nombre_nuevo?: string;
+    estado?: string;
+    actualizado_por?: string;
+}
+
+export interface NombresPcLeerData {
+    nombres?: NombrePcFila[];
+}
+
+export interface NombrePcGuardarData {
+    nombre_nuevo?: string;
+    estado?: string;
+}
+
+export interface AnalizarProgramaItem {
+    n: string;
+    f: string;
+    r: string;
+    k: string;
+}
+
+export interface VeredictoPrograma {
+    v?: string;
+    c?: string;
+    m?: string;
+    s?: string;
+    pend?: boolean | number;
+}
+
+export interface AnalizarProgramasData {
+    res?: VeredictoPrograma[];
+}
+
+export interface ExplicarProgramaData {
+    que_es?: string;
+    fabricante?: string;
+    origen?: string;
+    que_hace?: string;
+    riesgo?: string;
+    riesgo_motivo?: string;
+    recomendacion?: string;
+    razon?: string;
+}
+
+export interface InstaladosPcData {
+    lista?: ListaPcItem[] | null;
 }
 
 /** Base64 de un texto en UTF-8 (igual que btoa(unescape(encodeURIComponent(v))) del panel). */

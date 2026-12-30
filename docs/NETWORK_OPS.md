@@ -172,7 +172,7 @@ Usan el campo `accion` (no `op`). **Silenciar no está disponible.** El ticket a
 
 ## Órdenes a PCs
 
-Tanda A (Herramientas de la ficha y Aislar). Una sola ruta: `POST /api/network-ops/acciones/orden-pc` con `{ accion, ...campos }`, los mismos middlewares que el resto y `accion` validada contra la lista fija `ORDENES_PC` (otra acción, aunque esté habilitada en otra ruta: 400 `INVALID_ACCION`). Al panel viajan solo los campos de cada acción, iguales a los del código del panel.
+Tandas A y B (Herramientas, Aislar, Mensajes, Inventario de programas y Renombrar). Una sola ruta: `POST /api/network-ops/acciones/orden-pc` con `{ accion, ...campos }`, los mismos middlewares que el resto y `accion` validada contra la lista fija `ORDENES_PC` (otra acción, aunque esté habilitada en otra ruta: 400 `INVALID_ACCION`). Al panel viajan solo los campos de cada acción, iguales a los del código del panel.
 
 | Acción | Campos (además de `accion`) | Límite/min |
 |---|---|---|
@@ -188,17 +188,31 @@ Tanda A (Herramientas de la ficha y Aislar). Una sola ruta: `POST /api/network-o
 | `info_pc`, `procesos_pc`, `archivos_pc` | `agente_id`, `pc`, `rid` | 10 |
 | `lista_leer` | `rid` | 40 |
 | `mensaje_pc_enviar` | `agente_id`, `pc`, `texto` (1–500) | 15 |
+| `mensaje_pc_leer` | `agente_id` | 20 |
+| `mensajes_visto` | `pc`, `visto` (fecha ISO o texto 1–40 `[0-9TZ:.+ -]`) | 20 |
+| `mensajes_cerrar` | `agente_id`, `pc` | 5 |
+| `instalados_pc` | `agente_id` | 10 |
+| `analizar_programas` | `lista` (1–150 objetos; solo `n` 1–200, `f`/`k` hasta 200, `r` hasta 400) | 20 |
+| `explicar_programa` | `n` 1–200, `f`/`v`/`k` hasta 200, `r` hasta 400, `tipo` (`abierto` \| `instalado`) | 15 |
+| `desinstalar_pc` | `agente_id`, `pc`, `valor` (nombre en base64 UTF-8, hasta 700) | 5 |
+| `reiniciar_proceso_pc` | igual que `terminar_proceso_pc` | 5 |
+| `nombre_pc_guardar` | `agente_id`, `nombre_actual` (0–60 `[A-Za-z0-9._ -]`), `tipo` (`PC` \| `NTB` \| `SRV` \| vacío), `sector` y `apellido` (hasta 30), `estado` (`listo` \| `ordenado`) | 15 |
+| `nombre_pc_renombrar` | `agente_id`, `nombre_actual`, `tipo` (`PC` \| `NTB`), `sector` y `apellido` no vacíos | 5 |
 
 - `agente_id`: 1–6 dígitos, distinto de `000` (se rechaza cualquier forma de cero). `pc` y `agente`: 1–60 `[A-Za-z0-9._ -]`. `rid`: 10–16 dígitos. Los límites son por usuario, acción y minuto.
 - Rol: el backend manda `x-rol` según los permisos de la sesión y decide el panel. La pantalla no oculta herramientas por rol; el 403 del panel se muestra tal cual. Como `mensaje_pc_enviar` no pide nivel 3, si un usuario sin rol intenta reiniciar, apagar, cerrar sesión o instalar actualizaciones, el aviso previo llega a la PC antes del 403.
-- `lista_leer` responde `{ ok, data }` con `listo` y `lista` tal cual, y no se audita. El resto responde `{ ok, msg }`.
-- Auditoría `network_ops_<accion>` con `agente_id`, `pc`, `modo` y `minutos` si hay, `valor` solo en `programas_pc` y `terminar_proceso_pc`, y `resultado`. Nunca el texto del mensaje, el motivo, la cuenta local ni la ruta del archivo.
-- Pantalla: solapa Herramientas de la ficha (`EquipoHerramientas.tsx`, `ordenesPcApi.ts`) y el candado de la fila de íconos. Cada herramienta abre un modal. Las listas se piden con un `rid` y se consultan con `lista_leer` cada 3 s, hasta 30 veces.
+- Lecturas (`lista_leer`, `mensaje_pc_leer`, `instalados_pc`, `analizar_programas`, `explicar_programa`) y `nombre_pc_guardar` (devuelve `nombre_nuevo` y `estado`) responden `{ ok, data }` con los campos tal cual. El resto responde `{ ok, msg }`.
+- Auditoría `network_ops_<accion>` con `agente_id`, `pc`, `modo` y `minutos` si hay, `valor` en `programas_pc`, `terminar_proceso_pc` y `reiniciar_proceso_pc`, el nombre decodificado en `desinstalar_pc`, y `resultado`. En `nombre_pc_guardar` y `nombre_pc_renombrar`: `agente_id`, `nombre_actual`, `tipo` y `estado` si hay. Nunca el texto del mensaje, el motivo, la cuenta local, la ruta del archivo, el apellido ni el sector. Sin auditoría: `lista_leer`, `mensaje_pc_leer`, `mensajes_visto`, `instalados_pc`, `analizar_programas` y `explicar_programa`.
+- Pantalla: solapa Herramientas (`EquipoHerramientas.tsx`, `ordenesPcApi.ts`), Mensajes (`EquipoMensajes.tsx`), Inventario (`EquipoProgramas.tsx`) y el nombre en Datos (`EquipoRenombrar.tsx`). El ícono de chat abre Mensajes; el de etiqueta lleva a Renombrar. Cada herramienta de la tanda A abre un modal. Las listas se piden con un `rid` y se consultan con `lista_leer` cada 3 s, hasta 30 veces.
 - Reiniciar, apagar y cerrar sesión mandan primero el aviso y después la orden; al cancelar, primero la cancelación y después el aviso. Instalar Windows Update también avisa antes. Reiniciar usa el `nombre` del equipo como el panel, o el de Wazuh si ese nombre no pasa la validación.
-- Bloqueos (en la pantalla): sin agente Wazuh, agente no activo o servidor. En servidores (SO con "server" o tipo "servidor") solo quedan Aislar, Información de la PC, Terminar proceso y Cuarentena.
+- En el modal Terminar proceso hay también **Reiniciar proceso** (`reiniciar_proceso_pc`).
+- Bloqueos (en la pantalla): sin agente Wazuh, agente no activo o servidor. En servidores (SO con "server" o tipo "servidor") solo quedan Aislar, Información de la PC, Terminar proceso y Cuarentena; no hay Desinstalar ni Renombrar (tipo SRV solo guarda el nombre).
+- Mensajes: plantillas del panel, sondeo cada 6 s solo con la solapa y la pestaña del navegador visibles, `mensajes_visto` al abrir, punto en la solapa si hay nuevos (`mensajes_resumen`) y Cerrar conversación con confirmación.
+- Inventario: Abiertos ahora (`procesos_pc` + `lista_leer`) e Instalados (`instalados_pc`), análisis con IA en lotes de 150, filtro, ¿Qué es?, Cerrar y Desinstalar. Actualizar con winget abre el modal Programas de la tanda A. Bloquear programas queda para la tanda C.
+- Renombrar: lectura `nombres_pc_leer`, vista previa de hasta 15 letras, Guardar y, en PC/NTB, doble confirmación y `nombre_pc_renombrar` seguido de guardar con `estado: ordenado`.
 - Aislar: el estado sale de `resumen.historial`, igual que `aislados()` del panel. No se ofrece aislar `SIS3` ni `wazuh`. Un equipo que figura aislado se puede liberar aunque el agente no esté activo. Como el historial trae hasta 300 eventos, "Quitar aislamiento" también está disponible cuando el equipo no figura aislado.
-- Confirmación: aislar pide escribir el nombre del equipo y un motivo; liberar, terminar proceso, mover a cuarentena, deshabilitar usuario e instalar Windows Update piden `confirm`. En reiniciar, apagar y cerrar sesión la confirmación es el propio modal.
-- Siguen deshabilitados: Desbloquear una IP, Mensaje en pantalla, Renombrar el equipo, los otros íconos y las solapas Mensajes e Inventario.
+- Confirmación: aislar pide escribir el nombre del equipo y un motivo; liberar, terminar proceso, reiniciar proceso, mover a cuarentena, deshabilitar usuario, instalar Windows Update, cerrar conversación, cerrar programa y desinstalar piden `confirm`. En reiniciar, apagar y cerrar sesión la confirmación es el propio modal.
+- Siguen deshabilitados: Desbloquear una IP y el ícono Desbloquear. Pendientes de la etapa 5: `prog_bloq_*` y `autorizacion_resolver`.
 
 ## Avisos que abren tickets (etapa 2)
 

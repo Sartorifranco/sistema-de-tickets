@@ -146,7 +146,7 @@ async function main() {
             assert(isAllowedPanelAccion(acc) === true, `${acc} permitida`);
             assert(isPanelLectura(acc) === false, `${acc} no va por /acciones/lectura`);
         }
-        for (const acc of ['nombre_pc_renombrar', 'prog_bloq_agregar']) {
+        for (const acc of ['prog_bloq_agregar', 'autorizacion_resolver']) {
             assert(isAllowedPanelAccion(acc) === false, `${acc} no permitida`);
         }
         console.log('OK whitelist');
@@ -295,7 +295,7 @@ async function main() {
             'dominio'
         );
         assert(domErr.message === 'Dominio inválido', 'mensaje dominio');
-        await expectError(runPanelAccion('nombre_pc_renombrar', FILTRO, 'admin'), 400, 'nombre_pc_renombrar');
+        await expectError(runPanelAccion('prog_bloq_agregar', FILTRO, 'admin'), 400, 'prog_bloq_agregar');
         assert(panel.lastReq === undefined, 'no llama al panel');
         console.log('OK validaciones locales');
 
