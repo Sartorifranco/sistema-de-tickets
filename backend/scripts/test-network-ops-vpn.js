@@ -119,7 +119,7 @@ async function main() {
             assert(isAllowedPanelAccion(acc) === true, `${acc} permitida`);
             assert(isPanelLectura(acc) === false, `${acc} no es lectura`);
         }
-        assert(isAllowedPanelAccion('prog_bloq_agregar') === false, 'prog_bloq_agregar no permitida');
+        assert(isAllowedPanelAccion('usuario_guardar') === false, 'usuario_guardar no permitida');
         assert(isAllowedPanelAccion('tipo_crear') === false, 'tipo_crear no permitida');
         console.log('OK whitelist');
 

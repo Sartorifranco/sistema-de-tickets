@@ -27,7 +27,10 @@ export type OrdenPcAccion =
     | 'desinstalar_pc'
     | 'reiniciar_proceso_pc'
     | 'nombre_pc_guardar'
-    | 'nombre_pc_renombrar';
+    | 'nombre_pc_renombrar'
+    | 'prog_bloq_agregar'
+    | 'prog_bloq_quitar'
+    | 'autorizacion_resolver';
 
 export type OrdenPcCampos = Record<string, unknown>;
 
@@ -172,6 +175,57 @@ export function base64Utf8(texto: string): string {
 }
 
 const PC_NOMBRE_RE = /^[A-Za-z0-9._ -]{1,60}$/;
+
+export const ACCION_AUTH_LABEL: Record<string, string> = {
+    aislar: 'Aislar de la red',
+    desaislar: 'Quitar el aislamiento',
+    apagar: 'Apagar con aviso',
+    cerrar_sesion: 'Cerrar sesion con aviso',
+};
+
+/** Nombre visible del equipo en el mapa (nom() del panel). */
+export function nombreEquipoMapa(e: PanelEquipo): string {
+    return String(e.wazuh?.nombre || e.nombre_omada || e.nombre || e.ip || e.mac || '?');
+}
+
+export function agenteIdDe(e: PanelEquipo | null | undefined): string {
+    const id = e?.wazuh?.id;
+    return id == null || id === '' ? '' : String(id);
+}
+
+/** Nombre que acepta el backend para una orden; prueba el visible y los de Wazuh/Omada. */
+export function nombreParaOrden(e: PanelEquipo, preferido?: string): string {
+    const cands = [preferido, e.wazuh?.nombre, e.nombre, e.nombre_omada];
+    for (const c of cands) {
+        const s = String(c || '').trim();
+        if (PC_NOMBRE_RE.test(s)) return s;
+    }
+    return '';
+}
+
+/** Ejecuta aislar/desaislar/apagar/cerrar_sesion como exec() del panel. */
+export async function ejecutarAccionAutorizada(
+    accion: string,
+    e: PanelEquipo,
+    nombre: string,
+    motivo: string
+): Promise<void> {
+    const id = agenteIdDe(e);
+    if (accion === 'aislar' || accion === 'desaislar') {
+        await enviarOrdenPc('aislar', {
+            modo: accion,
+            agente_id: id,
+            agente: nombre,
+            motivo,
+        });
+        return;
+    }
+    if (accion === 'apagar') {
+        await enviarOrdenPc('apagar_pc', { agente_id: id, pc: nombre, minutos: 10 });
+        return;
+    }
+    await enviarOrdenPc('cerrar_sesion_pc', { agente_id: id, pc: nombre, minutos: 10 });
+}
 
 /** Nombre de la PC para las órdenes (pcn del panel). */
 export function nombrePc(e: PanelEquipo): string {

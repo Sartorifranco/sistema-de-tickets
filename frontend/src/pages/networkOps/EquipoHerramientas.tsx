@@ -810,6 +810,16 @@ const EquipoHerramientas: React.FC<Props> = ({ ctx, onAbrir, onIr }) => {
                                 >
                                     {t.boton}
                                 </button>
+                            ) : t.titulo === 'Desbloquear una IP' ? (
+                                <button
+                                    type="button"
+                                    className={`${btnSecondary} mt-auto`}
+                                    onClick={() => {
+                                        window.location.hash = 'bloqueos';
+                                    }}
+                                >
+                                    Ir a Bloqueos
+                                </button>
                             ) : (
                                 <button type="button" className={btnSecondary} disabled title={PROXIMA_ETAPA}>
                                     Usar

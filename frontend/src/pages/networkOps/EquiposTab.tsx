@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import api from '../../config/axiosConfig';
 import EquipoFicha from './EquipoFicha';
+import ProgramasBloqueadosModal from './ProgramasBloqueadosModal';
 import type {
     EquiposLeerData,
     HistorialItem,
@@ -87,6 +88,7 @@ const EquiposTab: React.FC<Props> = ({
     const [tipoFiltro, setTipoFiltro] = useState('');
     const [ficha, setFicha] = useState<PanelEquipo | null>(null);
     const [nombrando, setNombrando] = useState(false);
+    const [bloqOpen, setBloqOpen] = useState(false);
     const { data: equiposData, recargar } = usePanelLectura<EquiposLeerData>('equipos', {
         auto: true,
         cacheMs: EQUIPOS_CACHE_MS,
@@ -302,6 +304,11 @@ const EquiposTab: React.FC<Props> = ({
                     ))}
                 </select>
             </FiltersRow>
+            <div className="mb-4">
+                <button type="button" className={btnSecondary} onClick={() => setBloqOpen(true)}>
+                    Programas bloqueados
+                </button>
+            </div>
 
             <h3 className={`${sectionTitle} mt-0`}>Equipos ({lista.length})</h3>
 
@@ -389,6 +396,8 @@ const EquiposTab: React.FC<Props> = ({
             ) : null}
 
             <p className={noteFooter}>{ACTIONS_FOOTER}</p>
+
+            <ProgramasBloqueadosModal open={bloqOpen} onClose={() => setBloqOpen(false)} />
 
             {ficha ? (
                 <EquipoFicha

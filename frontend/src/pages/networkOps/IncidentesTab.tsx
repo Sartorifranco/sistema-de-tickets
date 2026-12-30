@@ -3,12 +3,26 @@ import { toast } from 'react-toastify';
 import api from '../../config/axiosConfig';
 import { useAuth } from '../../context/AuthContext';
 import { clInput } from '../../utils/cleanLightUi';
+import EquipoFicha from './EquipoFicha';
+import MapaEquipos from './MapaEquipos';
+import {
+    ACCION_AUTH_LABEL,
+    ejecutarAccionAutorizada,
+    enviarOrdenPc,
+    nombreEquipoMapa,
+    nombreParaOrden,
+} from './ordenesPcApi';
 import type {
+    Alerta,
     AutorizacionFila,
     AutorizacionesLeerData,
+    EquiposLeerData,
+    HistorialItem,
     IncidenteFila,
     IncidentesLeerData,
+    InventarioItem,
     MapaLeer,
+    PanelEquipo,
 } from './types';
 import {
     btnPrimary,
@@ -39,7 +53,7 @@ import {
     INCIDENTE_TIPO_LABEL,
     incidenteAbierto,
     labelTipoIncidente,
-    PROXIMA_ETAPA,
+    normalizarMac,
     tieneCaracteresDeControl,
 } from './utils';
 import {
@@ -53,7 +67,13 @@ import {
 
 interface Props {
     refreshNonce: number;
+    alertas?: Alerta[];
+    historial?: HistorialItem[];
+    inventario?: InventarioItem[];
+    onRefresh?: () => void;
 }
+
+const EQUIPOS_CACHE_MS = 10 * 60_000;
 
 function textoCampo(v: string | null | undefined): string {
     const t = String(v || '').trim();
@@ -490,7 +510,13 @@ const PasosYNotas: React.FC<{
     );
 };
 
-const IncidentesTab: React.FC<Props> = ({ refreshNonce }) => {
+const IncidentesTab: React.FC<Props> = ({
+    refreshNonce,
+    alertas = [],
+    historial,
+    inventario = [],
+    onRefresh,
+}) => {
     const { user } = useAuth();
     const usuario = String(user?.email || user?.username || '').trim();
     const incidentes = usePanelLectura<IncidentesLeerData>('incidentes_leer', { auto: true });
@@ -498,12 +524,19 @@ const IncidentesTab: React.FC<Props> = ({ refreshNonce }) => {
         auto: true,
     });
     const mapa = usePanelLectura<MapaLeer>('mapa_leer', { auto: true });
+    const equipos = usePanelLectura<EquiposLeerData>('equipos', {
+        auto: true,
+        cacheMs: EQUIPOS_CACHE_MS,
+    });
     const [filtro, setFiltro] = useState<'abiertos' | 'todos'>('abiertos');
+    const [ficha, setFicha] = useState<PanelEquipo | null>(null);
+    const [authBusy, setAuthBusy] = useState<string | null>(null);
     const [abierto, setAbierto] = useState<string | null>(null);
     const nonceVisto = useRef(refreshNonce);
     const recargarIncidentes = incidentes.recargar;
     const recargarAutorizaciones = autorizaciones.recargar;
     const recargarMapa = mapa.recargar;
+    const recargarEquipos = equipos.recargar;
     const [busy, setBusy] = useState(false);
     const [mostrarForm, setMostrarForm] = useState(false);
     const [tipo, setTipo] = useState<(typeof INCIDENTE_TIPOS_ABRIR)[number]>('ransomware');
@@ -518,7 +551,8 @@ const IncidentesTab: React.FC<Props> = ({ refreshNonce }) => {
         void recargarIncidentes();
         void recargarAutorizaciones();
         void recargarMapa();
-    }, [refreshNonce, recargarIncidentes, recargarAutorizaciones, recargarMapa]);
+        void recargarEquipos();
+    }, [refreshNonce, recargarIncidentes, recargarAutorizaciones, recargarMapa, recargarEquipos]);
 
     const filas = useMemo(() => {
         const filasData = incidentes.data?.filas;
@@ -537,6 +571,103 @@ const IncidentesTab: React.FC<Props> = ({ refreshNonce }) => {
     }, [autorizaciones.data]);
 
     const pendientes = autFilas.filter((r) => r.estado === 'Pendiente').length;
+    const listaEquipos = Array.isArray(equipos.data?.equipos) ? equipos.data?.equipos || [] : [];
+
+    const invByMac = useMemo(() => {
+        const m = new Map<string, InventarioItem>();
+        for (const e of inventario) {
+            const k = normalizarMac(e.mac);
+            if (k) m.set(k, e);
+        }
+        return m;
+    }, [inventario]);
+
+    const recargarMapaEquipos = async () => {
+        await Promise.all([recargarEquipos(), recargarAutorizaciones()]);
+    };
+
+    const aprobarAuth = async (r: AutorizacionFila) => {
+        if (authBusy) return;
+        const e = listaEquipos.find((x) => x.wazuh && String(x.wazuh.id) === String(r.agente_id));
+        if (!e) {
+            toast.error('No encuentro el equipo en el inventario. Abrilo desde Equipos.');
+            return;
+        }
+        const label = ACCION_AUTH_LABEL[r.accion] || r.accion;
+        const srv = e.tipo === 'Servidor';
+        if (
+            !window.confirm(
+                `${label} en ${r.equipo}?${
+                    r.accion === 'aislar' ? ' El equipo pierde la red (se puede revertir desde aca).' : ''
+                }${srv ? ' ATENCION: es un SERVIDOR, puede cortar un servicio de la empresa.' : ''}`
+            )
+        ) {
+            return;
+        }
+        if (
+            srv &&
+            !window.confirm(
+                `Confirmacion final: ${r.equipo} es un servidor. Seguro que queres ${label.toLowerCase()}?`
+            )
+        ) {
+            return;
+        }
+        const nombre = nombreParaOrden(e, nombreEquipoMapa(e));
+        if (!nombre) {
+            toast.error('No encuentro el equipo en el inventario. Abrilo desde Equipos.');
+            return;
+        }
+        setAuthBusy(r.codigo);
+        try {
+            await ejecutarAccionAutorizada(
+                r.accion,
+                e,
+                nombre,
+                `Autorizado por incidente ${r.incidente || ''}`
+            );
+            await enviarOrdenPc('autorizacion_resolver', {
+                codigo: r.codigo,
+                estado: 'Ejecutada',
+                resultado: 'Orden enviada',
+            });
+            toast.success('Orden enviada');
+            await recargarAutorizaciones();
+        } catch (err) {
+            const msg = extractErrorMessage(err).slice(0, 300);
+            try {
+                await enviarOrdenPc('autorizacion_resolver', {
+                    codigo: r.codigo,
+                    estado: 'Fallida',
+                    resultado: msg,
+                });
+            } catch {
+                /* el error de la orden ya se muestra */
+            }
+            toast.error(msg);
+            await recargarAutorizaciones();
+        } finally {
+            setAuthBusy(null);
+        }
+    };
+
+    const rechazarAuth = async (r: AutorizacionFila) => {
+        if (authBusy) return;
+        if (!window.confirm('Rechazar esta autorizacion?')) return;
+        setAuthBusy(r.codigo);
+        try {
+            await enviarOrdenPc('autorizacion_resolver', {
+                codigo: r.codigo,
+                estado: 'Rechazada',
+                resultado: 'Rechazada desde el panel',
+            });
+            toast.success('Autorización rechazada.');
+            await recargarAutorizaciones();
+        } catch (err) {
+            toast.error(extractErrorMessage(err));
+        } finally {
+            setAuthBusy(null);
+        }
+    };
 
     const abrirIncidente = async () => {
         if (busy) return;
@@ -829,24 +960,28 @@ const IncidentesTab: React.FC<Props> = ({ refreshNonce }) => {
                                             ) : null}
                                         </Td>
                                         <Td label="">
-                                            <div className="flex flex-wrap gap-1">
-                                                <button
-                                                    type="button"
-                                                    className={btnSecondary}
-                                                    disabled
-                                                    title={PROXIMA_ETAPA}
-                                                >
-                                                    Aprobar y ejecutar
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className={btnSecondary}
-                                                    disabled
-                                                    title={PROXIMA_ETAPA}
-                                                >
-                                                    Rechazar
-                                                </button>
-                                            </div>
+                                            {r.estado === 'Pendiente' ? (
+                                                <div className="flex flex-wrap gap-1">
+                                                    <button
+                                                        type="button"
+                                                        className={btnSecondary}
+                                                        disabled={Boolean(authBusy)}
+                                                        onClick={() => void aprobarAuth(r)}
+                                                    >
+                                                        Aprobar y ejecutar
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className={btnSecondary}
+                                                        disabled={Boolean(authBusy)}
+                                                        onClick={() => void rechazarAuth(r)}
+                                                    >
+                                                        Rechazar
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                '—'
+                                            )}
                                         </Td>
                                     </Tr>
                                 ))
@@ -884,6 +1019,28 @@ const IncidentesTab: React.FC<Props> = ({ refreshNonce }) => {
                     )}
                 </div>
             </details>
+
+            <h3 className={sectionTitle}>Mapa de equipos</h3>
+            {equipos.error ? <div className={errorBox}>{equipos.error}</div> : null}
+            <MapaEquipos
+                equipos={listaEquipos}
+                autorizaciones={autFilas}
+                incidentes={filas}
+                alertas={alertas}
+                loading={equipos.loading}
+                onAbrirFicha={setFicha}
+                onReload={recargarMapaEquipos}
+            />
+
+            {ficha ? (
+                <EquipoFicha
+                    equipo={ficha}
+                    inv={invByMac.get(normalizarMac(ficha.mac))}
+                    historial={historial}
+                    onRefresh={onRefresh}
+                    onClose={() => setFicha(null)}
+                />
+            ) : null}
 
             <p className={noteFooter}>{ACTIONS_FOOTER}</p>
         </div>

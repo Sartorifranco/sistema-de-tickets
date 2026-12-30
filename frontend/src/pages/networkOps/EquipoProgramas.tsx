@@ -14,6 +14,7 @@ import {
     type ListaPcItem,
     type VeredictoPrograma,
 } from './ordenesPcApi';
+import ProgramasBloqueadosModal from './ProgramasBloqueadosModal';
 import type { PanelEquipo } from './types';
 import { btnSecondary, muted } from './ui';
 import { extractErrorMessage } from './utils';
@@ -133,6 +134,7 @@ const EquipoProgramas: React.FC<Props> = ({ equipo: e, servidor, bloqueo, onWing
     const [veredicto, setVeredicto] = useState('todos');
     const [progreso, setProgreso] = useState<{ d: number; t: number } | null>(null);
     const [explica, setExplica] = useState<Record<string, string>>({});
+    const [bloqPrecarga, setBloqPrecarga] = useState<string | null>(null);
     const vivoRef = useRef(true);
     const sondeoRef = useRef<number | undefined>(undefined);
     const modoRef = useRef(modo);
@@ -536,13 +538,28 @@ const EquipoProgramas: React.FC<Props> = ({ equipo: e, servidor, bloqueo, onWing
                                         o.it.p ? (
                                             <span className={muted}>protegido</span>
                                         ) : (
-                                            <button
-                                                type="button"
-                                                className={btnSecondary}
-                                                onClick={() => void cerrarProg(o.it)}
-                                            >
-                                                Cerrar
-                                            </button>
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    className={btnSecondary}
+                                                    onClick={() => void cerrarProg(o.it)}
+                                                >
+                                                    Cerrar
+                                                </button>
+                                                {!o.it.w ? (
+                                                    <button
+                                                        type="button"
+                                                        className={btnSecondary}
+                                                        onClick={() =>
+                                                            setBloqPrecarga(
+                                                                `${String(o.it.n || '').toLowerCase()}.exe`
+                                                            )
+                                                        }
+                                                    >
+                                                        Bloquear
+                                                    </button>
+                                                ) : null}
+                                            </>
                                         )
                                     ) : protInst ? (
                                         <span className={muted}>protegido</span>
@@ -561,6 +578,11 @@ const EquipoProgramas: React.FC<Props> = ({ equipo: e, servidor, bloqueo, onWing
                     </div>
                 ))}
             </div>
+            <ProgramasBloqueadosModal
+                open={bloqPrecarga !== null}
+                precarga={bloqPrecarga || ''}
+                onClose={() => setBloqPrecarga(null)}
+            />
         </div>
     );
 };
