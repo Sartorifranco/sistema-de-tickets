@@ -398,7 +398,7 @@ async function main() {
             );
         }
         assert(isPanelLectura('red_buscar') === false, 'red_buscar no es lectura');
-        assert(isAllowedPanelAccion('nombre_pc_renombrar') === false, 'nombre_pc_renombrar sigue sin permitirse');
+        assert(isAllowedPanelAccion('prog_bloq_agregar') === false, 'prog_bloq_agregar sigue sin permitirse');
 
         panel = {
             status: 200,

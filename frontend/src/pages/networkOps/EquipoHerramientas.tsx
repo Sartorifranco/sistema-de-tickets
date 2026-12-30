@@ -48,7 +48,9 @@ export type HerramientaId =
     | 'cuarentena'
     | 'programas'
     | 'update'
-    | 'info';
+    | 'info'
+    | 'mensaje'
+    | 'renombrar';
 
 interface Herramienta {
     id?: HerramientaId;
@@ -82,16 +84,20 @@ const HERRAMIENTAS: Herramienta[] = [
     },
     { icono: '🔓', titulo: 'Desbloquear una IP', nivel: '2', detalle: 'Se hace desde la pestaña Bloqueos.' },
     {
+        id: 'mensaje',
         icono: '💬',
         titulo: 'Mensaje en pantalla',
         nivel: '2',
         detalle: 'Aviso al usuario. Va con la ventana de IT.',
+        boton: 'Abrir mensajes',
     },
     {
+        id: 'renombrar',
         icono: '🏷️',
         titulo: 'Renombrar el equipo',
         nivel: '3',
         detalle: 'Pone el nombre guardado. Vale al reiniciar. No reinicia.',
+        boton: 'Renombrar',
     },
     {
         id: 'reiniciar',
@@ -165,6 +171,13 @@ const HERRAMIENTAS: Herramienta[] = [
         enServidor: true,
         lista: 'procesos',
         modos: [
+            {
+                modo: 'terminar',
+                label: 'Reiniciar proceso',
+                accion: 'reiniciar_proceso_pc',
+                confirmar: (v, pc) =>
+                    `¿Reiniciar el proceso ${v} en ${pc}? Se cierra y se vuelve a abrir; se puede perder lo que no esté guardado.`,
+            },
             {
                 modo: 'terminar',
                 label: 'Terminar proceso',
@@ -266,6 +279,15 @@ function bloqueoAislar(e: PanelEquipo): string {
 function bloqueo(h: Herramienta, { equipo: e, servidor, aislamiento }: ContextoHerramientas): string {
     const w = e.wazuh;
     if (h.id === 'aislar') return aislamiento && w?.id ? '' : bloqueoAislar(e);
+    if (h.id === 'mensaje') {
+        if (!w || !w.id) return 'Esta PC no tiene agente Wazuh.';
+        return '';
+    }
+    if (h.id === 'renombrar') {
+        if (!w || !w.id) return 'Esta PC no tiene agente Wazuh.';
+        if (servidor) return 'Es un servidor: estas herramientas no se usan en servidores.';
+        return '';
+    }
     if (h.id === 'reiniciar') {
         if (!w || !w.id) return 'Esta PC no tiene agente Wazuh: no se le puede mandar la orden.';
         if (servidor) return 'Es un servidor: los servidores no se reinician desde acá.';
@@ -702,7 +724,7 @@ export const HerramientaModal: React.FC<ModalProps> = ({ id, ctx, onClose, onAis
                     ) : null}
                     {(h.modos || []).map((m) => (
                         <button
-                            key={m.modo}
+                            key={m.label}
                             type="button"
                             className={m.confirmar ? btnPrimary : btnSecondary}
                             onClick={() => hacer(m)}
@@ -724,9 +746,10 @@ export const HerramientaModal: React.FC<ModalProps> = ({ id, ctx, onClose, onAis
 interface Props {
     ctx: ContextoHerramientas;
     onAbrir: (id: HerramientaId) => void;
+    onIr?: (destino: 'msg' | 'renombrar') => void;
 }
 
-const EquipoHerramientas: React.FC<Props> = ({ ctx, onAbrir }) => {
+const EquipoHerramientas: React.FC<Props> = ({ ctx, onAbrir, onIr }) => {
     const { equipo: e, servidor, aislamiento } = ctx;
     return (
         <div>
@@ -767,7 +790,17 @@ const EquipoHerramientas: React.FC<Props> = ({ ctx, onAbrir }) => {
                             <p className={muted}>{t.detalle}</p>
                             {id === 'aislar' && aislamiento ? <EstadoAislado a={aislamiento} /> : null}
                             {why ? <p className="text-xs text-red-700">{why}</p> : null}
-                            {id ? (
+                            {id === 'mensaje' || id === 'renombrar' ? (
+                                <button
+                                    type="button"
+                                    className={`${btnSecondary} mt-auto`}
+                                    disabled={Boolean(why)}
+                                    title={why || undefined}
+                                    onClick={() => onIr?.(id === 'mensaje' ? 'msg' : 'renombrar')}
+                                >
+                                    {t.boton}
+                                </button>
+                            ) : id ? (
                                 <button
                                     type="button"
                                     className={`${btnSecondary} mt-auto`}

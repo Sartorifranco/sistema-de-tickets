@@ -22,7 +22,7 @@ const PANEL_LECTURAS = Object.freeze([
     'nombres_pc_leer',
     'mensajes_resumen',
 ]);
-/** Órdenes a PCs (tanda A): van todas por `POST /acciones/orden-pc`. */
+/** Órdenes a PCs (tandas A y B): van todas por `POST /acciones/orden-pc`. */
 const ORDENES_PC = Object.freeze([
     'aislar',
     'reiniciar_pc',
@@ -41,6 +41,25 @@ const ORDENES_PC = Object.freeze([
     'archivos_pc',
     'lista_leer',
     'mensaje_pc_enviar',
+    'mensaje_pc_leer',
+    'mensajes_cerrar',
+    'mensajes_visto',
+    'instalados_pc',
+    'analizar_programas',
+    'explicar_programa',
+    'desinstalar_pc',
+    'reiniciar_proceso_pc',
+    'nombre_pc_guardar',
+    'nombre_pc_renombrar',
+]);
+/** Órdenes cuya respuesta al navegador es `{ ok, data }` (el resto, `{ ok, msg }`). */
+const ORDENES_PC_CON_DATA = Object.freeze([
+    'lista_leer',
+    'mensaje_pc_leer',
+    'instalados_pc',
+    'analizar_programas',
+    'explicar_programa',
+    'nombre_pc_guardar',
 ]);
 const ALLOWED_PANEL_ACCIONES = Object.freeze([
     'alerta',
@@ -262,6 +281,16 @@ const PANEL_ACCION_RATE_LIMITS = Object.freeze({
     archivos_pc: 10,
     lista_leer: 40,
     mensaje_pc_enviar: 15,
+    mensaje_pc_leer: 20,
+    mensajes_visto: 20,
+    mensajes_cerrar: 5,
+    instalados_pc: 10,
+    analizar_programas: 20,
+    explicar_programa: 15,
+    desinstalar_pc: 5,
+    reiniciar_proceso_pc: 5,
+    nombre_pc_guardar: 15,
+    nombre_pc_renombrar: 5,
     equipos: 6,
     telefonos_leer: 20,
     incidentes_leer: 20,
@@ -1313,6 +1342,19 @@ const PC_MOTIVO_MAX = 200;
 const PC_TEXTO_MAX = 500;
 const PC_BASE64_MAX = 700;
 const PC_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const PC_NOMBRE_ACTUAL_RE = /^[A-Za-z0-9._ -]{0,60}$/;
+const PC_SECTOR_APELLIDO_RE = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9 -]{0,30}$/;
+const PC_VISTO_RE = /^[0-9TZ:.+ -]{1,40}$/;
+const PC_TIPOS_NOMBRE = Object.freeze(['PC', 'NTB', 'SRV', '']);
+const PC_TIPOS_RENOMBRAR = Object.freeze(['PC', 'NTB']);
+const PC_ESTADOS_NOMBRE = Object.freeze(['listo', 'ordenado']);
+const PROG_N_MAX = 200;
+const PROG_F_MAX = 200;
+const PROG_V_MAX = 200;
+const PROG_R_MAX = 400;
+const PROG_K_MAX = 200;
+const ANALIZAR_LISTA_MAX = 150;
+const EXPLICAR_TIPOS = Object.freeze(['abierto', 'instalado']);
 
 /**
  * Campos que usa el panel en cada orden a una PC, además de agente_id y pc.
@@ -1368,6 +1410,26 @@ const ORDEN_PC_CAMPOS = new Map([
     ['archivos_pc', { rid: true }],
     ['lista_leer', { rid: true }],
     ['mensaje_pc_enviar', { texto: true }],
+    ['mensaje_pc_leer', { soloAgente: true }],
+    ['mensajes_cerrar', {}],
+    ['mensajes_visto', { visto: true }],
+    ['instalados_pc', { soloAgente: true }],
+    ['analizar_programas', { lista: true }],
+    ['explicar_programa', { explicar: true }],
+    [
+        'desinstalar_pc',
+        { base64: true, valorMsg: 'Nombre de programa inválido o demasiado largo.' },
+    ],
+    [
+        'reiniciar_proceso_pc',
+        {
+            modos: ['terminar'],
+            valor: /^[A-Za-z0-9._ -]{1,80}$/,
+            valorMsg: 'Nombre de proceso inválido.',
+        },
+    ],
+    ['nombre_pc_guardar', { nombre: true, estado: true }],
+    ['nombre_pc_renombrar', { nombre: true, renombrar: true }],
 ]);
 
 /** Base64 estándar con relleno, en su forma canónica (la que arma btoa). */
@@ -1379,16 +1441,116 @@ function isBase64Valido(v) {
 }
 
 /**
+ * agente_id de una orden a una PC (1–6 dígitos, distinto de 000).
+ * @param {unknown} agenteId
+ * @returns {{ ok: true, agente_id: string } | { ok: false, message: string }}
+ */
+function validateAgenteIdPc(agenteId) {
+    if (
+        typeof agenteId !== 'string' ||
+        !PC_AGENTE_ID_RE.test(agenteId) ||
+        Number(agenteId) === 0
+    ) {
+        return { ok: false, message: 'agente_id inválido.' };
+    }
+    return { ok: true, agente_id: agenteId };
+}
+
+/**
+ * Nombre de PC para una orden (1–60, como en la tanda A).
+ * @param {unknown} nombre
+ * @returns {{ ok: true, pc: string } | { ok: false, message: string }}
+ */
+function validatePcNombre(nombre) {
+    if (typeof nombre !== 'string' || !PC_NOMBRE_RE.test(nombre) || !nombre.trim()) {
+        return { ok: false, message: MSG_EQUIPO_INVALIDO };
+    }
+    return { ok: true, pc: nombre };
+}
+
+/**
+ * Texto de un programa (nombre, fabricante, ruta o clave). Vacío permitido si no es required.
+ * @param {unknown} value
+ * @param {string} campo
+ * @param {number} max
+ * @param {boolean} required
+ * @returns {{ ok: true, value: string } | { ok: false, message: string }}
+ */
+function validateCampoPrograma(value, campo, max, required) {
+    if (value === undefined || value === null) {
+        if (required) return { ok: false, message: `${campo} es obligatorio.` };
+        return { ok: true, value: '' };
+    }
+    if (typeof value !== 'string') {
+        return { ok: false, message: `${campo} debe ser un texto.` };
+    }
+    if (required && value.length < 1) {
+        return { ok: false, message: `${campo} es obligatorio.` };
+    }
+    if (value.length > max) {
+        return { ok: false, message: `${campo} no puede superar ${max} caracteres.` };
+    }
+    if (hasControlChars(value, false)) {
+        return { ok: false, message: `${campo} no puede contener caracteres de control.` };
+    }
+    return { ok: true, value };
+}
+
+/**
+ * Un ítem de analizar_programas: solo n, f, r y k.
+ * @param {unknown} item
+ * @returns {{ ok: true, item: { n: string, f: string, r: string, k: string } } | { ok: false, message: string }}
+ */
+function validateItemAnalizar(item) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        return { ok: false, message: 'Cada programa debe ser un objeto.' };
+    }
+    const nCheck = validateCampoPrograma(item.n, 'n', PROG_N_MAX, true);
+    if (!nCheck.ok) return nCheck;
+    const fCheck = validateCampoPrograma(item.f, 'f', PROG_F_MAX, false);
+    if (!fCheck.ok) return fCheck;
+    const rCheck = validateCampoPrograma(item.r, 'r', PROG_R_MAX, false);
+    if (!rCheck.ok) return rCheck;
+    const kCheck = validateCampoPrograma(item.k, 'k', PROG_K_MAX, false);
+    if (!kCheck.ok) return kCheck;
+    return {
+        ok: true,
+        item: { n: nCheck.value, f: fCheck.value, r: rCheck.value, k: kCheck.value },
+    };
+}
+
+/**
+ * sector / apellido de un nombre de equipo.
+ * @param {unknown} value
+ * @param {string} campo
+ * @param {boolean} required
+ * @returns {{ ok: true, value: string } | { ok: false, message: string }}
+ */
+function validateSectorApellido(value, campo, required) {
+    const raw = value === undefined || value === null ? '' : value;
+    if (typeof raw !== 'string') {
+        return { ok: false, message: `${campo} debe ser un texto.` };
+    }
+    if (raw.length > 30 || (raw !== '' && !PC_SECTOR_APELLIDO_RE.test(raw))) {
+        return { ok: false, message: `${campo} inválido.` };
+    }
+    if (required && !raw.trim()) {
+        return { ok: false, message: `${campo} es obligatorio.` };
+    }
+    return { ok: true, value: raw };
+}
+
+/**
  * Orden a una PC. Devuelve solo los campos que manda el panel para esa acción.
  * @param {string} accion
  * @param {object} payload
- * @returns {{ ok: true, campos: Record<string, string|number> } | { ok: false, message: string }}
+ * @returns {{ ok: true, campos: Record<string, unknown> } | { ok: false, message: string }}
  */
 function validateOrdenPc(accion, payload) {
     const def = ORDEN_PC_CAMPOS.get(accion);
     if (!def) return { ok: false, message: 'Acción no permitida.' };
     const src = payload && typeof payload === 'object' ? payload : {};
-    /** @type {Record<string, string|number>} */
+    /** @type {Record<string, unknown>} */
     const campos = {};
 
     if (accion === 'lista_leer') {
@@ -1398,14 +1560,98 @@ function validateOrdenPc(accion, payload) {
         return { ok: true, campos: { rid: src.rid } };
     }
 
-    // El agente 000 (en cualquier forma) es el servidor de Wazuh.
-    if (
-        typeof src.agente_id !== 'string' ||
-        !PC_AGENTE_ID_RE.test(src.agente_id) ||
-        Number(src.agente_id) === 0
-    ) {
-        return { ok: false, message: 'agente_id inválido.' };
+    if (accion === 'mensajes_visto') {
+        const pcCheck = validatePcNombre(src.pc);
+        if (!pcCheck.ok) return pcCheck;
+        if (typeof src.visto !== 'string' || !PC_VISTO_RE.test(src.visto)) {
+            return { ok: false, message: 'visto inválido.' };
+        }
+        return { ok: true, campos: { pc: pcCheck.pc, visto: src.visto } };
     }
+
+    if (accion === 'analizar_programas') {
+        if (!Array.isArray(src.lista) || src.lista.length < 1 || src.lista.length > ANALIZAR_LISTA_MAX) {
+            return { ok: false, message: `lista debe tener entre 1 y ${ANALIZAR_LISTA_MAX} programas.` };
+        }
+        /** @type {{ n: string, f: string, r: string, k: string }[]} */
+        const lista = [];
+        for (let i = 0; i < src.lista.length; i += 1) {
+            const itemCheck = validateItemAnalizar(src.lista[i]);
+            if (!itemCheck.ok) return itemCheck;
+            lista.push(itemCheck.item);
+        }
+        return { ok: true, campos: { lista } };
+    }
+
+    if (accion === 'explicar_programa') {
+        const nCheck = validateCampoPrograma(src.n, 'n', PROG_N_MAX, true);
+        if (!nCheck.ok) return nCheck;
+        const fCheck = validateCampoPrograma(src.f, 'f', PROG_F_MAX, false);
+        if (!fCheck.ok) return fCheck;
+        const vCheck = validateCampoPrograma(src.v, 'v', PROG_V_MAX, false);
+        if (!vCheck.ok) return vCheck;
+        const rCheck = validateCampoPrograma(src.r, 'r', PROG_R_MAX, false);
+        if (!rCheck.ok) return rCheck;
+        const kCheck = validateCampoPrograma(src.k, 'k', PROG_K_MAX, false);
+        if (!kCheck.ok) return kCheck;
+        if (typeof src.tipo !== 'string' || !EXPLICAR_TIPOS.includes(src.tipo)) {
+            return { ok: false, message: 'tipo debe ser abierto o instalado.' };
+        }
+        return {
+            ok: true,
+            campos: {
+                n: nCheck.value,
+                f: fCheck.value,
+                v: vCheck.value,
+                r: rCheck.value,
+                k: kCheck.value,
+                tipo: src.tipo,
+            },
+        };
+    }
+
+    const agenteCheck = validateAgenteIdPc(src.agente_id);
+    if (!agenteCheck.ok) return agenteCheck;
+
+    if (def.soloAgente) {
+        return { ok: true, campos: { agente_id: agenteCheck.agente_id } };
+    }
+
+    if (def.nombre) {
+        const nombreActual =
+            src.nombre_actual === undefined || src.nombre_actual === null ? '' : src.nombre_actual;
+        if (typeof nombreActual !== 'string' || !PC_NOMBRE_ACTUAL_RE.test(nombreActual)) {
+            return { ok: false, message: 'nombre_actual inválido.' };
+        }
+        const tipos = def.renombrar ? PC_TIPOS_RENOMBRAR : PC_TIPOS_NOMBRE;
+        const tipo = src.tipo === undefined || src.tipo === null ? '' : src.tipo;
+        if (typeof tipo !== 'string' || !tipos.includes(tipo)) {
+            return {
+                ok: false,
+                message: def.renombrar ? 'tipo debe ser PC o NTB.' : 'tipo debe ser PC, NTB, SRV o vacío.',
+            };
+        }
+        const sectorCheck = validateSectorApellido(src.sector, 'sector', Boolean(def.renombrar));
+        if (!sectorCheck.ok) return sectorCheck;
+        const apellidoCheck = validateSectorApellido(src.apellido, 'apellido', Boolean(def.renombrar));
+        if (!apellidoCheck.ok) return apellidoCheck;
+        /** @type {Record<string, unknown>} */
+        const nombreCampos = {
+            agente_id: agenteCheck.agente_id,
+            nombre_actual: nombreActual,
+            tipo,
+            sector: sectorCheck.value,
+            apellido: apellidoCheck.value,
+        };
+        if (def.estado) {
+            if (typeof src.estado !== 'string' || !PC_ESTADOS_NOMBRE.includes(src.estado)) {
+                return { ok: false, message: 'estado debe ser listo u ordenado.' };
+            }
+            nombreCampos.estado = src.estado;
+        }
+        return { ok: true, campos: nombreCampos };
+    }
+
     const campoNombre = accion === 'aislar' ? 'agente' : 'pc';
     const nombre = src[campoNombre];
     if (typeof nombre !== 'string' || !PC_NOMBRE_RE.test(nombre) || !nombre.trim()) {
@@ -2298,7 +2544,7 @@ async function runPanelAccion(accion, payload, usuario, rol = null) {
             accionKey === 'nombrar' ||
             accionKey === 'sitios' ||
             accionKey === 'reglas' ||
-            accionKey === 'lista_leer' ||
+            ORDENES_PC_CON_DATA.includes(accionKey) ||
             isPanelLectura(accionKey)
         ) {
             return { ok: true, data: unwrapPanelData(body) };
@@ -2394,6 +2640,7 @@ module.exports = {
     validateReglaQuitar,
     validateFiltroYa,
     ORDENES_PC,
+    ORDENES_PC_CON_DATA,
     validateOrdenPc,
     NAV_CATEGORIAS,
     NAV_CATEGORIAS_BLOQUEO,

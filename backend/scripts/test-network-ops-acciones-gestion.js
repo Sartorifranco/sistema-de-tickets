@@ -91,7 +91,7 @@ async function main() {
         }
         assert(isAllowedPanelAccion('wifi') === true, 'wifi permitida');
         assert(isAllowedPanelAccion('autorizacion_resolver') === false, 'autorizacion_resolver no permitida');
-        assert(isAllowedPanelAccion('nombre_pc_renombrar') === false, 'nombre_pc_renombrar no permitida');
+        assert(isAllowedPanelAccion('prog_bloq_agregar') === false, 'prog_bloq_agregar no permitida');
         assert(isAllowedPanelAccion('bloqueo') === true, 'bloqueo permitida');
         console.log('OK whitelist');
 
@@ -428,13 +428,13 @@ async function main() {
 
         let bloqueada = false;
         try {
-            await runPanelAccion('nombre_pc_renombrar', { nombre: 'x' }, 'admin');
+            await runPanelAccion('prog_bloq_agregar', { nombre: 'x' }, 'admin');
         } catch (err) {
             bloqueada = true;
-            assert(err.statusCode === 400, 'nombre_pc_renombrar 400');
-            assert(err.code === 'INVALID_ACCION', 'nombre_pc_renombrar INVALID_ACCION');
+            assert(err.statusCode === 400, 'prog_bloq_agregar 400');
+            assert(err.code === 'INVALID_ACCION', 'prog_bloq_agregar INVALID_ACCION');
         }
-        assert(bloqueada, 'nombre_pc_renombrar sigue bloqueada');
+        assert(bloqueada, 'prog_bloq_agregar sigue bloqueada');
         console.log('OK validaciones locales');
 
         section('x-rol');

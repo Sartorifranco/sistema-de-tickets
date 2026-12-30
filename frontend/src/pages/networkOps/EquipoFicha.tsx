@@ -6,9 +6,13 @@ import EquipoHerramientas, {
     type ContextoHerramientas,
     type HerramientaId,
 } from './EquipoHerramientas';
+import EquipoMensajes, { hayMensajesNuevos, pcMensajes } from './EquipoMensajes';
 import EquipoNavegacion from './EquipoNavegacion';
-import { esServidor, estadoAislamiento, type EstadoAislamiento } from './ordenesPcApi';
+import EquipoProgramas from './EquipoProgramas';
+import EquipoRenombrar from './EquipoRenombrar';
+import { esServidor, estadoAislamiento, type EstadoAislamiento, type MensajesResumenData } from './ordenesPcApi';
 import type { HistorialItem, InventarioItem, PanelEquipo } from './types';
+import { usePanelLectura } from './usePanelLectura';
 import { KvDd, KvDt, KvList, muted } from './ui';
 import {
     equipoTieneSitios,
@@ -80,6 +84,8 @@ const EquipoFicha: React.FC<Props> = ({ equipo: e, inv, historial, onRefresh, on
     const [tab, setTab] = useState<FichaTab>('datos');
     const [abierta, setAbierta] = useState<HerramientaId | null>(null);
     const [ordenLocal, setOrdenLocal] = useState<OrdenLocal | null>(null);
+    const [vistoTick, setVistoTick] = useState(0);
+    const resumenMsg = usePanelLectura<MensajesResumenData>('mensajes_resumen', { auto: true });
     const ipSitios = inv ? inv.ip || e.ip : '';
     const nombreSitios = inv ? inv.nombre || e.nombre || e.wazuh?.nombre || '' : '';
     const energia = textoEnergia(e.energia);
@@ -98,6 +104,22 @@ const EquipoFicha: React.FC<Props> = ({ equipo: e, inv, historial, onRefresh, on
     }
     const ctx: ContextoHerramientas = { equipo: e, servidor: esServidor(e, inv?.tipo), aislamiento };
     const bloqueoCandado = bloqueoHerramienta('aislar', ctx);
+    const pcMsg = pcMensajes(e, resumenMsg.data?.items);
+    const itemMsg = (resumenMsg.data?.items || []).find((x) => x.pc === pcMsg);
+    const msgNuevos = hayMensajesNuevos(itemMsg, pcMsg) && vistoTick >= 0;
+    const bloqueoProgramas = (() => {
+        if (!w || !w.id) return 'Esta PC no tiene agente Wazuh.';
+        if (String(w.estado) !== 'active') return `La PC no está conectada ahora (agente ${w.estado}).`;
+        return '';
+    })();
+    const irA = (destino: FichaTab, scrollRenombrar = false) => {
+        setTab(destino);
+        if (scrollRenombrar) {
+            window.setTimeout(() => {
+                document.getElementById('renombrar-equipo')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 50);
+        }
+    };
 
     const onAislamiento = (modo: 'aislar' | 'desaislar') => {
         setOrdenLocal({
@@ -176,6 +198,29 @@ const EquipoFicha: React.FC<Props> = ({ equipo: e, inv, historial, onRefresh, on
                             >
                                 {b.icon}
                             </button>
+                        ) : b.title === 'Mensaje en pantalla' ? (
+                            <button
+                                key={b.title}
+                                type="button"
+                                className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-700 enabled:hover:bg-gray-50"
+                                title={b.title}
+                                aria-label={b.title}
+                                onClick={() => irA('msg')}
+                            >
+                                {b.icon}
+                            </button>
+                        ) : b.title === 'Etiqueta' ? (
+                            <button
+                                key={b.title}
+                                type="button"
+                                className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-700 enabled:hover:bg-gray-50 disabled:opacity-50"
+                                disabled={!w}
+                                title={!w ? 'Esta PC no tiene agente Wazuh.' : 'Renombrar el equipo'}
+                                aria-label={b.title}
+                                onClick={() => irA('datos', true)}
+                            >
+                                {b.icon}
+                            </button>
                         ) : (
                         <button
                             key={b.title}
@@ -204,6 +249,7 @@ const EquipoFicha: React.FC<Props> = ({ equipo: e, inv, historial, onRefresh, on
                             }`}
                         >
                             {t.label}
+                            {t.id === 'msg' && msgNuevos ? <span className="ml-1 text-red-600">●</span> : null}
                         </button>
                     ))}
                 </div>
@@ -259,6 +305,14 @@ const EquipoFicha: React.FC<Props> = ({ equipo: e, inv, historial, onRefresh, on
                                 </>
                             )}
                         </KvList>
+                    ) : null}
+
+                    {tab === 'datos' ? (
+                        <EquipoRenombrar
+                            equipo={e}
+                            servidor={ctx.servidor}
+                            activo={String(w?.estado || '') === 'active'}
+                        />
                     ) : null}
 
                     {tab === 'datos' && inv && ipSitios && equipoTieneSitios(inv.tipo) ? (
@@ -332,10 +386,29 @@ const EquipoFicha: React.FC<Props> = ({ equipo: e, inv, historial, onRefresh, on
                         )
                     ) : null}
 
-                    {tab === 'herr' ? <EquipoHerramientas ctx={ctx} onAbrir={setAbierta} /> : null}
+                    {tab === 'herr' ? (
+                        <EquipoHerramientas
+                            ctx={ctx}
+                            onAbrir={setAbierta}
+                            onIr={(destino) => irA(destino === 'msg' ? 'msg' : 'datos', destino === 'renombrar')}
+                        />
+                    ) : null}
 
-                    {tab === 'msg' || tab === 'inv' ? (
-                        <p className={muted}>Todavía no disponible desde tickets.</p>
+                    {tab === 'msg' ? (
+                        <EquipoMensajes
+                            equipo={e}
+                            resumen={resumenMsg.data?.items}
+                            onVisto={() => setVistoTick((n) => n + 1)}
+                        />
+                    ) : null}
+
+                    {tab === 'inv' ? (
+                        <EquipoProgramas
+                            equipo={e}
+                            servidor={ctx.servidor}
+                            bloqueo={bloqueoProgramas}
+                            onWinget={() => setAbierta('programas')}
+                        />
                     ) : null}
                 </div>
             </aside>
