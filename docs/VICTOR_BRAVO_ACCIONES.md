@@ -103,7 +103,7 @@ Muestras tapadas: `docs/victor-bravo-muestras/accion-*.json` (en el servidor; co
 - **`mapa_leer`**: `{ ok, datos (texto, formato por confirmar), fecha }`.
 - **`sitios_resumen`** (Navegación): `{ ok, total, total_prev, sitios_distintos, categorias[]{categoria, veces, pct, prev}, equipos[]{equipo, veces, sitios, cats{<categoría>: n}}, horas[]{t (ms), total, cats}, sitios[]{sitio, categoria, veces, equipos}, sin_clasificar[] }`.
 - Pendientes de muestra: `red_buscar` (mac), `switch`, `prog_bloq_leer`, `tipos_listar`, `nombres_pc_leer`, `mensajes_resumen`.
-- Por confirmar del compañero: formato de `mapa_leer.datos`; formato de `incidentes.pasos`; valores posibles de tipo/estado de incidentes y autorizaciones; grupos de categorías de Navegación; solapas de la ficha (Inventario y Mensajes dependen de `instalados_pc` y `mensaje_pc_leer`, no habilitadas); campana de avisos. El código completo de la página depende de que Mauro apruebe exportarlo.
+- Por confirmar del compañero: formato de `mapa_leer.datos`; formato de `incidentes.pasos`; valores posibles de tipo/estado de incidentes y autorizaciones; grupos de categorías de Navegación; solapas de la ficha (Inventario y Mensajes dependen de `instalados_pc` y `mensajes_pc_leer` (en plural para el token; la página del panel usa `mensaje_pc_leer`), habilitadas el 30/12); campana de avisos. El código completo de la página depende de que Mauro apruebe exportarlo.
 
 ## Todo habilitado (28/12/2026, aprobado por Mauro)
 - **Código de la página del panel**: `docs/privado/Panel Victor Bravo codigo de la pagina.html.txt` (fuera de git; `TOKEN=${TK}` es un marcador, no una clave). Fuente para textos exactos, íconos SVG, gráficos, celular y animaciones.

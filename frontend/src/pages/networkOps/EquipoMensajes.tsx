@@ -123,7 +123,7 @@ const EquipoMensajes: React.FC<Props> = ({ equipo: e, resumen, onVisto }) => {
     const cargar = useCallback(async () => {
         if (!agenteId || document.hidden) return;
         try {
-            const r = await leerOrdenPc<MensajesLeerData>('mensaje_pc_leer', { agente_id: agenteId });
+            const r = await leerOrdenPc<MensajesLeerData>('mensajes_pc_leer', { agente_id: agenteId });
             if (!vivoRef.current) return;
             const lista = Array.isArray(r.mensajes) ? r.mensajes : [];
             setMensajes(lista);

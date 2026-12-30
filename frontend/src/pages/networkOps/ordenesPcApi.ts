@@ -18,7 +18,7 @@ export type OrdenPcAccion =
     | 'procesos_pc'
     | 'archivos_pc'
     | 'mensaje_pc_enviar'
-    | 'mensaje_pc_leer'
+    | 'mensajes_pc_leer'
     | 'mensajes_cerrar'
     | 'mensajes_visto'
     | 'instalados_pc'
