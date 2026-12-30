@@ -28,6 +28,10 @@ Módulo para el área IT. El frontend nunca habla con n8n: el backend en `192.16
 | POST | `/api/network-ops/acciones/incidente-guardar` | sí | Guardar incidente (`accion: incidente_guardar`) |
 | POST | `/api/network-ops/acciones/nombrar` | sí | Cargar nombres en Omada (`accion: nombrar`) |
 | POST | `/api/network-ops/acciones/conocimiento-quitar` | sí | Volver a avisar un caso aprendido (`accion: conocimiento_quitar`) |
+| POST | `/api/network-ops/acciones/usuario-guardar` | sí | Alta o edición de usuario del panel (`accion: usuario_guardar`; solo administrador) |
+| POST | `/api/network-ops/acciones/tipo-crear` | sí | Nuevo tipo de acceso VPN (`accion: tipo_crear`; solo administrador) |
+| POST | `/api/network-ops/acciones/cat-equipo-guardar` | sí | Guardar categoría de equipo (`accion: cat_equipo_guardar`; solo administrador) |
+| POST | `/api/network-ops/acciones/cat-equipo-borrar` | sí | Quitar categoría de equipo (`accion: cat_equipo_borrar`; solo administrador) |
 
 ## Variables de entorno (`backend/.env`)
 
@@ -148,7 +152,7 @@ Usan el campo `accion` (no `op`). **Silenciar no está disponible.** El ticket a
 | `vpn_alta` | `POST /api/network-ops/acciones/vpn-alta` | `{ nombre, grupo, email, vence?, enviar_a, notas? }` | 5 |
 | `vpn_baja` | `POST /api/network-ops/acciones/vpn-baja` | `{ id, motivo? }` (hasta 200; vacío → `baja desde el panel`) | 5 |
 
-- `nombre` 2–80; `grupo`: `IT`, `Proveedor Salario`, `Proveedor Vientri` o `Personal Bacar`; `email` hasta 120; `vence` vacío o `YYYY-MM-DD` desde hoy (hora argentina); `notas` hasta 300.
+- `nombre` 2–80; `grupo`: `IT`, `Proveedor Salario`, `Proveedor Vientri`, `Personal Bacar` o un tipo que devuelva `tipos_listar` (cache 60 s; si esa lectura falla, solo los cuatro fijos); `email` hasta 120; `vence` vacío o `YYYY-MM-DD` desde hoy (hora argentina); `notas` hasta 300.
 - `enviar_a` solo `admin@`, `sistemas.ti@` o `hardware.ti@bacarsa.com.ar`; otro valor: 400 `Destinatario no permitido`.
 - `vpn_alta` responde `{ ok, msg, data }` con solo `ip` y `para` en `data`; `vpn_baja` responde `{ ok, msg }`.
 - Auditoría `network_ops_vpn_alta` (grupo, enviar_a, vence, ip si vino, resultado) y `network_ops_vpn_baja` (id, resultado). Sin nombre, email, notas ni motivo.
@@ -220,6 +224,26 @@ Tandas A, B y C (Herramientas, Aislar, Mensajes, Inventario de programas, Renomb
 - Autorizaciones (Incidentes): **Aprobar y ejecutar** busca el equipo por `agente_id` en `equipos` (si no está: `No encuentro el equipo en el inventario. Abrilo desde Equipos.`), confirma y, si el tipo es Servidor, pide la confirmación final. Ejecuta `aislar`/`desaislar` (motivo `Autorizado por incidente X`), `apagar_pc` o `cerrar_sesion_pc` con 10 minutos, y resuelve con `Ejecutada` / `Orden enviada`. Si falla, resuelve `Fallida` con el mensaje de error. **Rechazar** confirma y manda `Rechazada` / `Rechazada desde el panel`. Después se recargan las autorizaciones.
 - Mapa de equipos (Incidentes, debajo de Autorizaciones): estados aislado / incidente / alerta / offline / online, leyenda con conteos, grupos plegables (cerrados por defecto: Celulares y otros, Teléfonos IP, salvo que tengan novedades). El aislamiento sale de `autorizaciones_leer`; las alertas abiertas, de `resumen.alertas`. Al tocar una ficha: tipo, IP, MAC, sitio, incidentes y alertas abiertas, **Abrir ficha**, y con Wazuh las órdenes de aislar, cerrar sesión y (si no es servidor) apagar, con los confirms del panel. Después se registra `autorizacion_resolver` con `nuevo: true`.
 - El tile **Desbloquear una IP** de la ficha lleva a la pestaña Bloqueos. Sigue deshabilitado el ícono Desbloquear de la ficha (Disponible en una próxima etapa).
+
+## Configuración y Usuarios
+
+Solo administradores de Operaciones de Red (`x-rol: administrador`). Las pestañas **Usuarios** y **Configuración** aparecen si el resumen trae `usuarios_full` (array). Si el rol no es administrador, el backend quita de `resumen` y `red` `usuarios_full` (queda `null`), `chat` y `categorias_equipos`, aunque el panel los mande. `barrido_red` llega con cualquier rol y se muestra en Equipos debajo de la tabla.
+
+| Panel | Ruta tickets | Body navegador | Límite/min |
+|---|---|---|---|
+| `usuario_guardar` | `POST /api/network-ops/acciones/usuario-guardar` | `{ id, nombre, email, usuario, admin, rol, activo }` (`id` null o entero; `rol` `supervisor` o `""`) | 5 |
+| `tipo_crear` | `POST /api/network-ops/acciones/tipo-crear` | `{ nombre, rutas, destino }` | 5 |
+| `cat_equipo_guardar` | `POST /api/network-ops/acciones/cat-equipo-guardar` | `{ mac, ip_fija, categoria, tipo, nombre, dueno, nota, revisar_el }` | 5 |
+| `cat_equipo_borrar` | `POST /api/network-ops/acciones/cat-equipo-borrar` | `{ mac }` | 5 |
+
+- Sin rol administrador: 403 `Solo los administradores de Operaciones de Red pueden hacer esto.` antes de llamar al panel.
+- `usuario_guardar`: nombre 1–80 (letras, tildes, espacios, apóstrofo, punto, guion); email `@bacarsa.com.ar` hasta 120; usuario `^[a-z0-9._-]{2,30}$` (minúsculas); `admin` y `activo` booleanos. Si el `usuario` coincide con el `x-usuario` de la sesión, no puede quitarse el acceso ni el admin.
+- `tipo_crear`: nombre 3–40 (letras, números, espacios); `rutas` lista de CIDR IPv4 (`a.b.c.d/n`, n 8–32) separadas por coma, hasta 10; `destino` 1–200. La respuesta usa `mensaje` o `msg` del panel.
+- `cat_equipo_guardar`: MAC normalizada a `AA:BB:CC:DD:EE:FF`; `categoria` `propio_con_wazuh` \| `propio_sin_wazuh` \| `tercero`; `tipo` vacío o uno de TIPOS_C; `dueno` obligatorio si es de terceros (`Falta el dueño (es de terceros).`); `ip_fija` vacía o IPv4; `revisar_el` vacío o `YYYY-MM-DD`. Si guarda y hay nombre, la pantalla intenta `nombrar` en Omada.
+- Respuestas `{ ok, msg }`. Tras guardar, el frontend recarga el resumen.
+- Auditoría: `network_ops_usuario_guardar` (id o nuevo, usuario, admin, rol, activo), `network_ops_tipo_crear` (nombre, cantidad de rutas), `network_ops_cat_equipo_guardar` (mac, categoria, tipo), `network_ops_cat_equipo_borrar` (mac), más `resultado`. Sin nombre, email, dueño ni nota.
+- En VPN, la sección plegable **Nuevo tipo de acceso** (debajo de Nuevo acceso) solo para administradores. Los tipos que no son fijos se listan con `tipos_listar` (prefijo y rango de IP).
+- Muestras: `node scripts/guardar-muestras-victor-bravo.js --rol administrador` manda `x-rol` en las lecturas. El tapado cubre `usuarios_full` (nombre, email, usuario), `categorias_equipos` (nombre, dueno, nota) y `barrido_red` (nombre, dueno, fab).
 
 ## Avisos que abren tickets (etapa 2)
 

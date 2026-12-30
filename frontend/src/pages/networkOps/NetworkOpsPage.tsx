@@ -9,13 +9,16 @@ import {
     Network,
     Phone,
     RefreshCw,
+    Settings,
     ShieldAlert,
     ShieldOff,
+    Users,
 } from 'lucide-react';
 import api from '../../config/axiosConfig';
 import { useAuth } from '../../context/AuthContext';
 import AlertasTab from './AlertasTab';
 import BloqueosTab from './BloqueosTab';
+import ConfigTab from './ConfigTab';
 import EquiposTab from './EquiposTab';
 import HistorialTab from './HistorialTab';
 import IncidentesTab from './IncidentesTab';
@@ -23,6 +26,7 @@ import InicioTab from './InicioTab';
 import MfaSetup from './MfaSetup';
 import RedTab from './RedTab';
 import TelefonosTab from './TelefonosTab';
+import UsuariosTab from './UsuariosTab';
 import type { NetworkOpsTab } from './types';
 import {
     btnPrimary,
@@ -50,7 +54,12 @@ const TABS: { id: NetworkOpsTab; label: string; icon: React.ReactNode }[] = [
     { id: 'historial', label: 'Historial', icon: <History className="w-4 h-4" /> },
 ];
 
-const TAB_IDS = new Set<string>(TABS.map((t) => t.id));
+const TABS_ADMIN: { id: NetworkOpsTab; label: string; icon: React.ReactNode }[] = [
+    { id: 'usuarios', label: 'Usuarios', icon: <Users className="w-4 h-4" /> },
+    { id: 'config', label: 'Configuración', icon: <Settings className="w-4 h-4" /> },
+];
+
+const TAB_IDS = new Set<string>([...TABS, ...TABS_ADMIN].map((t) => t.id));
 
 /** Alias de hashes viejos → id canónico. */
 const TAB_ALIASES: Record<string, NetworkOpsTab> = {
@@ -126,6 +135,9 @@ const NetworkOpsPage: React.FC = () => {
         [resumen]
     );
 
+    const esAdminPanel = Array.isArray(resumen?.usuarios_full);
+    const tabsVisibles = esAdminPanel ? [...TABS, ...TABS_ADMIN] : TABS;
+
     const goTab = useCallback((next: NetworkOpsTab) => {
         setTab(next);
         try {
@@ -136,6 +148,13 @@ const NetworkOpsPage: React.FC = () => {
         }
         window.scrollTo(0, 0);
     }, []);
+
+    useEffect(() => {
+        if (!resumen) return;
+        if ((tab === 'usuarios' || tab === 'config') && !esAdminPanel) {
+            goTab('resumen');
+        }
+    }, [resumen, tab, esAdminPanel, goTab]);
 
     useEffect(() => {
         const onHash = () => setTab(tabFromHash());
@@ -242,7 +261,7 @@ const NetworkOpsPage: React.FC = () => {
                 </div>
 
                 <div className="mb-4 flex gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
-                    {TABS.map((t) => {
+                    {tabsVisibles.map((t) => {
                         const on = t.id === tab;
                         const label =
                             t.id === 'alertas' ? `Alertas (${alertasAbiertas})` : t.label;
@@ -303,7 +322,13 @@ const NetworkOpsPage: React.FC = () => {
                                     refreshNonce={refreshNonce}
                                 />
                             )}
-                            {tab === 'vpn' && <VpnTab resumen={resumen} onRefresh={actualizar} />}
+                            {tab === 'vpn' && (
+                                <VpnTab
+                                    resumen={resumen}
+                                    onRefresh={actualizar}
+                                    esAdmin={esAdminPanel}
+                                />
+                            )}
                             {tab === 'bloqueos' && (
                                 <BloqueosTab
                                     resumen={resumen}
@@ -320,6 +345,7 @@ const NetworkOpsPage: React.FC = () => {
                                     isLoading={isLoading && !seguridad}
                                     refreshNonce={refreshNonce}
                                     onRefresh={actualizar}
+                                    barridoRed={resumen.barrido_red}
                                 />
                             )}
                             {tab === 'telefonos' && (
@@ -338,6 +364,12 @@ const NetworkOpsPage: React.FC = () => {
                                 />
                             )}
                             {tab === 'historial' && <HistorialTab resumen={resumen} />}
+                            {tab === 'usuarios' && esAdminPanel && (
+                                <UsuariosTab resumen={resumen} onRefresh={actualizar} />
+                            )}
+                            {tab === 'config' && esAdminPanel && (
+                                <ConfigTab resumen={resumen} onRefresh={actualizar} />
+                            )}
                         </>
                     )}
                 </main>

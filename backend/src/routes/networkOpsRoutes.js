@@ -29,6 +29,10 @@ const {
     postReglaQuitar,
     postFiltroYa,
     postOrdenPc,
+    postUsuarioGuardar,
+    postTipoCrear,
+    postCatEquipoGuardar,
+    postCatEquipoBorrar,
 } = require('../controllers/networkOpsController');
 const { authenticateToken, authorizeAccess } = require('../middleware/authMiddleware');
 const { requireInternalNetwork } = require('../middleware/internalNetworkMiddleware');
@@ -223,6 +227,34 @@ router.post(
     staffNetworkOps,
     requireMfaSession,
     postOrdenPc
+);
+router.post(
+    '/acciones/usuario-guardar',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postUsuarioGuardar
+);
+router.post(
+    '/acciones/tipo-crear',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postTipoCrear
+);
+router.post(
+    '/acciones/cat-equipo-guardar',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postCatEquipoGuardar
+);
+router.post(
+    '/acciones/cat-equipo-borrar',
+    authenticateToken,
+    staffNetworkOps,
+    requireMfaSession,
+    postCatEquipoBorrar
 );
 
 router.get('/:recurso', authenticateToken, staffNetworkOps, requireMfaSession, getNetworkOpsResource);

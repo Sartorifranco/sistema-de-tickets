@@ -146,7 +146,7 @@ async function main() {
             assert(isAllowedPanelAccion(acc) === true, `${acc} permitida`);
             assert(isPanelLectura(acc) === false, `${acc} no va por /acciones/lectura`);
         }
-        for (const acc of ['usuario_guardar', 'cred_ver']) {
+        for (const acc of ['cred_ver', 'cred_borrar']) {
             assert(isAllowedPanelAccion(acc) === false, `${acc} no permitida`);
         }
         console.log('OK whitelist');
@@ -295,7 +295,7 @@ async function main() {
             'dominio'
         );
         assert(domErr.message === 'Dominio inválido', 'mensaje dominio');
-        await expectError(runPanelAccion('usuario_guardar', FILTRO, 'admin'), 400, 'usuario_guardar');
+        await expectError(runPanelAccion('cred_ver', FILTRO, 'admin'), 400, 'cred_ver');
         assert(panel.lastReq === undefined, 'no llama al panel');
         console.log('OK validaciones locales');
 

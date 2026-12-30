@@ -61,10 +61,19 @@ export function useNetworkOpsData(
         return false;
     }, []);
 
-    const fetchAll = useCallback(async (fetchOpts?: { silent?: boolean }) => {
+    const fetchAll = useCallback(async (fetchOpts?: { silent?: boolean; force?: boolean }) => {
         if (!enabledRef.current) return;
-        if (refreshingRef.current) return;
-        if (typeof document !== 'undefined' && document.hidden) return;
+        const force = fetchOpts?.force === true;
+        if (!force) {
+            if (refreshingRef.current) return;
+            if (typeof document !== 'undefined' && document.hidden) return;
+        } else {
+            let n = 0;
+            while (refreshingRef.current && n < 80) {
+                await new Promise((resolve) => setTimeout(resolve, 50));
+                n += 1;
+            }
+        }
 
         refreshingRef.current = true;
         const silent = fetchOpts?.silent ?? false;
@@ -132,7 +141,7 @@ export function useNetworkOpsData(
         refreshingRef.current = false;
     }, [handleMaybeMfa]);
 
-    const actualizar = useCallback(() => fetchAll({ silent: false }), [fetchAll]);
+    const actualizar = useCallback(() => fetchAll({ silent: false, force: true }), [fetchAll]);
 
     // Carga al montar / cambiar pestaña (wifi y seguridad bajo demanda)
     useEffect(() => {

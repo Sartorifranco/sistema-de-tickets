@@ -42,7 +42,7 @@ function sumarDias(fecha, dias) {
 }
 
 async function main() {
-    /** @type {{ status: number, body: object|string, lastReq?: { method:string, url:string, headers:object, body:object } }} */
+    /** @type {{ status: number, body: object|string, lastReq?: { method:string, url:string, headers:object, body:object }, tipos?: object, tiposFalla?: boolean }} */
     let panel = { status: 200, body: { ok: true } };
 
     const server = http.createServer((req, res) => {
@@ -56,6 +56,21 @@ async function main() {
                 parsed = raw ? JSON.parse(raw) : {};
             } catch {
                 parsed = { _raw: raw };
+            }
+            if (parsed && parsed.accion === 'tipos_listar') {
+                panel.lastTipos = {
+                    method: req.method || '',
+                    headers: { 'x-rol': req.headers['x-rol'], 'x-usuario': req.headers['x-usuario'] },
+                    body: parsed,
+                };
+                if (panel.tiposFalla) {
+                    res.writeHead(502, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ ok: false, msg: 'tipos no disponibles' }));
+                    return;
+                }
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify(panel.tipos || { ok: true, tipos: [] }));
+                return;
             }
             panel.lastReq = {
                 method: req.method || '',
@@ -119,9 +134,38 @@ async function main() {
             assert(isAllowedPanelAccion(acc) === true, `${acc} permitida`);
             assert(isPanelLectura(acc) === false, `${acc} no es lectura`);
         }
-        assert(isAllowedPanelAccion('usuario_guardar') === false, 'usuario_guardar no permitida');
-        assert(isAllowedPanelAccion('tipo_crear') === false, 'tipo_crear no permitida');
+        assert(isAllowedPanelAccion('usuario_guardar') === true, 'usuario_guardar permitida');
+        assert(isAllowedPanelAccion('tipo_crear') === true, 'tipo_crear permitida');
+        assert(isAllowedPanelAccion('cred_ver') === false, 'cred_ver no permitida');
         console.log('OK whitelist');
+
+        section('vpn_alta con tipos_listar');
+        resetActionRateLimitForTests();
+        panel = {
+            status: 200,
+            body: { ok: true, ip: '192.0.2.10', para: DESTINO },
+            tipos: {
+                ok: true,
+                tipos: [
+                    { nombre: 'IT', fijo: true },
+                    { nombre: 'Proveedor Contabilidad', fijo: false, pref: 'C', desde: 80, hasta: 89, destino: 'conta' },
+                ],
+            },
+        };
+        const extra = { ...ALTA, grupo: 'Proveedor Contabilidad' };
+        const extraOk = await runPanelAccion('vpn_alta', extra, 'admin', 'supervisor');
+        assert(extraOk.ok === true, 'alta con tipo nuevo');
+        assertEqual(panel.lastReq.body, { accion: 'vpn_alta', ...extra }, 'cuerpo con tipo nuevo');
+        assert(panel.lastTipos && panel.lastTipos.body.accion === 'tipos_listar', 'consulta tipos_listar');
+        assert(panel.lastTipos.headers['x-rol'] === 'supervisor', 'tipos_listar con rol');
+
+        resetActionRateLimitForTests();
+        panel.tiposFalla = true;
+        panel.lastReq = undefined;
+        await expectError(runPanelAccion('vpn_alta', extra, 'admin'), 400, 'tipo nuevo si tipos falla');
+        assert(panel.lastReq === undefined, 'si tipos falla no manda el alta');
+        panel.tiposFalla = false;
+        console.log('OK tipos_listar');
 
         section('Validación vpn_alta');
         assert(alta({}).ok === true, 'alta válida');

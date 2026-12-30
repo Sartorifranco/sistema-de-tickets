@@ -9,7 +9,9 @@ export type NetworkOpsTab =
     | 'equipos'
     | 'telefonos'
     | 'incidentes'
-    | 'historial';
+    | 'historial'
+    | 'usuarios'
+    | 'config';
 
 export type AlertaGravedad = 'CRÍTICA' | 'ALTA' | 'MEDIA' | 'BAJA' | string;
 export type AlertaEstado = 'Nueva' | 'En revisión' | 'Resuelta' | 'Falso positivo' | string;
@@ -172,6 +174,69 @@ export interface UsoInternet {
     dias: Record<string, UsoInternetDia> | unknown;
 }
 
+/** Usuario del panel (usuarios_full; solo administradores). */
+export interface UsuarioPanel {
+    id: number;
+    usuario: string;
+    nombre: string;
+    email: string;
+    activo: boolean;
+    admin: boolean;
+    rol: string;
+    ultimo_ingreso: string | null;
+    clave?: boolean;
+}
+
+export interface ChatPanel {
+    conectado: boolean;
+    aviso: boolean;
+    estado: string;
+}
+
+/** Categoría de un equipo (categorias_equipos; solo administradores). */
+export interface CategoriaEquipo {
+    mac: string;
+    ip_fija: string;
+    categoria: string;
+    tipo: string;
+    nombre: string;
+    dueno: string;
+    nota: string;
+    revisar_el: string;
+}
+
+export interface BarridoRedFila {
+    ip: string;
+    mac: string;
+    fab?: string;
+    nombre?: string;
+    cat?: string;
+    dueno?: string;
+    tipo?: string;
+    en_omada?: boolean | string;
+    responde?: boolean | string;
+    ultima?: string;
+}
+
+export interface BarridoRedData {
+    error?: string;
+    resumen?: {
+        total?: number;
+        responden?: number;
+        sin_identificar?: number;
+    };
+    filas?: BarridoRedFila[];
+}
+
+export interface NombreDistinto {
+    ip: string;
+    wazuh: string;
+    omada: string;
+    mac: string;
+    sitio: string;
+    seguro?: boolean;
+}
+
 export interface ResumenData {
     ok: boolean;
     conocimiento: Conocimiento[];
@@ -185,8 +250,25 @@ export interface ResumenData {
     usuarios: string[];
     bloqueos: Bloqueo[];
     yo: { usuario: string; admin: boolean };
-    chat: { conectado: boolean; aviso: boolean; estado: string };
-    usuarios_full: null;
+    chat?: ChatPanel | null;
+    usuarios_full: UsuarioPanel[] | null;
+    categorias_equipos?: CategoriaEquipo[] | null;
+    barrido_red?: BarridoRedData | null;
+    nombres_distintos?: NombreDistinto[] | null;
+}
+
+/** Tipo de acceso VPN (tipos_listar). */
+export interface TipoVpn {
+    nombre: string;
+    fijo?: boolean;
+    pref?: string;
+    desde?: number | string;
+    hasta?: number | string;
+    destino?: string;
+}
+
+export interface TiposListarData {
+    tipos?: TipoVpn[];
 }
 
 export type WifiRegEstado = 'pendiente' | 'visita' | 'vencido' | 'activo';
