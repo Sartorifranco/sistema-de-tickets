@@ -23,7 +23,8 @@
     "test:network-ops-ordenes-pc": "node scripts/test-network-ops-ordenes-pc.js",
     "test:network-ops-autoasignar": "node scripts/test-network-ops-autoasignar.js",
     "test:network-ops-lectura": "node scripts/test-network-ops-lectura.js",
-    "test:network-ops-red": "node scripts/test-network-ops-red.js"
+    "test:network-ops-red": "node scripts/test-network-ops-red.js",
+    "test:quitar-agente": "node scripts/test-quitar-agente.js"
   },
   "keywords": [],
   "author": "",

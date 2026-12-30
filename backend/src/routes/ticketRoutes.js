@@ -13,6 +13,7 @@ const {
     getTicketGithubCommits,
     assignTicketToSelf,
     reassignTicket,
+    removeTicketAssignee,
     getCategories,
     getDepartments,
 } = require('../controllers/ticketController');
@@ -49,6 +50,10 @@ router
 router
     .route('/:id/reassign')
     .put(authorizeAccess(['admin', 'agent'], { adminPermissions: [P.TICKETS_ASSIGN] }), reassignTicket);
+
+router
+    .route('/:id/assignees/:userId')
+    .delete(authorizeAccess(['admin', 'agent'], { adminPermissions: [P.TICKETS_ASSIGN] }), removeTicketAssignee);
 
 router
     .route('/:id/status')

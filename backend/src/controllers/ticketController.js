@@ -6,6 +6,7 @@ const {
     ASSIGNABLE_ROLES,
     parseAssigneeIdList,
     resolveAssignableUserIds,
+    removeAssigneeFromList,
     syncTicketAssignees,
     getTicketAssignees,
     enrichTicketsWithAssignees,
@@ -774,6 +775,78 @@ const reassignTicket = asyncHandler(async (req, res) => {
     res.status(200).json({ success: true, message: `Ticket #${ticketId} reasignado exitosamente.` });
 });
 
+// @desc    Quitar un agente asignado a un ticket (no cambia el estado)
+// @route   DELETE /api/tickets/:id/assignees/:userId
+// @access  Private (Admin, Agent)
+const removeTicketAssignee = asyncHandler(async (req, res) => {
+    const { id: ticketId, userId: userIdParam } = req.params;
+    const userId = parseInt(userIdParam, 10);
+
+    const [tickets] = await pool.execute(
+        'SELECT id, title, status, assigned_to_user_id FROM tickets WHERE id = ?',
+        [ticketId]
+    );
+    if (tickets.length === 0) {
+        res.status(404);
+        throw new Error('Ticket no encontrado');
+    }
+    const ticket = tickets[0];
+    if (ticket.status === 'closed') {
+        res.status(400);
+        throw new Error('No se puede modificar un ticket cerrado.');
+    }
+
+    let assignees = [];
+    try {
+        assignees = await getTicketAssignees(ticketId);
+    } catch (err) {
+        console.warn('ticket_assignees no disponible:', err.message);
+    }
+
+    const currentIds = assignees.map((a) => a.id);
+    if (ticket.assigned_to_user_id != null) {
+        const legacyId = Number(ticket.assigned_to_user_id);
+        if (!currentIds.some((id) => Number(id) === legacyId)) {
+            currentIds.unshift(legacyId);
+        }
+    }
+
+    const restantes = removeAssigneeFromList(currentIds, userId);
+    if (restantes === null) {
+        res.status(404);
+        throw new Error('Ese usuario no está asignado a este ticket.');
+    }
+
+    await syncTicketAssignees(ticketId, restantes);
+
+    try {
+        const messageToAgent = `Se te quitó del ticket #${ticketId}: "${ticket.title}"`;
+        const [notifRes] = await pool.execute(
+            'INSERT INTO notifications (user_id, message, type, related_id, related_type) VALUES (?, ?, ?, ?, ?)',
+            [userId, messageToAgent, 'ticket_unassigned', ticketId, 'ticket']
+        );
+        const [[newNotif]] = await pool.execute('SELECT * FROM notifications WHERE id = ?', [notifRes.insertId]);
+        if (newNotif) {
+            req.io.to(`user-${userId}`).emit('new_notification', newNotif);
+        }
+        req.io.to('admin').to('agent').emit('dashboard_update', {
+            message: `Se quitó un agente del ticket #${ticketId}`,
+        });
+    } catch (err) {
+        console.warn('No se pudo notificar al quitar un asignado:', err.message);
+    }
+
+    const remainingAssignees = await getTicketAssignees(ticketId);
+    const message = remainingAssignees.length === 0
+        ? `Se quitó al agente del ticket #${ticketId}. Quedó sin asignar.`
+        : `Se quitó al agente del ticket #${ticketId}.`;
+    res.status(200).json({
+        success: true,
+        message,
+        data: { assignees: remainingAssignees },
+    });
+});
+
 const { sanitizeCommentHtml } = require('../utils/sanitizeCommentHtml');
 
 const addCommentToTicket = asyncHandler(async (req, res) => {
@@ -941,6 +1014,7 @@ module.exports = {
     getTicketComments,
     getTicketGithubCommits,
     reassignTicket,
+    removeTicketAssignee,
     getCategories,
     getDepartments,
 };
